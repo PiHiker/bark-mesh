@@ -737,6 +737,88 @@ class PackingTests(unittest.TestCase):
         after = gen.randbytes(128) + shared + gen.randbytes(448)
         return tuple(Outputs(vtxos=[p]).SerializeToString() for p in (before, after))
 
+    def test_mailbox_hint_requires_spare_room_and_matching_registration_history(self):
+        r = self.relay
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        old, new = self.related_outputs()
+        query = r.encode(r.READ, bytes(128), self.meta, compact=True)
+        self.assertEqual(r.conditional_mailbox(query, a), (query, None))
+        a.remember(old)
+        request, sources = r.conditional_mailbox(query, a)
+        self.assertEqual(len(request), len(query)+8)
+        self.assertEqual(r.open_mailbox_request(request, b), (query, None))
+        b.remember(new)
+        self.assertEqual(r.open_mailbox_request(request, b), (query, None))
+        a.remember(new)
+        b.remember(old)
+        request, sources = r.conditional_mailbox(query, a)
+        original, matched = r.open_mailbox_request(request, b)
+        self.assertEqual((original, matched.keys()), (query, sources.keys()))
+        self.assertEqual(r.decode(original)[1], bytes(128))
+        with self.assertRaises(ValueError):
+            r.open_mailbox_request(request[:8], b)
+        with self.assertRaises(ValueError):
+            r.decode(request)
+        for other in (query+bytes(r.CHUNK-31-len(query)), r.encode(r.READ, bytes(128), self.meta)):
+            self.assertEqual(r.conditional_mailbox(other, a), (other, None))
+        with patch.object(r.time, "monotonic", return_value=10**12):
+            self.assertEqual(r.conditional_mailbox(query, a), (query, None))
+            self.assertEqual(r.open_mailbox_request(request, b), (query, None))
+
+    def test_mailbox_delta_validates_envelope_and_frozen_source_before_caching(self):
+        from vtxocache import Mailbox
+        r = self.relay
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        old, new = self.related_outputs()
+        a.remember(old)
+        b.remember(old)
+        box = Mailbox(have_more=True)
+        box.messages.add(checkpoint=2**64-1).arkoor.ParseFromString(new)
+        raw = box.SerializeToString()
+        sources = a.mailbox_sources()
+        op, data = r.encode_reply(r.READ, raw, b, protocol=3, mailbox_sources=b.mailbox_sources())
+        self.assertEqual(op, r.FRESH_RESULT)
+        def decode(body, bases=sources, version=3):
+            return r.decode_reply(r.READ, op, body, a, protocol=version, mailbox_sources=bases)
+        for broken in (data[:3], data[:-1], data+b"x", b"\x02"+data[1:], data[:1]+b"\x02"+data[2:],
+                       *(data[:i]+bytes([data[i]^1])+data[i+1:] for i in (1, 8, 10, 42, 75))):
+            with self.assertRaises(ValueError):
+                decode(broken)
+        with self.assertRaises(ValueError):
+            decode(data, None)
+        with self.assertRaises(ValueError):
+            decode(data, version=2)
+        with patch.object(r.time, "monotonic", return_value=10**12), self.assertRaises(ValueError):
+            decode(data)
+        self.assertFalse(a.incoming.entries)
+        for seed in range(4):
+            a.remember(self.mailbox(Random(seed).randbytes(400))[1])
+        with self.assertRaises(ValueError):
+            decode(data, a.mailbox_sources())
+        self.assertEqual(decode(data), raw)
+        self.assertEqual([item for _,item in a.incoming.entries.values()], [new])
+        request = r.encode(self.reg, new, self.meta, a)
+        self.assertEqual(r.decode(request, b)[1], new)
+
+    def test_mailbox_delta_keeps_existing_format_without_a_packet_win(self):
+        from vtxocache import Mailbox, Outputs
+        r = self.relay
+        old, new = self.related_outputs()
+        b = r.RecentRegistrations()
+        b.remember(old)
+        sources = b.mailbox_sources()
+        raw, _ = self.mailbox(Outputs.FromString(new).vtxos[0])
+        mixed = Mailbox.FromString(raw)
+        mixed.messages.add(round_notice=b"notice")
+        for body in (raw+raw, raw+b"\x18\x01", mixed.SerializeToString(),
+                     self.mailbox(Random(1).randbytes(3000))[0], self.mailbox(b"a"*3000)[0]):
+            ordinary = r.encode_reply(r.READ, body, b, protocol=3)
+            self.assertEqual(r.encode_reply(r.READ, body, b, protocol=3, mailbox_sources=sources), ordinary)
+        with patch.object(r, "CHUNK", 192):
+            _, ordinary = r.encode_reply(r.READ, raw, b, protocol=3)
+            _, delta = r.encode_reply(r.READ, raw, b, protocol=3, mailbox_sources=sources)
+            self.assertEqual((r.fragments(len(ordinary)), r.fragments(len(delta))), (16, 4))
+
     def test_reordered_incoming_outputs_across_messages(self):
         from vtxocache import Mailbox, Outputs
         r = self.relay

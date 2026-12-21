@@ -15,7 +15,7 @@ import zlib
 import grpc
 
 from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, FRESH_RESULT, LIMIT, CHUNK, MESSAGE, ReconnectingLink
-from vtxocache import IncomingOutputs, output_list
+from vtxocache import IncomingOutputs, Mailbox, output_list
 from routes import checked_host, network
 
 ARK = "/bark_server.ArkService/"
@@ -129,6 +129,14 @@ class RecentRegistrations:
             if key not in registrations or item[0] > registrations[key][0]:
                 registrations[key] = item
         return registrations
+
+    def mailbox_sources(self):
+        """Freeze only recent successful registrations for this one read."""
+        with self.lock:
+            entries = dict(self.entries)
+        now = time.monotonic()
+        return {key: item for key, item in entries.items()
+                if now-item[0] <= 300 and output_list(item[1])}
 
     def registered_slots(self):
         with self.lock:
@@ -253,13 +261,92 @@ def unpack_fresh(data, maximum):
     return inflate(data, maximum)
 
 
-def encode_reply(method, raw, recent, *, protocol=2):
+MAILBOX_HEADER = struct.Struct("!BBQ")
+HINT_BYTES = 8
+
+
+def mailbox_hint(sources):
+    # A mismatch only disables the optimization. The reply still binds both
+    # the selected source and the full original envelope with full digests.
+    return hashlib.sha256(b"barkmesh-mailbox-v1"+b"".join(sorted(sources))).digest()[:HINT_BYTES]
+
+
+def conditional_mailbox(request, recent):
+    if (not request or request[0] not in READ_HEADERS or len(request)+HINT_BYTES > LIMIT
+            or fragments(len(request)+HINT_BYTES) > fragments(len(request))):
+        return request, None
+    sources = recent.mailbox_sources()
+    if not sources:
+        return request, None
+    return bytes([request[0] | PACKED])+mailbox_hint(sources)+request[1:], sources
+
+
+def open_mailbox_request(request, recent):
+    if not request or (request[0] ^ PACKED) not in READ_HEADERS:
+        return request, None
+    if not HINT_BYTES < len(request) <= LIMIT:
+        raise ValueError("Invalid mailbox hint")
+    sources = recent.mailbox_sources()
+    if not sources or request[1:1+HINT_BYTES] != mailbox_hint(sources):
+        sources = None
+    return bytes([request[0] ^ PACKED])+request[1+HINT_BYTES:], sources
+
+
+def mailbox_delta(raw, sources):
+    # Called only after IncomingOutputs validated the canonical payment batch.
+    batch = Mailbox.FromString(raw)
+    if len(batch.messages) != 1:
+        return None
+    message = batch.messages[0]
+    header = MAILBOX_HEADER.pack(1, batch.have_more, message.checkpoint)
+    outputs = message.arkoor.SerializeToString()
+    digest = hashlib.sha256(raw).digest()
+    best = None
+    for key, (_, source) in sources.items():
+        encoder = zlib.compressobj(level=9, zdict=source)
+        packed = header + HASHES.pack(key, digest) + encoder.compress(outputs) + encoder.flush()
+        if best is None or len(packed) < len(best):
+            best = packed
+    return best
+
+
+def restore_mailbox(data, sources):
+    offset = MAILBOX_HEADER.size + HASHES.size
+    if len(data) <= offset:
+        raise ValueError("Truncated mailbox delta")
+    version, more, checkpoint = MAILBOX_HEADER.unpack_from(data)
+    if version != 1 or more not in (0, 1):
+        raise ValueError("Bad mailbox header")
+    key, digest = HASHES.unpack_from(data, MAILBOX_HEADER.size)
+    created, source = sources.get(key, (0, None))
+    if (source is None or time.monotonic()-created > 600
+            or hashlib.sha256(source).digest() != key or not output_list(source)):
+        raise ValueError("Missing mailbox history")
+    outputs = inflate(data[offset:], LIMIT, source)
+    if not output_list(outputs):
+        raise ValueError("Invalid mailbox outputs")
+    batch = Mailbox(have_more=bool(more))
+    batch.messages.add(checkpoint=checkpoint).arkoor.ParseFromString(outputs)
+    raw = batch.SerializeToString()
+    if len(raw) > LIMIT or hashlib.sha256(raw).digest() != digest:
+        raise ValueError("Invalid reconstructed mailbox")
+    return raw
+
+
+def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
     if len(raw) > LIMIT:
         raise ValueError("Oversize response")
     if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
         packed = pack_fresh(raw)
+        op, ordinary = RESULT, raw
         if fragments(len(packed)) < fragments(len(raw)):
-            return PACKED_RESULT, packed
+            op, ordinary = PACKED_RESULT, packed
+        if protocol == 3 and mailbox_sources:
+            delta = mailbox_delta(raw, mailbox_sources)
+            if delta and fragments(len(delta)) < fragments(len(ordinary)):
+                print("Mailbox delta selected", len(ordinary), len(delta))
+                return FRESH_RESULT, delta
+        return op, ordinary
     if protocol == 3 and method in FRESH_REPLIES and fragments(len(raw)) > 1:
         # One independent stream per response. No dictionaries or retention.
         packed = pack_fresh(raw)
@@ -268,9 +355,15 @@ def encode_reply(method, raw, recent, *, protocol=2):
     return RESULT, raw
 
 
-def decode_reply(method, op, data, recent, *, protocol=2):
+def decode_reply(method, op, data, recent, *, protocol=2, mailbox_sources=None):
     if len(data) > LIMIT:
         raise ValueError("Oversize reply")
+    if protocol == 3 and op == FRESH_RESULT and method == READ and mailbox_sources:
+        raw = restore_mailbox(data, mailbox_sources)
+        if not recent.incoming.remember(raw, allow_mixed=False):
+            raise ValueError("Unexpected mailbox message")
+        print("Mailbox delta verified", len(raw), len(data))
+        return raw
     if protocol == 3 and op == FRESH_RESULT and method in FRESH_REPLIES:
         return unpack_fresh(data, LIMIT)
     if op == PACKED_RESULT:
@@ -915,6 +1008,9 @@ def gateway(link):
                 if data.startswith(b"\x00"):
                     op, response = relay_chain(link, data[1:])
                 else:
+                    sources = None
+                    if link.protocol == 3 and getattr(link, "mailbox_delta", False) is True:
+                        data, sources = open_mailbox_request(data, recent)
                     method, payload, metadata, digest = decode_call(data, recent, protocol=link.protocol)
                     name = method.split("/")[-1]
                     response = channel.unary_unary(method)(payload, metadata=metadata, timeout=30)
@@ -925,7 +1021,8 @@ def gateway(link):
                         op, response = status_reply(full, digest, last_status, protocol=link.protocol)
                         last_status = time.monotonic()+900, full
                     else:
-                        op, response = encode_reply(method, response, recent, protocol=link.protocol)
+                        op, response = encode_reply(method, response, recent, protocol=link.protocol,
+                                                    mailbox_sources=sources)
             except TransactionTooLarge:
                 op, response = FAILURE, TX_SIZE_ERROR
             except grpc.RpcError as err:
@@ -995,7 +1092,10 @@ class LocalArk(grpc.GenericRpcHandler):
                     cached = self.cache.get(method)
                     if cached and cached[0] == request and cached[1] > time.monotonic():
                         return cached[2]
-                prior = None
+                prior = sources = None
+                if (method == READ and self.link.protocol == 3
+                        and getattr(self.link, "mailbox_delta", False) is True):
+                    request, sources = conditional_mailbox(request, self.recent)
                 if method == ROUND_STATUS:
                     cached = self.last_status
                     if cached and cached[0] > time.monotonic():
@@ -1013,7 +1113,8 @@ class LocalArk(grpc.GenericRpcHandler):
                     result = restore_status(op, result, prior, protocol=self.link.protocol)
                     self.last_status = (time.monotonic()+900, result)
                 else:
-                    result = decode_reply(method, op, result, self.recent, protocol=self.link.protocol)
+                    result = decode_reply(method, op, result, self.recent, protocol=self.link.protocol,
+                                          mailbox_sources=sources)
                 if method in REGISTRATIONS:
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):

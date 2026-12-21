@@ -74,8 +74,15 @@ func config(dir string) (*tls.Config, error) {
 	protocols := []string{"barkmesh/2"}
 	if os.Getenv("BARKMESH_PROTOCOL") == "3" {
 		protocols = []string{"barkmesh/3", "barkmesh/2"}
+		mailbox := os.Getenv("BARKMESH_MAILBOX_DELTA") == "1"
+		if mailbox {
+			protocols = append([]string{"barkmesh/3m"}, protocols...)
+		}
 		if os.Getenv("BARKMESH_PIGGYBACK") == "1" {
 			protocols = append([]string{"barkmesh/3p"}, protocols...)
+			if mailbox {
+				protocols = append([]string{"barkmesh/3mp"}, protocols...)
+			}
 		}
 	}
 	identity, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "identity.pem"))
@@ -120,11 +127,16 @@ func run(side, dir string, wire, app net.Conn) error {
 		return err
 	}
 	st := conn.ConnectionState()
-	if st.CurveID != tls.X25519MLKEM768 ||
-		(st.NegotiatedProtocol != "barkmesh/2" && st.NegotiatedProtocol != "barkmesh/3" &&
-			st.NegotiatedProtocol != "barkmesh/3p") ||
-		len(st.VerifiedChains) == 0 || st.Version != tls.VersionTLS13 {
+	if st.CurveID != tls.X25519MLKEM768 || len(st.VerifiedChains) == 0 || st.Version != tls.VersionTLS13 {
 		return errors.New("wrong TLS parameters")
+	}
+	// Local-only readiness byte. Old station software never offers extensions.
+	ready := map[string]byte{
+		"barkmesh/2": 1, "barkmesh/3": 3, "barkmesh/3p": 0x83,
+		"barkmesh/3m": 0x43, "barkmesh/3mp": 0xc3,
+	}[st.NegotiatedProtocol]
+	if ready == 0 {
+		return errors.New("wrong relay protocol")
 	}
 	// A client must wait for the server to verify the client certificate too.
 	if side == "b" {
@@ -141,13 +153,6 @@ func run(side, dir string, wire, app net.Conn) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "paired", tls.VersionName(st.Version), st.CurveID, tls.CipherSuiteName(st.CipherSuite))
-	// Local-only readiness byte. Older station software expects 1.
-	ready := byte(1)
-	if st.NegotiatedProtocol == "barkmesh/3" {
-		ready = 3
-	} else if st.NegotiatedProtocol == "barkmesh/3p" {
-		ready = 0x83
-	}
 	if _, err = app.Write([]byte{ready}); err != nil {
 		return err
 	}

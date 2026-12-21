@@ -99,6 +99,7 @@ class MeshLink:
         self.window = ack_window(window)
         self.offer_piggyback = piggyback
         self.piggyback = False
+        self.mailbox_delta = False
         self.pending_ack = None
         self.bundled_acks = 0
         self.incoming_window = self.last_window = self.outgoing_window = None
@@ -132,6 +133,7 @@ class MeshLink:
             self.child = subprocess.Popen([binary, side, str(directory), *map(str, fds)],
                                           pass_fds=fds, stdin=subprocess.DEVNULL,
                                           env=dict(os.environ, BARKMESH_PROTOCOL="3",
+                                                   BARKMESH_MAILBOX_DELTA="1" if relay else "0",
                                                    BARKMESH_PIGGYBACK="1" if piggyback else "0"))
         self.listener = threading.Thread(target=self._run, args=(self._listen,), daemon=True)
         self.listener.start()
@@ -187,6 +189,7 @@ class MeshLink:
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     ack_window=self.window, frame_bytes=FRAME_BYTES, protocol=self.protocol,
                     piggyback=self.piggyback, bundled_acks=self.bundled_acks,
+                    mailbox_delta=self.mailbox_delta,
                     oversized_frames=getattr(self.radio, "oversized_frames", 0),
                     peer_busy=self.peer_busy, queued_events=self.events.qsize(),
                     rssi=rssi, snr=snr,
@@ -455,11 +458,14 @@ class MeshLink:
             self.stopped.wait(.25)
 
     def _decode(self):
-        ready = exact(self.app, 1)
-        if ready not in (b"\x01", b"\x03") and not (self.offer_piggyback and ready == b"\x83"):
+        ready = exact(self.app, 1)[0]
+        if (ready not in (1, 3, 0x83, 0x43, 0xc3) or
+                (ready & 0x80 and not self.offer_piggyback) or
+                (ready & 0x40 and not self.relay)):
             raise ConnectionError("TLS was not established")
-        self.piggyback = ready == b"\x83"
-        self.protocol = 2 if ready == b"\x01" else 3
+        self.piggyback = bool(ready & 0x80)
+        self.mailbox_delta = bool(ready & 0x40)
+        self.protocol = 2 if ready == 1 else 3
         self.setup_seconds = round(time.monotonic()-self.started, 1)
         self.connected.set()
         if self.protocol == 3:

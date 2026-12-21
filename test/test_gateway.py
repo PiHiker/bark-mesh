@@ -226,8 +226,24 @@ class RelayTest(unittest.TestCase):
                 self.assertTrue(self.a.connected.wait(5) and self.b.connected.wait(5))
                 expected = 2 if older else 3
                 self.assertEqual([x.report()["protocol"] for x in (self.a,self.b)], [expected]*2)
+                self.assertEqual([x.mailbox_delta for x in (self.a,self.b)], [not older]*2)
                 self.a.close()
                 self.b.close()
+
+    def test_mailbox_negotiation_keeps_v3_ack_compatibility(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        for older in ("a","b"):
+            def helper(args, **kwargs):
+                if args[1] == older:
+                    kwargs["env"].pop("BARKMESH_MAILBOX_DELTA")
+                return launch(args, **kwargs)
+            with self.subTest(older=older), patch.object(subprocess, "Popen", side_effect=helper):
+                self.receipt_pair()
+                for link in (self.a,self.b):
+                    self.assertFalse(link.mailbox_delta)
+                    self.assertTrue(link.piggyback)
+                    link.close()
 
     def test_direct_wallet_mode_still_requires_tls_and_disallows_relay(self):
         self.pair(relay=False)
@@ -235,6 +251,7 @@ class RelayTest(unittest.TestCase):
         self.assertTrue(self.b.connected.wait(5))
         for link in (self.a, self.b):
             self.assertEqual(link.report()["role"], "direct")
+            self.assertFalse(link.mailbox_delta)
             self.assertEqual(link.report()["status"], "hybrid")
             with self.assertRaises(ConnectionError):
                 link.call(b"no relay")
@@ -377,6 +394,43 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(hot, 4)
                 self.assertLess(hot, cold)
             self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_warm_mailbox_over_negotiated_link_preserves_one_ark_call(self):
+        import arkrelay as relay
+        import grpc
+        import meshlink
+        from test_packing import PackingTests
+        from unittest.mock import Mock, patch
+        from vtxocache import Outputs
+        old, new = PackingTests.related_outputs()
+        reply, _ = PackingTests.mailbox(Outputs.FromString(new).vtxos[0])
+        meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+        query = bytes(152)
+        context = Mock()
+        context.invocation_metadata.return_value = list(meta.items())
+        with patch.multiple(meshlink, FRAME_BYTES=208, CHUNK=192, SINGLE=161), \
+                patch.object(relay, "CHUNK", 192), patch.object(grpc, "secure_channel") as channel, \
+                patch.object(relay, "checked_host", return_value="fixture.invalid"):
+            self.receipt_pair()
+            self.assertTrue(self.a.mailbox_delta and self.b.mailbox_delta)
+            rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
+            rpc.side_effect = [b"", reply, reply]
+            relay.attach(self.b)
+            handler = relay.LocalArk(self.a)
+            register = handler.service(Mock(method=relay.REGISTRATIONS[0])).unary_unary
+            read = handler.service(Mock(method=relay.READ)).unary_unary
+            self.assertEqual(register(old, context), b"")
+            self.drain_acks()
+            for count in (4, 16):
+                start = self.a.next_tx, self.b.next_tx
+                self.assertEqual(read(query, context), reply)
+                self.drain_acks()
+                self.assertEqual((self.a.next_tx-start[0], self.b.next_tx-start[1]), (1, count))
+                handler.recent.remember(new)  # Only one side has it. Fall back.
+            self.assertEqual([c.args[0] for c in rpc.call_args_list], [old, query, query])
+            self.assertEqual(dict(rpc.call_args.kwargs["metadata"]), meta)
+            context.abort.assert_not_called()
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_gateway_cache_miss_sends_two_status_packets_with_v3(self):
