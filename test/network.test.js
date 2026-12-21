@@ -174,3 +174,10 @@ test("a future renewal is distinct from a verified replacement",()=>{
     assert.equal(scope.renewalSchedule({...data,scheduled_height}),"Check renewal schedule");
   assert.equal(scope.renewalSchedule(null),"");
 });
+
+test("partial renewal reports uncovered outputs without claiming complete coverage",()=>{
+  const info={state:"partial",count:4,uncovered:1,expiry:450,scheduled_height:426};
+  assert.equal(scope.renewalSchedule(info),"Partial · 3 of 4 scheduled · earliest expiry 450");
+  for(const uncovered of [null,-1,0,4,5,"1"])
+    assert.equal(scope.renewalSchedule({...info,uncovered}),"Check partial renewal");
+});

@@ -128,7 +128,7 @@ function render() {
   updateWait();
   const renewal=data[side].renewal?.state;
   $("renew").textContent=renewal==="expired"?"Check expiry":renewal==="renewed"?"Renewed ✓":
-    renewal==="scheduled"?"Scheduled":
+    renewal==="partial"?"Partial renewal":renewal==="scheduled"?"Scheduled":
     ["pending","submitting","checking","review"].includes(renewal)?"Check renewal":"Renew funds";
   $("renew").title=renewalSchedule(data[side].renewal) ||
     (data[side].renewal?.auto_enabled?"Automatic Signet renewal enabled":"Review renewal");
@@ -294,6 +294,8 @@ async function submit(action,value) {
   }
 }
 function renewalDetails(info) {
+  if(info.state==="partial") return renewalSchedule(info)+
+    ". Small outputs still need coverage. Check the wallet before the earliest expiry. No automatic resubmission.";
   if(info.state==="scheduled") return renewalSchedule(info)+
     ". Keep the gateway available and reconnect before expiry to verify the replacements."+
     (info.auto_enabled?"":" New schedules are off. The existing request is still tracked.");
@@ -319,7 +321,7 @@ $("renew").onclick=async()=>{
   if(!data?.unlocked) return openDialog("pair");
   if(busy || !online) return;
   const last=data[side].renewal;
-  const tracking=["pending","submitting","checking","scheduled","review"].includes(last?.state);
+  const tracking=["pending","submitting","checking","scheduled","partial","review"].includes(last?.state);
   busy=true;
   render();
   let info;

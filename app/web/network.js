@@ -201,6 +201,12 @@ function showNetwork(state, status, data) {
 }
 
 function renewalSchedule(info) {
+  if (info?.state==="partial") {
+    const {count,uncovered,expiry}=info;
+    if (![count,uncovered,expiry].every(Number.isSafeInteger) ||
+        uncovered<=0 || uncovered>=count || expiry<=0) return "Check partial renewal";
+    return "Partial · "+(count-uncovered)+" of "+count+" scheduled · earliest expiry "+expiry;
+  }
   if (info?.state!=="scheduled") return "";
   const height=info.scheduled_height;
   if (!Number.isSafeInteger(height) || !Number.isSafeInteger(info.expiry) ||
