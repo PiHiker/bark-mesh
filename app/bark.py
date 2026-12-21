@@ -80,7 +80,9 @@ class Bark:
         except Exception as exc:
             self.last_balance = self.pending_round = None
             # A local socket can take a few seconds to start after pairing.
-            delay = 300 if self.mesh_only() and not isinstance(exc, ConnectionRefusedError) else 5
+            starting = isinstance(exc, ConnectionRefusedError) or (
+                isinstance(exc,BarkError) and exc.status == 404 and str(exc).startswith("Barkd wallet/ark-info "))
+            delay = 300 if self.mesh_only() and not starting else 5
             self.report_due = time.monotonic() + delay
             raise
         return True

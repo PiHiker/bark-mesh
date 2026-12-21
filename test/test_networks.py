@@ -2,13 +2,22 @@ import os
 import unittest
 from unittest.mock import Mock, patch
 
-from bark import Bark, valid_address
+from bark import Bark, BarkError, valid_address
 from engine import Engine
 from protocol import frame, parse, pack_message, unpack_message
 from station import bind_pair, demo_command, command
 
 
 class Networks(unittest.TestCase):
+    @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a")
+    @patch("bark.time.monotonic",return_value=10)
+    def test_startup_does_not_wait_five_minutes_for_local_wallet(self, clock):
+        wallet = Bark()
+        wallet.call = Mock(side_effect=BarkError("Barkd wallet/ark-info HTTP 404",404))
+        with self.assertRaises(BarkError):
+            wallet.update_report()
+        self.assertEqual(wallet.report_due,15)
+
     @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a")
     @patch("bark.time.monotonic")
     def test_passive_balance_interval_and_live_spending_checks(self, clock):
