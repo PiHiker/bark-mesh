@@ -13,7 +13,7 @@ function showTransfer(box, data, submitting=false) {
   const waiting=links.some(t=>t && t.status!=="hybrid");
   const reports=["a","b"].filter(k=>Math.abs(data?.now-data?.[k]?.as_of)<16);
   const recovering=["a","b"].some(k=>data?.[k]?.payments?.some(p=>p.state==="recovering")
-    && (reports.includes(k) || links[0]?.stage));
+    && (reports.includes(k) || links[k==="a"?0:1]?.stage));
   const confirming=reports.length===2 && reports.some(k=>data[k].payments?.some(p=>
     (p.state==="sent" || p.state==="submitted") && data.now-p.updated<900 &&
     data[k==="a"?"b":"a"].payments?.some(q=>q.id===p.id && q.kind===p.kind &&
@@ -23,7 +23,7 @@ function showTransfer(box, data, submitting=false) {
     f.total>=1 && f.total<=100 && f.acked>=0 && f.acked<=f.total && f.retries>=0 &&
     (f.acked<f.total || Math.abs(data.now-f.at)<5))
     .sort((a,b)=>Number(a.f.acked===a.f.total)-Number(b.f.acked===b.f.total) || b.f.at-a.f.at)[0];
-  const stage=links[0]?.stage;
+  const stage=links.find(t=>t?.stage)?.stage;
   const operation=Object.hasOwn(stages, stage) ? stages[stage] : "";
   box.hidden=!data || !(current || waiting || operation || recovering || submitting || confirming);
   if (box.hidden) return;

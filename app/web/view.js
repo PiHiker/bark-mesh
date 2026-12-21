@@ -151,9 +151,11 @@ function render() {
   byId("live").className = alive ? "ok":"";
   byId("live").textContent = alive ? "Live":"Stale";
   const hybrid=network.hybrid;
-  if (hybrid && !alive) byId("live").textContent="Updating";
+  if (offline) byId("live").textContent="Offline";
+  else if (hybrid && !alive) byId("live").textContent="Updating";
   byId("warning").hidden = alive && funded;
-  byId("warning").textContent = !offline && hybrid && !alive ? "Radio active. Balances marked “Last report” can change while the wallet updates. Wait for both receipts before retrying." :
+  byId("warning").textContent = offline ? "Can't reach the dashboard. Retrying automatically." :
+    hybrid && !alive ? "Radio active. Balances marked “Last report” can change while the wallet updates. Wait for both receipts before retrying." :
     !alive ? "A station report is missing or stale. Values may be out of date." :
     "A wallet is unavailable. Check its station before sending.";
   const rows = payments();
