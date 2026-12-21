@@ -1130,6 +1130,20 @@ class PackingTests(unittest.TestCase):
             with patch.object(r,"repeated_span",side_effect=AssertionError):
                 self.assertEqual(r.split_blocks(raw,b"tiny",2), b"tiny")
 
+    def test_fallback_anchor_finds_a_shared_first_and_last_output(self):
+        r = self.relay
+        from vtxocache import Outputs
+        rng = Random(323)
+        shared = rng.randbytes(900)
+        data = Outputs(vtxos=[shared, rng.randbytes(2500), shared+b"x"]).SerializeToString()
+        p = len(data)//4
+        self.assertEqual(data.find(data[p:p+32],p+32), -1)
+        start,end = r.repeated_span(data,None)
+        self.assertIn(shared, data[start:end])
+        base = shared+rng.randbytes(1700)
+        start,end = r.repeated_span(data,base)
+        self.assertIn(shared, data[start:end])
+
     def test_alternate_deflate_saves_a_packet_at_both_frame_sizes(self):
         from vtxocache import Outputs
         r = self.relay

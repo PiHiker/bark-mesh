@@ -100,16 +100,22 @@ def delta_commitment(method, key, digest):
 
 def repeated_span(data, source):
     """Find one long match in a registration dictionary or this message."""
-    # Probe just once. A miss costs one bounded search, even on random data.
-    # For a pair of outputs, look for a second copy of the first one's middle.
     base = data if source is None else source
     if min(len(data), len(base)) < 128:
         return None
-    i = len(base)//(4 if source is None else 2)
-    j = data.find(base[i:i+32], i+32 if source is None else 0)
-    if j < 0:
-        return None
+    # A registration with several outputs can put the first probe in new
+    # data. Try two nearby anchors on a miss, still only one extra encoding.
+    for eighth in ((2,1,3) if source is None else (4,2,6)):
+        i = len(base)*eighth//8
+        j = data.find(base[i:i+32], i+32 if source is None else 0)
+        if j >= 0:
+            start, end = extend_match(data, base, i, j)
+            if end-start >= 128:
+                return start, end
+    return None
 
+
+def extend_match(data, base, i, j):
     # Extend the anchor in both directions with bounded slice comparisons.
     lo, hi = 0, min(i, j)
     while lo < hi:
@@ -127,7 +133,7 @@ def repeated_span(data, source):
         else:
             hi = n-1
     end = j+lo
-    return (start, end) if end-start >= 128 else None
+    return start, end
 
 
 def split_blocks(data, packed, overhead, source=None, *, fresh=False):

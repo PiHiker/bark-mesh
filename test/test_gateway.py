@@ -1015,9 +1015,11 @@ class RelayTest(unittest.TestCase):
         data = Random(3).randbytes(2500)
         reply, _ = PackingTests.mailbox(data+data[:512])
         op, body = arkrelay.encode_reply(arkrelay.READ, reply, arkrelay.RecentRegistrations())
-        self.assertEqual(len(body), 2570)
-        # The same 2,570 bytes fit in one fewer data packet at 208 bytes.
-        count = {200: 15, 208: 14}[FRAME_BYTES]
+        # The split stream saves a data packet only on the smaller frame.
+        # At 208 bytes both need 14 packets, so the original stream wins.
+        self.assertEqual(len(arkrelay.pack_fresh(reply)), 2570)
+        self.assertEqual(len(body), {200:2526, 208:2570}[FRAME_BYTES])
+        count = 14
         for width in (1, 2, 3, 4):
             expected = (count+width-1)//width
             self.window_pair(width)
