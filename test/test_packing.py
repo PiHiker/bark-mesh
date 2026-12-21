@@ -412,7 +412,9 @@ class PackingTests(unittest.TestCase):
             self.assertEqual(changed[1][:1],b"D")
             self.assertEqual(r.fragments(len(changed[1])),1)
             self.assertEqual(exchange(b,66,final),(r.UNCHANGED,b""))
-            self.assertEqual(exchange(SimpleNamespace(),66,final)[1][:1],b"T")
+            # The binary layout saves a packet only on the wider profile.
+            expected = {184: b"T", 192: b"H"}[r.CHUNK]
+            self.assertEqual(exchange(SimpleNamespace(),66,final)[1][:1], expected)
             self.assertEqual([c.args[0] for c in upstream.call_args_list],[path]*4)
         with patch("arkrelay.time.monotonic",return_value=a.last_tx[1]):
             self.assertEqual(r.chain_query(a,path)[1],None)
@@ -566,9 +568,10 @@ class PackingTests(unittest.TestCase):
 
     def test_fresh_streams_cross_a_fragment_boundary(self):
         r = self.relay
-        part = Random(2).randbytes(125)
+        length, stop = {184: (125,30), 192: (133,32)}[r.CHUNK]
+        part = Random(2).randbytes(length)
         mail, _ = self.mailbox(part+part)
-        rates = json.dumps({str(n):round(1+25/n,3) for n in range(1,30)},separators=(",",":")).encode()
+        rates = json.dumps({str(n):round(1+25/n,3) for n in range(1,stop)},separators=(",",":")).encode()
         for body in (mail,rates):
             wrapped = zlib.compress(body,9)
             wire = r.pack_fresh(body)
@@ -727,14 +730,14 @@ class PackingTests(unittest.TestCase):
                 r.decode(request, b)
 
     @staticmethod
-    def related_outputs():
+    def related_outputs(suffix=b""):
         from vtxocache import Outputs
         # Use two synthetic outputs with 3 KiB of shared history.
         gen = Random(50)
         history = gen.randbytes(2304)
         shared = history + history[:768]
         before = gen.randbytes(96) + shared + gen.randbytes(224)
-        after = gen.randbytes(128) + shared + gen.randbytes(448)
+        after = gen.randbytes(128) + shared + gen.randbytes(448) + suffix
         return tuple(Outputs(vtxos=[p]).SerializeToString() for p in (before, after))
 
     def test_mailbox_hint_requires_spare_room_and_matching_registration_history(self):
@@ -899,10 +902,12 @@ class PackingTests(unittest.TestCase):
 
     def test_registration_delta_saves_whole_packets_only(self):
         r = self.relay
-        previous, new = self.related_outputs()
+        # The legacy form fits exactly four 208-byte frames. One extra
+        # byte makes the compact commitment save a packet there as well.
+        previous, new = self.related_outputs(b"x" if r.CHUNK == 192 else b"")
         a, b = r.RecentRegistrations(), r.RecentRegistrations()
         plain = r.encode(self.reg, new, self.meta, a)
-        self.assertEqual(r.fragments(len(plain)), 17)
+        self.assertEqual(r.fragments(len(plain)), {184: 17, 192: 16}[r.CHUNK])
         a.remember(previous)
         a.remember(self.mailbox(Random(9).randbytes(2300))[1])
         delta = r.encode(self.reg, new, self.meta, a)
@@ -937,17 +942,17 @@ class PackingTests(unittest.TestCase):
                 r.decode(delta, b)
 
     @staticmethod
-    def boundary_outputs():
+    def boundary_outputs(length=406):
         from vtxocache import Outputs
         rng = Random(775)
         source = rng.randbytes(2600)
-        tail = rng.randbytes(560)[:406]
+        tail = rng.randbytes(560)[:length]
         return [Outputs(vtxos=[raw]).SerializeToString() for raw in (source,source+tail)]
 
     def test_raw_delta_crosses_a_packet_boundary(self):
         r = self.relay
         a,b = r.RecentRegistrations(),r.RecentRegistrations()
-        before,after = self.boundary_outputs()
+        before,after = self.boundary_outputs({184: 406, 192: 430}[r.CHUNK])
         a.remember(before)
         b.remember(before)
         baseline = len(a.delta(after))+14
