@@ -29,7 +29,7 @@ Open [Chat](http://127.0.0.1:18780/) and enter the code printed in your terminal
 
 **The first Long Fast return took about 4½ minutes.** Later, the median for that same B → A direction was 115 seconds on Long Fast and 25 seconds on Medium Fast. These runs span changes to the software, payloads and radio preset.
 
-[![An early Long Fast round trip took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](docs/results/evolution.svg)](docs/results/evolution.svg)
+[![The first Long Fast return took about 270 seconds. An early pair took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](docs/results/evolution.svg)](docs/results/evolution.svg)
 
 The early times are estimates from bench notes. The first A → B send needed recovery, so it has no timing bar. [Early observations](docs/results/early-payments.csv) · [How the measurements differ](CHANGELOG.md#early-gateway-timings)
 
@@ -56,6 +56,10 @@ Each bar starts when the sender creates an offer on an already paired link. It e
 Both stations verified all four 11-sat transfers and their balances reconciled. Neither radio retried a packet during the payment windows. Both returns missed the one-minute target. A separate recovery mailbox update failed during the 61-second return. [Four measurements](docs/results/renewal-payments.csv) · [Renewal results and recovery caveat](CHANGELOG.md#automatic-renewal-over-two-radios)
 
 ### Compression on the bench
+
+**Four payments waiting in the inbox.** With matching registration history, a synthetic batch crossed a simulated radio link in **6 reply packets instead of 49** using the real hybrid TLS helper. A single receipt in the same test shrank from 335 to 285 bytes and still took two packets. [See all four batch sizes](CHANGELOG.md#compact-mailbox-replies).
+
+**ArkFaucet to A.** In a separate test on physical radios, A verified a 500-sat Signet credit in **33 seconds**. Its registration fit in 34 bytes. This run used the earlier software, before the new compression tests. [Timing and renewal checks](CHANGELOG.md#arkfaucet-to-station-a).
 
 **Protocol v3 comparison.** We sent the same synthetic messages through two physical radios using both encodings in one encrypted session. The receiver reconstructed every byte.
 
@@ -278,6 +282,8 @@ The default is `0` so upgrading an existing station cannot silently authorize re
 4. **Partial** shows how many outputs have a future round. A small remainder may need to share a round with a larger output. A keeps checking the earliest expiry and avoids repeating the same request. Check coverage again after a payment. If the deadline approaches with any outputs uncovered, arrange maintenance before expiry.
 5. **Renewed** means A found the successful refresh in wallet history and verified spendable replacements with later expiry. A lost reply leads to a status check. An ambiguous outcome pauses new submissions. Review the existing round before taking action.
 
+After Bark rejects an automatic plan, A can plan again when new inputs arrive. It never retries an unchanged rejected set. If an operator cleared an uncertain automatic request, A waits for successful history showing that all its original inputs were spent before it considers a new set. Manual requests remain under operator control.
+
 Set the flag back to `0` and recreate the station to stop new automatic requests. A continues tracking previously submitted rounds. Disabling the setting cannot cancel a server request.
 
 [Bark introduced scheduled delegation in 0.9.1](https://second.tech/docs/changelog). Gateway mode keeps A on [manual sync](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/config.rs#L137-145) to control radio traffic. BarkMesh sends the optional `height` to [Bark's delegated refresh endpoint](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark-rest/src/api/v1/wallet.rs#L943-995). A checks local inventory about every five minutes while connected. Distant schedule checks can be up to an hour apart. Pending rounds use five-minute checks.
@@ -322,7 +328,7 @@ BarkMesh packs messages **before encryption**. On the default link a 154-byte pa
 | What the stations know | What crosses the link |
 | --- | --- |
 | Both remember the same payment outputs | One byte per selected output plus a full SHA-256 digest and a compact header. In v3, one list can combine mailbox outputs and previously registered change. B restores the original order and checks the digest before forwarding. |
-| A and B remember the same recent registrations | A can include an eight-byte hint when its mailbox read has room. For a single payment, B can use a registered output list as a DEFLATE dictionary. It sends the smaller reply only if it saves a packet. |
+| A and B remember the same recent registrations | An eight-byte hint lets B check for matching history. With compact mailbox support on both stations, B can compress up to four payments together. Earlier peers retain the single-payment format. Mixed notices travel unchanged. |
 | A includes a digest from the last round check | B asks Ark again. An identical answer needs only a short confirmation. For a small change, B can use the previous reply as a DEFLATE dictionary and include a digest of the new reply. |
 | B has lost the previous round reply | v3 can send an independent raw DEFLATE stream even when A supplied a digest. Selected Ark lookup and cosigning replies can also use fresh streams. Compression must save at least one data fragment. |
 | Bark needs a transaction confirmation | B packs binary identifiers separately from the JSON structure. It can bundle the current chain height and block ID with the reply, saving two radio round trips. |
@@ -333,7 +339,7 @@ BarkMesh packs messages **before encryption**. On the default link a 154-byte pa
 
 [Reply sizes in bytes](docs/results/mailbox.csv) · [Packet estimates and limits](CHANGELOG.md#payment-timing-over-two-radios) · [Regenerate the charts](CHANGELOG.md#reproduce-the-charts)
 
-A few bytes can decide whether a message needs another packet. When the last packet would carry 64 bytes or less, BarkMesh can try a second DEFLATE setting for registrations and mailbox deltas. It keeps the alternate stream only when it saves a whole packet. [Reproduce the size comparison](CHANGELOG.md#checking-packet-boundaries).
+BarkMesh can split a DEFLATE stream into blocks around repeated output data. This lets the compressor handle new bytes separately. It keeps the split only if it saves a whole packet. A separate setting handles messages that spill 64 bytes or less into the last packet. [Reproduce both comparisons](CHANGELOG.md#checking-packet-boundaries).
 
 References last only for the authenticated session. A missing or mismatched output reference fails verification. The receiver limits decompression and restores the original bytes. [Reproduce the offline comparisons](CHANGELOG.md#reproduce-the-results) with synthetic inputs.
 
@@ -378,6 +384,6 @@ python3 -m pip install --target output/relay-libs --only-binary=:all: --require-
 ./bm test
 ```
 
-`./bm test` runs the offline suite, prints the compression measurements and validates all four Compose combinations. The separate `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information, the chain tip, a block header and fee estimates without opening a wallet.
+`./bm test` runs the offline suite, checks the generated charts, prints the compression measurements and validates all four Compose combinations. The separate `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information, the chain tip, a block header and fee estimates without opening a wallet.
 
 [Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md) · [MIT license](LICENSE)

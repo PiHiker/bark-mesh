@@ -10,6 +10,12 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ### Afternoon
 
+- **Faucet receipt.** [Station A received 500 Signet sats in 33 seconds](#arkfaucet-to-station-a) through two physical radios. The existing build registered the output in 34 bytes. A later check found all five current outputs in one scheduled round.
+- **Mailbox compression.** Added [compact replies for one to four payments](#compact-mailbox-replies). In a synthetic four-payment batch with matching history, the real hybrid TLS helper sent **6 reply packets instead of 49** over simulated radios.
+- **DEFLATE.** Splitting blocks around repeated data saved [745 packets across 10,560 synthetic messages](#checking-packet-boundaries). The encoder keeps the original stream on a packet-count tie.
+- **Lost replies.** A retry of a fragment with a combined acknowledgement now carries the same acknowledgement. Simulated losses of both single-packet and grouped replies recovered without repeating the application request.
+- **Renewal recovery.** A new receipt can restart planning after an automatic rejection. After an operator clears an uncertain automatic request, A first checks that every original input was spent. Manual requests retain their existing approval rules.
+- **Tests and charts.** Gateway tests use independent loopback ports. The full suite checks generated chart files without rewriting them. The timing charts show observed retry counts, the one-minute target and the recovery error during the 61-second return.
 - **Automatic renewal over the mesh.** Station A [renewed nine Signet outputs through two physical radios](#automatic-renewal-over-two-radios). The earliest expiry advanced **135 blocks**. Automatic renewal remains opt-in for Signet Gateway mode.
 - **Small receipts.** Let Bark group small outputs with larger ones for future rounds. The dashboards show partial coverage and the earliest expiry. An unchanged partial schedule triggers status checks without a duplicate submission. After another pair of payments, Bark confirmed a future round covering **all four current outputs**.
 - **Four more payments.** Both stations verified each transfer. A → B took **26 and 22 seconds**. B → A took **67 and 61 seconds**. The [new chart](docs/results/renewal-payments.svg) keeps these results separate from the original 18.
@@ -54,6 +60,8 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 Paired two Bark wallets for encrypted chat, direct sends, approved requests and time-limited gift pickup. Added a read-only monitor, a browser dashboard and a [hardware-free preview](README.md#try-the-preview). The stations reconcile payment receipts against their own wallet histories.
 
 ## Upgrade notes
+
+For compact mailbox replies, rebuild the TLS helper and update the application on both stations. The updated helper negotiates `barkmesh/3c` or `barkmesh/3cp` with combined acknowledgements. An earlier helper can still negotiate the existing mailbox format. In simulated pairings at both frame sizes, the new offer added 25 bytes and no handshake packets.
 
 1. Finish or reconcile pending actions. Preserve wallet data, journals and paired identities. Provision a new pair only for a fresh network or a planned rotation.
 2. Rebuild the TLS helper and update both stations. Confirm the network and upstream route with `./bm network`. Use matching frame sizes. Start with the default 200-byte profile and a window of one.
@@ -190,6 +198,31 @@ In separate tests before the v3 comparison, a mesh-only Bark wallet used two phy
 
 The builds, starting states and radio conditions differed. In the 92-second receive, the mailbox reply took nine data packets and the 2,586-byte registration fit in one at 110 bytes. In the indexed run the mailbox reply took ten. A one-packet registration is only one step of receiving a payment.
 
+### ArkFaucet to Station A
+
+**One 500-sat Signet receipt took 33 seconds** from the faucet request to the matching credit in A's history. A's balance increased by 500 sats. The faucet confirmed the request after 7.9 seconds. The paired bench radios used Medium Fast, 208-byte frames, a four-packet window and combined acknowledgements. The observation window included two retries and no reconnects.
+
+B reached the faucet over the configured Tor route. A checked the mailbox through B over Meshtastic. The 836-byte reply took 727 bytes. A referenced the received output to reduce its 834-byte registration to **34 bytes**. The recovery update for this payment succeeded. That result does not confirm recovery of the earlier failed update.
+
+After the receipt, Bark reported all five spendable inputs in a future round 24 blocks before the earliest expiry. Execution remains unverified. This run used the existing single-payment mailbox format and predates the following compression changes.
+
+### Compact mailbox replies
+
+With matching registration history, the new format binds the ordered source digests and the complete original reply in one SHA-256 commitment. Each station builds the same dictionary from at most four recent registrations in its TLS session. Only the last 32 KiB enter DEFLATE. A single payment carries a variable-width checkpoint. A batch keeps the original message boundaries, checkpoints and pagination flag. Mixed notices bypass compression.
+
+| Payments waiting | Previous reply | Compact reply | Data packets at 208 B |
+| ---: | ---: | ---: | ---: |
+| 1 | 335 B | 285 B | 2 → 2 |
+| 2 | 4,644 B | 543 B | 25 → 3 |
+| 3 | 6,965 B | 804 B | 37 → 5 |
+| 4 | 9,286 B | 1,059 B | 49 → 6 |
+
+These synthetic messages each share 2,100 bytes with a different recent registration and add 210 new bytes. The earlier encoder could use shared history for only one message. The packet counts assume a single unpadded TLS record. A separate test measured **49 and 6** data packets through the real TLS helper on a warm simulated link. The receiver reconstructed the original four-message batch in both cases. A fresh session, unrelated history or a larger checkpoint can reduce the savings.
+
+```sh
+PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --mailbox-sweep
+```
+
 ### Two-radio compression comparison
 
 Two physical Meshtastic radios carried synthetic Ark messages over one authenticated hybrid TLS session. The radios used a 208-byte frame limit and a two-packet acknowledgement window. Pairing took 94.85 seconds, with 22 data packets and no retries. The comparison selected the v2 and v3 encodings inside that same session. The test ran without an upstream connection or a funded wallet.
@@ -210,6 +243,16 @@ The receiver checked every reconstructed byte. Request and reply columns count d
 Both v2 exchanges needed two retries. Radio conditions and retry counts affect elapsed time. These five exchanges cannot predict the duration of a payment or renewal. The 17-packet baseline applies to a conditional v2 request with a missing cache entry. A first, unconditional v2 query can already use independent compression.
 
 ### Checking packet boundaries
+
+**Split DEFLATE blocks.** The encoder probes up to three positions for a long repeated span and tries block boundaries around that span. DEFLATE can store adjacent random bytes separately while encoding the repetition as a match. A synthetic registration fell from 203 to 160 bytes, which the TLS test measured as two packets falling to one at 208 bytes.
+
+With the earlier memory-level optimization enabled in both runs, 745 of 10,560 synthetic messages saved one data packet. None grew. The total fell from **96,595 to 95,850 data packets (0.77%)** and saved **32,584 payload bytes**. The estimate excludes acknowledgements and retries. These figures cover 200-byte and 208-byte frames and keep the earlier mailbox format to isolate the effect of block splitting. The extra encoding uses more CPU when a long match is found.
+
+```sh
+PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --split-sweep
+```
+
+**Earlier memory-level comparison.** The following experiment disables block splitting.
 
 The sender tries a second DEFLATE setting for output registrations and mailbox deltas when a message spills at most 64 bytes into the final packet. It compares zlib memory levels 8 and 5 for independent streams, or 8 and 2 with a dictionary. The alternate stream must save at least one data fragment. Existing decoders can read both streams.
 
@@ -232,7 +275,7 @@ PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --output-sweep
 
 With the default settings, one fewer fragment saves one radio transmission and one acknowledgement in a loss-free exchange. The packet budget is 200 bytes. After 16 bytes of fragmentation metadata, 9 bytes of application framing and 22 bytes for an unpadded TLS record, **153 payload bytes fit in one data packet**.
 
-The [offline benchmark](test/measure.py) covers 26 synthetic examples at the default 200-byte frame size. Together they went from **42,508 to 9,650 payload bytes** and from **253 to 68 minimum data fragments**. Each example counts once. The examples use different baselines and include alternative replies to the same query, so these totals describe the fixture set only.
+The [offline benchmark](test/measure.py) covers 26 synthetic examples at the default 200-byte frame size. Together they went from **42,466 to 9,606 payload bytes** and from **252 to 67 minimum data fragments**. Each example counts once. The examples use different baselines and include alternative replies to the same query, so these totals describe the fixture set only.
 
 Sizes exclude framing. The last column gives the minimum outgoing data fragments for one unpadded TLS record per message, excluding handshakes, acknowledgements and retransmissions. The learned chain check counts requests and replies together.
 
@@ -243,8 +286,8 @@ Sizes exclude framing. The last column gives the minimum outgoing data fragments
 | Payment offer or notice | Binary ID, amount and absolute deadline | 52 B | 27 B | 1 → 1 |
 | Cosign request near a boundary | Two-byte known client and method header | 165 B | 153 B | 2 → 1 |
 | Mailbox read | One-byte code for known client headers | 166 B | 153 B | 2 → 1 |
-| Mailbox reply | Bounded compression of recognized outputs | 3,023 B | 2,570 B | 17 → 15 |
-| Register a received output | Exact reference to a recent mailbox output | 2,578 B | 34 B | 15 → 1 |
+| Mailbox reply | Bounded compression of recognized outputs | 3,023 B | 2,526 B | 17 → 14 |
+| Register a received output | Exact reference to a recent mailbox output | 2,536 B | 34 B | 14 → 1 |
 | Deliver a payment | Reuse a matching part of a registered output | 3,014 B | 110 B | 17 → 1 |
 | Register a related output | Previous registration as a dictionary with one SHA-256 commitment | 2,961 B | 693 B | 17 → 4 |
 | Reordered payment outputs | Full digest and two one-byte selectors | 2,628 B | 36 B | 15 → 1 |
@@ -285,7 +328,7 @@ The original dictionary format used 737 bytes and five data packets. The compact
 
 Offers and notices still fit in a single packet. The complete encrypted packet fell from 99 to 74 bytes in the sample.
 
-We sent the same 2,570-byte mailbox reply through a paired Go TLS session using simulated radios. Each row counts the reply plus the radio acknowledgements. The link was warm and no packets were lost during the measurement.
+The original test sent a 2,570-byte mailbox reply through a paired Go TLS session using simulated radios at 200 bytes. The table preserves that measurement. With the extra match probes, the same reply now takes 2,526 bytes and 14 data packets. At 208 bytes the original stream already fits in 14 packets. Both profiles passed the warm-link test for all four window sizes.
 
 | Maximum group (`BM_ACK_WINDOW`) | Data | Acknowledgements | Total packets |
 | ---: | ---: | ---: | ---: |
@@ -332,7 +375,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `make test` passed 222 Python tests and 13 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `make test` passed 236 Python tests and 13 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
