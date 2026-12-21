@@ -268,6 +268,8 @@ On a paired Medium Fast link, **two Signet receipts verified in 24 and 19 second
 
 The two TLS helpers negotiate mailbox compression automatically in gateway mode. A cache miss, a reconnect or an older peer keeps the ordinary reply path. A hint never replaces verification. A checks the full SHA-256 digests of the selected registration and the reconstructed mailbox reply before handing the reply to Bark. Only canonical payment outputs enter the dictionary. Mailbox credentials, checkpoints and notices stay out.
 
+A few bytes can decide whether a message needs another packet. When the last packet would carry 64 bytes or less, BarkMesh can try a second DEFLATE setting for registrations and mailbox deltas. It keeps the alternate stream only when it saves a whole packet. [Reproduce the size comparison](CHANGELOG.md#checking-packet-boundaries).
+
 References last only for the authenticated session. A missing or mismatched output reference fails verification. The receiver limits decompression and restores the original bytes. [Reproduce the offline comparisons](CHANGELOG.md#reproduce-the-results) with synthetic inputs.
 
 ## What fits in a radio packet?
@@ -280,7 +282,7 @@ Payment offers and notices use 27 bytes instead of 52. Reusing a recent registra
 
 **Experimental grouped acknowledgements.** The default `BM_ACK_WINDOW=1` acknowledges each packet. After upgrading both stations, try `BM_ACK_WINDOW=2` in `.env` before starting. Values 3 and 4 are also available. Each station sets its own send window and can receive all supported widths. Expand the route to see the settings. With the default 200-byte frames, pairing acknowledges each fragment individually. Once paired, a single acknowledgement can report up to four received fragments and identify gaps. A lost acknowledgement triggers a one-fragment probe. Only the encrypted fragments are retried.
 
-**Larger encrypted frames.** Use `BM_FRAME_BYTES=208` on both stations to test a 161-byte single-packet application budget. In this profile, `BM_ACK_WINDOW=2` groups handshake fragments in pairs after the first ClientHello fragment. Larger configured windows still use at most two fragments per group while pairing. Check that both radios deliver full-size PKI frames. If either end fails to pair, return both to `BM_FRAME_BYTES=200`. Keep peer pinning and encryption enabled.
+**Larger encrypted frames.** Use `BM_FRAME_BYTES=208` on both stations to test a 161-byte single-packet application budget. The first ClientHello fragment travels alone. The remaining handshake fragments use the configured window of one to four packets. In a simulation, increasing the window from two to four reduced pairing from 35 transmissions to 30. Pairing is separate from payment timing. Check that both radios deliver full-size PKI frames. If either end fails to pair, return both to `BM_FRAME_BYTES=200`. Keep peer pinning and encryption enabled.
 
 **Combine acknowledgements with replies.** After rebuilding the TLS helper, set `BM_PIGGYBACK=1` on both stations. When the next reply is ready quickly, its radio header can also acknowledge the last incoming fragment. Otherwise the station sends a separate receipt. The expanded route counts combined acknowledgements for this session. The feature defaults to off and requires both peers to negotiate support.
 

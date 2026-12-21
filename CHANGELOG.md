@@ -8,6 +8,38 @@
 
 **Upgrade both stations together.** The new transaction query asks the gateway to bundle fresh chain reads. Older gateways cannot answer it. Finish pending operations and keep existing pairing files, journals and wallet data intact.
 
+### Checking packet boundaries
+
+The sender tries a second DEFLATE setting for output registrations and mailbox deltas when a message spills at most 64 bytes into the final packet. It compares zlib memory levels 8 and 5 for independent streams, or 8 and 2 with a dictionary. The alternate stream must save at least one data fragment. Existing decoders can read both streams.
+
+| Frame size | Message | Synthetic cases | Saved one packet | Added packets |
+| --- | --- | ---: | ---: | ---: |
+| 200 B | Registration | 1,920 | 92 | 0 |
+| 200 B | Mailbox reply | 1,440 | 60 | 0 |
+| 208 B | Registration | 1,920 | 81 | 0 |
+| 208 B | Mailbox reply | 1,440 | 55 | 0 |
+
+A 208-byte example went from 587 to 539 bytes for a registration. A mailbox reply went from 546 to 542 bytes. Each change saved the fourth packet. The sweep varies the lengths of repeated and new data. The mailbox cases use a synthetic 128-byte query body with room for the history hint at both frame sizes. These frequencies describe the fixtures only.
+
+After [setting up the tests](README.md#tests), run the comparison from the repository root.
+
+```sh
+PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --output-sweep
+```
+
+### Pairing with wider windows
+
+At 208 bytes the configured window now applies after the first ClientHello fragment. A replacement handshake probes a missing receipt within two acknowledgement intervals, before the candidate expires after three idle intervals. The 200-byte profile still acknowledges pairing fragments individually.
+
+| Simulated 208-byte pairing | Window 2 | Window 3 | Window 4 |
+| --- | ---: | ---: | ---: |
+| Unique data packets | 22 | 22 | 22 |
+| Standalone acknowledgements, no loss | 13 | 10 | 8 |
+| Total transmissions, no loss | 35 | 32 | 30 |
+| Total with the first transmission dropped at each end | 37 | 34 | 32 |
+
+Ten trials per setting produced the same counts. A separate reconnect test dropped one transmission at a time at each of 32 positions with a window of three and 30 positions with a window of four. All 62 replacement sessions paired and delivered a test message. These are simulated results. The physical payment trials below used the earlier pairing logic.
+
 ### Payment timing over two radios
 
 **The latest four Signet peer payments verified in 19 to 39 seconds.** Each sent 11 test sats over the same paired Medium Fast link. The first pair took 39 seconds from A to B and 24 seconds back. The repeat took 19 seconds each way. Both directions include the address exchange and verification by both stations. Neither radio reconnected.
@@ -246,7 +278,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 198 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `./bm test` passed 201 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
