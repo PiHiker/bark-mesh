@@ -96,7 +96,7 @@ class Renewal:
             coins, info = self.inspect()
             if (not coins or info["expiry"] <= info["tip"] or
                     any(m["status"] == "pending" for m in self.wallet.call("history"))):
-                raise ValueError("Replacement expired. Verify spendable funds before paying")
+                raise ValueError("Replacement expired. Check all outputs over a trusted maintenance connection before paying")
 
     def store(self, state, before, summary, delay=300):
         # Commit before every side effect. A lost reply is never a reason to resubmit.
@@ -147,8 +147,10 @@ class Renewal:
             review, self.review = self.review, None
             if (not review or review[0] != ticket or review[1] != before or self.e.now() >= review[2]):
                 raise ValueError("Outputs changed or review expired. Review the renewal again")
-        if not before or summary["expiry"] <= summary["tip"]:
-            raise ValueError("No unexpired set of spendable outputs")
+        if not before:
+            raise ValueError("No spendable outputs to renew")
+        if summary["expiry"] <= summary["tip"]:
+            raise ValueError("Renewal requires all outputs to be unexpired. Check the wallet over a trusted maintenance connection")
         if any(move["status"] == "pending" for move in self.wallet.call("history")):
             raise ValueError("Review the pending wallet operation first")
         self.review = None

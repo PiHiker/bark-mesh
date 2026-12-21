@@ -112,6 +112,22 @@ class RenewalTests(unittest.TestCase):
         self.round["participation"]["inputs"] = ["fresh"]
         self.assertEqual(self.job.start()["state"], "pending")
 
+    def test_mixed_expiry_does_not_authorize_a_partial_or_repeat_renewal(self):
+        self.outputs.append(self.coin("fresh", 800))
+        self.tip = 450
+        info = self.job.preview(browser=True)
+        self.assertEqual((info["state"], info["count"]), ("expired", 2))
+        self.assertNotIn("ticket", info)
+        with self.assertRaisesRegex(ValueError, "maintenance connection"):
+            self.job.start()
+        self.assertFalse(self.submissions)
+        self.job.store("expired", {}, dict(tip=450, replacement_expiry=450))
+        with self.assertRaisesRegex(ValueError, "maintenance connection"):
+            self.e.check_spending()
+        self.outputs = [self.coin("fresh", 800)]
+        self.e.check_spending()
+        self.assertEqual(self.job.preview()["state"], "ready")
+
     def test_large_funding_error_survives_restart_and_never_resubmits(self):
         self.job.start()
         def too_big(path, body=None):

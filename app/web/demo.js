@@ -273,13 +273,13 @@ function renewalDetails(info) {
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
-  if(info.reason==="transaction-too-large") return "Funding transaction too large for the radio link. Spending is paused. Check the existing round through a trusted maintenance connection before expiry.";
+  if(info.reason==="transaction-too-large") return "Funding transaction too large for the radio link. Spending is paused. Sync the existing round over a trusted maintenance connection before expiry, then check its status here. Do not resubmit.";
   if(info.reason==="tip-regressed") return "Chain height moved backwards. Verify the chain source. Spending stays paused.";
   if(info.reason==="expiry-uncertain") return "Replacement expiry reached with wallet activity unresolved. Spending stays paused.";
   if(info.state==="expired" && info.replacement_expiry) return "The round completed, but its replacements expired at block "+
-    info.replacement_expiry+". Check the wallet before spending.";
+    info.replacement_expiry+". Spending is paused. Check the wallet over a trusted maintenance connection.";
   if(info.state==="expired") return "The earliest expiry was block "+info.expiry+
-    ". The reported tip is "+info.tip+". Check the wallet before proceeding.";
+    ". The reported tip is "+info.tip+". One expired output blocks renewal of the entire set. Check the wallet over a trusted maintenance connection.";
   if(info.state==="review") return "Result uncertain. Check the wallet before taking any further action.";
   if(info.state==="rejected") return "Bark rejected this renewal. Review your available funds.";
   if(info.state==="abandoned") return "The operator cleared renewal tracking.";
