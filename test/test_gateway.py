@@ -708,7 +708,12 @@ class RelayTest(unittest.TestCase):
                                 (start+8, op, fragment), (start, op|128, fragment)):
             link._receive_window(seq, flag, body, (0, 0))
         self.assertIsNone(link.incoming_window)
+        initial = link.handshake_position()
         link._receive_window(start, op, fragment, (0, 0))
+        partial = link.handshake_position()
+        self.assertNotEqual(initial, partial)
+        link._receive_window(start, op, fragment, (0, 0))
+        self.assertEqual(link.handshake_position(), partial)
         with self.assertRaisesRegex(ValueError, "Conflicting"):
             link._receive_window(start, op, b"g"*184, (0, 0))
         self.assertEqual(link.next_rx, start)
@@ -845,6 +850,33 @@ class RelayTest(unittest.TestCase):
         self.assertEqual([b.events.get(timeout=2)[0] for _ in range(32)],list(map(str,range(32))))
         self.assertEqual(b.events.get(timeout=2)[0],"BM1|last")
         self.assertEqual(b.reconnects,0)
+
+    def test_reconnect_keeps_a_late_partial_pair_for_the_retry(self):
+        import meshlink
+        from unittest.mock import patch
+        with patch.multiple(meshlink, FRAME_BYTES=208, CHUNK=192, SINGLE=161):
+            a, b, paired = self.managed_pair(lambda link: None, window=2)
+            radio = a.current.radio
+            deliver = radio.send
+            delayed, lost = [], []
+            def congested(frame):
+                _, nonce, seq, op = HEADER.unpack_from(frame)
+                if seq == 1 and op & WINDOW_DATA and not delayed:
+                    delayed.append(nonce)
+                    # The first half arrives 1.6 ACK intervals late. Losing
+                    # the second half adds two more intervals before retry.
+                    time.sleep(.16)
+                if seq == 2 and op & WINDOW_DATA and delayed == [nonce] and not lost:
+                    lost.append(seq)
+                    return
+                deliver(frame)
+            radio.send = congested
+            a.current.close()
+            paired(1)
+            self.assertEqual(lost, [2])
+            self.assertEqual(delayed, [a.current.nonce])
+            self.assertEqual((a.reconnects, b.reconnects), (1, 1))
+            self.assertNotIn(a.current.nonce, b.retired)
 
     def test_delayed_handshake_does_not_replace_active_authenticated_session(self):
         sessions = []

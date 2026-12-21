@@ -157,6 +157,14 @@ class MeshLink:
     def ready(self):
         return self.connected.is_set() and not self.stopped.is_set() and self.radio.ready()
 
+    def handshake_position(self):
+        # A pair may still be waiting for its last fragment. Count distinct
+        # parts and acknowledged fragments, never retries or duplicate ACKs.
+        parts = self.incoming_window or ()
+        flight = self.flight or {}
+        return (self.next_rx, self.next_tx, sum(p is not None for p in parts),
+                flight.get("acked", 0) if self.outgoing_window else 0)
+
     def report(self):
         flight = self.flight
         rssi, snr = self.signal
@@ -484,7 +492,7 @@ class ReconnectingLink:
                     self.on_session(self.current)
                     self.reconnects += 1
                     continue
-                position = (pending.next_rx, pending.next_tx)
+                position = pending.handshake_position()
                 if position != progress:
                     progress, deadline = position, time.monotonic()+3*pending.ack_seconds
                 if pending.stopped.is_set() or time.monotonic() >= deadline:
