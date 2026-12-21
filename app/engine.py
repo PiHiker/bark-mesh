@@ -421,7 +421,7 @@ class Engine:
 
     def probe(self):
         nonce = secrets.token_hex(12)
-        self.challenge = (proof(nonce), self.now()+60)
+        self.challenge = (proof(nonce), time.monotonic())
         self.transmit(wire_prefix()+"|Q|" + nonce)
 
     def receive(self, text, rssi=None, snr=None, at=None):
@@ -434,9 +434,11 @@ class Engine:
                 self.transmit(wire_prefix()+"|P|" + proof(ident))
             return
         if op == "P":
-            if self.challenge and ident == self.challenge[0] and now < self.challenge[1]:
+            if self.challenge and ident == self.challenge[0]:
+                elapsed = time.monotonic() - self.challenge[1]
                 self.challenge = None
-                self.record("Round trip verified")
+                if 0 <= elapsed < 60:
+                    self.record(f"Round trip verified in {elapsed:.1f} s")
             return
         if not now < exp <= now + 3610:
             raise ValueError("Expired or invalid lifetime")

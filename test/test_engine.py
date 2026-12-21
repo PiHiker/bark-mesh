@@ -522,13 +522,29 @@ class Pair(unittest.TestCase):
             self.a.start("send", 10)
         self.a.wallet.send.assert_not_called()
 
-    def test_probe_round_trip(self):
+    @patch("engine.time.monotonic", return_value=10.0)
+    def test_probe_round_trip(self, clock):
         self.a.probe()
         self.deliver(self.a, self.b)
         self.assertIsNotNone(self.a.challenge)
+        response = self.b.radio.outbox[0]
+        clock.return_value = 18.5
+        self.deliver(self.b, self.a)
+        self.a.receive(response)
+        self.assertIsNone(self.a.challenge)
+        self.assertEqual(list(self.a.radio.outbox), [])
+        rows = self.a.db.execute("SELECT event FROM log WHERE event LIKE 'Round trip%'")
+        self.assertEqual([r[0] for r in rows], ["Round trip verified in 8.5 s"])
+        self.a.wallet.send.assert_not_called()
+
+    @patch("engine.time.monotonic", return_value=100.0)
+    def test_late_probe_does_not_report_a_verified_round_trip(self, clock):
+        self.a.probe()
+        self.deliver(self.a, self.b)
+        clock.return_value += 60
         self.deliver(self.b, self.a)
         self.assertIsNone(self.a.challenge)
-        self.a.wallet.send.assert_not_called()
+        self.assertFalse(self.a.db.execute("SELECT 1 FROM log WHERE event LIKE 'Round trip%'").fetchone())
 
     @patch.dict(os.environ, {"OWN": "1", "PEER": "2", "PIN": "abc", "SIDE": "a"})
     def test_dashboard_omits_addresses_and_full_ids_and_pair_is_bound(self):
