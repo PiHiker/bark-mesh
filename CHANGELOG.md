@@ -12,10 +12,10 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 - **Project guides.** Added [shared AI assistant instructions](AGENTS.md), a [contributor test matrix](CONTRIBUTING.md#choose-a-check), [private reporting guidance](SECURITY.md) and GitHub templates.
 - **Getting started.** Added [a simulated payment walkthrough](docs/setup.md), `make check` for the Python demo tests and preview commands for both wallet modes.
-- **Payment timing.** Published [charts and source data](#payment-timing-over-two-radios) for 18 verified Signet payments. Median offer-to-verification time was **37 seconds** on Medium Fast (14 payments) and **112.5 seconds** on Long Fast (4 payments). All 14 Medium Fast transfers finished within a minute. The [early Long Fast estimates](#early-gateway-timings) are separate.
+- **Payment timing.** Published [charts and source data](#payment-timing-over-two-radios) for 18 verified Signet payments. Median offer-to-verification time was **37 seconds** on Medium Fast (14 payments) and **112.5 seconds** on Long Fast (4 payments). All 14 Medium Fast transfers finished within a minute on the bench. The [early Long Fast estimates](#early-gateway-timings) are separate.
 - **Pairing.** Extended the four-packet window to the rest of the handshake after the first fragment. [Two radios paired](#pairing-with-wider-windows) in **30 transmissions** with zero retries. A took 27.0 seconds and B took 25.3 seconds.
 - **Compression.** Tried a second DEFLATE setting for messages near a packet boundary. It [saved one packet in 288 of 6,720 synthetic cases](#checking-packet-boundaries). No case grew by a packet.
-- **Mailbox replies.** Reused recent registrations within a paired session. Four [measured replies](#payment-timing-over-two-radios) shrank by **89.3% to 91.7%** against the original bytes. The savings apply to the reply alone.
+- **Mailbox replies.** Reused recent registrations within a paired session. Four [measured replies](#payment-timing-over-two-radios) shrank by **89.3% to 91.7%** compared with ordinary compression. The savings apply to the reply alone.
 - **Radio traffic.** Added [optional combined acknowledgements](#combined-acknowledgements). A reply can carry the final receipt. A separate receipt still goes out if the peer has nothing to send.
 - **Protocol v3.** Added negotiation with v2 fallback. In a [two-radio comparison using synthetic messages](#two-radio-compression-comparison), a repetitive status reply fell from **17 to 2** data packets and a registration fell from **5 to 1**.
 - **Payment recovery.** Bound each peer debit to an unused destination. [Failed or canceled debits](#payment-verification-and-recovery) release their reservation after verification. An uncertain payment stays visible for review.
@@ -67,6 +67,8 @@ The [early estimates](docs/results/early-payments.csv) are excluded from the 18 
 
 ### Payment timing over two radios
 
+The radios were close together on a bench. Runs 1–2 used Long Fast with a window of two and separate acknowledgements. Runs 3–4 used Long Fast and runs 5–18 used Medium Fast, all with a window of four and combined acknowledgements enabled. The two slowest Medium Fast runs each took 55 seconds. They recorded two and three retries across both radios. Field performance remains unmeasured.
+
 **The last four Signet peer payments in the December 21 sample verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
 
 [![All 18 Signet payment times in trial order. Four Long Fast payments took a median of 112.5 seconds and 14 Medium Fast payments took a median of 37 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
@@ -89,7 +91,7 @@ Median time from offer creation was 35 seconds, up from 21.5 seconds in the prev
 | Previous session, first | 4,827 B | 4,004 B | 427 B | 89.3% | 22 → 3 |
 | Previous session, repeat | 5,391 B | 4,462 B | 438 B | 90.2% | 24 → 3 |
 
-B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. These figures measure the total benefit of shared history. The live counters cannot isolate the additional DEFLATE setting. Payments without shared history may see no reduction.
+The savings column uses the ordinary compressed size as its baseline. For example, sending 443 bytes instead of 4,920 saved 91.0%. B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. These figures measure the total benefit of shared history. The live counters cannot isolate the additional DEFLATE setting. Payments without shared history may see no reduction.
 
 #### Reproduce the charts
 

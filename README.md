@@ -35,7 +35,9 @@ The early times are estimates from bench notes. The first A → B send needed re
 
 ### The 18 timed transfers
 
-**All 14 Medium Fast payments verified in under a minute.** Across two physical radios the median was **37 seconds**, compared with **112.5 seconds** for four Long Fast payments. The radios were close together. Different output histories, radio settings and retries also affect the comparison.
+**All 14 Medium Fast payments verified in under a minute on the bench.** With two radios close together, the median was **37 seconds** on Medium Fast and **112.5 seconds** across four Long Fast payments.
+
+The first two Long Fast runs used a two-packet window and separate acknowledgements. The other two Long Fast runs and all 14 Medium Fast runs used a four-packet window with combined acknowledgements enabled. Output history and retries also varied, so the comparison cannot isolate the effect of the preset.
 
 [![Offer to verification times for all 18 Signet transfers. The four Long Fast runs took 99 to 120 seconds. The 14 Medium Fast runs took 16 to 55 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
 
@@ -291,7 +293,7 @@ BarkMesh packs messages **before encryption**. On the default link a 154-byte pa
 | B has lost the previous round reply | v3 can send an independent raw DEFLATE stream even when A supplied a digest. Selected Ark lookup and cosigning replies can also use fresh streams. Compression must save at least one data fragment. |
 | Bark needs a transaction confirmation | B packs binary identifiers separately from the JSON structure. It can bundle the current chain height and block ID with the reply, saving two radio round trips. |
 
-**Shared history saved 89.3% to 91.7% of mailbox reply bytes** on four Signet receipts. The gateway encoded each reply twice and sent the smaller payload. A verified the reconstructed reply. Payments without matching history may see no savings.
+**Shared history cut mailbox reply sizes by 89.3% to 91.7%** compared with ordinary compression on four Signet receipts. The gateway encoded each reply both ways and sent the smaller payload. A verified the reconstructed reply. Payments without matching history may see no savings.
 
 [![Mailbox replies for four transfers to A. Payloads of 4,004 to 5,378 bytes fell to 427 to 449 bytes, an estimated three data packets each.](docs/results/mailbox.svg)](docs/results/mailbox.svg)
 
