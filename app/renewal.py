@@ -91,11 +91,15 @@ class Renewal:
         self.db.execute("INSERT OR REPLACE INTO renewal VALUES (1,?,?,?,?,?)",
                         (network(), state, json.dumps(before), json.dumps(summary), self.e.now()+delay))
 
-    def inspect(self):
-        self.wallet.check_network()
+    def chain_tip(self):
         tip = self.wallet.call("bitcoin/tip")["tip_height"]
         if type(tip) is not int or tip <= 0:
             raise ValueError("Missing chain tip")
+        return tip
+
+    def inspect(self):
+        self.wallet.check_network()
+        tip = self.chain_tip()
         coins = outputs(self.wallet)
         return coins, dict(tip=tip, expiry=min((v[0] for v in coins.values()), default=None),
                            count=len(coins), sats=sum(v[1] for v in coins.values()), checked=self.e.now())
@@ -173,6 +177,13 @@ class Renewal:
         expiry = proof(before, after, history)
         summary["checked"] = self.e.now()
         if expiry:
+            # The station may have been away for many blocks. A later
+            # replacement deadline can itself have passed while offline.
+            summary["tip"] = self.chain_tip()
+            if expiry <= summary["tip"]:
+                self.store("review", before, summary)
+                self.e.record("Replacement expiry already reached")
+                return self.report()
             summary["new_expiry"] = expiry
             state = "renewed"
             self.e.record("Later expiry and spendable replacements verified")

@@ -18,6 +18,7 @@ class RenewalTests(unittest.TestCase):
                           state="delegated-pending", status={"status":"pending"})
         self.rounds, self.history, self.submissions = [], [], []
         self.outputs = [self.coin("old", 450)]
+        self.tip = 400
         self.lost = False
         self.time = 100
         self.open()
@@ -40,7 +41,7 @@ class RenewalTests(unittest.TestCase):
             if self.lost:
                 raise TimeoutError()
             return self.round
-        return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":400},
+        return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":self.tip},
                 "wallet/vtxos":self.outputs, "history":self.history, "wallet/rounds":self.rounds}[path]
 
     def test_dropped_reply_restart_and_verification(self):
@@ -68,6 +69,24 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.submissions, [{"vtxos":["old"]}])
         self.time += 901
         self.assertFalse(self.job.tick())
+
+    def test_expiry_is_rechecked_at_approval_and_after_time_offline(self):
+        ticket = self.job.preview(browser=True)["ticket"]
+        self.tip = 450
+        with self.assertRaisesRegex(ValueError, "unexpired"):
+            self.job.start(ticket)
+        self.assertFalse(self.submissions)
+        self.outputs = [self.coin("old", 500)]
+        self.job.start()
+        self.tip = 700
+        self.outputs = [self.coin("new", 700)]
+        self.history = [dict(status="successful", subsystem={"name":"bark.round","kind":"refresh"},
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        result = self.job.poll()
+        self.assertEqual((result["state"], result["tip"]), ("review", 700))
+        self.assertNotIn("new_expiry", result)
+        self.assertTrue(self.job.active())
+        self.assertEqual(len(self.submissions), 1)
 
     def test_unrelated_or_ambiguous_history_never_verifies(self):
         move = dict(status="successful", subsystem={"name":"bark.round","kind":"refresh"},
