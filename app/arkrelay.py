@@ -96,15 +96,32 @@ class RecentRegistrations:
             if len(self.entries) > 4:
                 del self.entries[next(iter(self.entries))]
 
+    def sources(self):
+        """Current TLS session only. Never retain a mailbox envelope."""
+        with self.lock:
+            registrations = dict(self.entries)
+        with self.incoming.lock:
+            incoming = dict(self.incoming.entries)
+        # A single wallet registration can span several mailbox messages.
+        # Protobuf repeated byte fields concatenate losslessly. Bind the
+        # exact source order through its full digest and expire the oldest.
+        if len(incoming)>1:
+            group = b"".join(payload for _,payload in incoming.values())
+            if len(group) <= 32768:
+                key = hashlib.sha256(group).digest()
+                incoming[key] = (min(at for at,_ in incoming.values()), group)
+        for key, item in incoming.items():
+            if key not in registrations or item[0] > registrations[key][0]:
+                registrations[key] = item
+        return registrations
+
     def delta(self, payload):
-        """Try a fresh encoder per successful registration in this TLS session."""
+        """Only canonical output lists can seed this per-message encoder."""
         if not output_list(payload):
             return None
-        with self.lock:
-            sources = list(self.entries.items())
         digest = hashlib.sha256(payload).digest()
         best = None
-        for key, (created, source) in sources:
+        for key, (created, source) in self.sources().items():
             if time.monotonic()-created > 300 or not output_list(source):
                 continue
             encoder = zlib.compressobj(level=9, zdict=source)
@@ -117,8 +134,7 @@ class RecentRegistrations:
         if len(encoded) <= HASHES.size:
             raise ValueError("Truncated registration delta")
         key, digest = HASHES.unpack_from(encoded)
-        with self.lock:
-            created, source = self.entries.get(key, (0, None))
+        created, source = self.sources().get(key, (0, None))
         if (source is None or time.monotonic()-created > 600
                 or hashlib.sha256(source).digest() != key or not output_list(source)):
             raise ValueError("Missing registration history")
@@ -130,8 +146,7 @@ class RecentRegistrations:
     def restore_compact(self, method, encoded, maximum):
         if len(encoded) <= 32:
             raise ValueError("Truncated registration commitment")
-        with self.lock:
-            sources = list(reversed(self.entries.items()))
+        sources = reversed(self.sources().items())
         # The zlib stream selects its preset dictionary. Its checksum is only
         # a hint. Require the full commitment before forwarding any bytes.
         for key, (created, source) in sources:
@@ -234,7 +249,7 @@ def encode(method, payload, metadata, recent=None):
     if META.size + len(agent) + len(payload) > LIMIT:
         raise ValueError("Oversize request")
     index = METHOD_CODE[method]
-    # Only a previously accepted VTXO registration may seed a new registration.
+    # Only VTXO lists from this session's registrations and incoming payments.
     # Never use chat, mailbox authentication or arbitrary RPCs as a dictionary.
     if method in REGISTRATIONS and len(payload) >= CHUNK:
         overhead = META.size + len(agent)

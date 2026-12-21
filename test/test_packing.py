@@ -465,6 +465,30 @@ class PackingTests(unittest.TestCase):
         after = gen.randbytes(128) + shared + gen.randbytes(448)
         return tuple(Outputs(vtxos=[p]).SerializeToString() for p in (before, after))
 
+    def test_reordered_incoming_outputs_across_messages(self):
+        from vtxocache import Mailbox, Outputs
+        r = self.relay
+        a,b = r.RecentRegistrations(),r.RecentRegistrations()
+        items = [Random(seed).randbytes(1304) for seed in (31,32)]
+        batch = Mailbox()
+        for i,item in enumerate(items):
+            batch.messages.add(checkpoint=i+1).arkoor.vtxos.append(item)
+        reply = batch.SerializeToString()
+        op,wire = r.encode_reply(r.READ,reply,b)
+        self.assertEqual(r.decode_reply(r.READ,op,wire,a),reply)
+        raw = Outputs(vtxos=items[::-1]).SerializeToString()
+        delta = r.encode(self.reg,raw,self.meta,a)
+        self.assertEqual(r.fragments(len(delta)),1)
+        self.assertEqual(r.decode(delta,b)[1],raw)
+        with self.assertRaises(ValueError):
+            r.decode(delta,r.RecentRegistrations())
+        with self.assertRaises(ValueError):
+            r.decode(delta[:-1]+bytes([delta[-1]^1]),b)
+        with patch("arkrelay.time.monotonic",return_value=10**12):
+            self.assertEqual(r.encode(self.reg,raw,self.meta,a),r.encode(self.reg,raw,self.meta))
+            with self.assertRaises(ValueError):
+                r.decode(delta,b)
+
     def test_registration_delta_saves_whole_packets_only(self):
         r = self.relay
         previous, new = self.related_outputs()

@@ -47,6 +47,18 @@ def examples():
     assert rpc.decode(packed, recent)[1] == new
     yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
 
+    from vtxocache import Mailbox, Outputs
+    incoming = rpc.RecentRegistrations()
+    items = [Random(i).randbytes(1304) for i in (31,32)]
+    batch = Mailbox()
+    for i, item in enumerate(items):
+        batch.messages.add(checkpoint=i+1).arkoor.vtxos.append(item)
+    assert incoming.incoming.remember(batch.SerializeToString())
+    reorder = Outputs(vtxos=items[::-1]).SerializeToString()
+    packed = rpc.encode(method,reorder,meta,incoming)
+    assert rpc.decode(packed,incoming)[1] == reorder
+    yield "Reordered payment outputs", len(rpc.encode(method,reorder,meta)), len(packed)
+
     previous = Random(14).randbytes(3036)
     changed = previous[:-1]+bytes([previous[-1]^1])
     op, packed = rpc.status_reply(changed,rpc.status_digest(previous),(float("inf"),previous))
