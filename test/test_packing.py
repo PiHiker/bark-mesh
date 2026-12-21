@@ -411,11 +411,26 @@ class PackingTests(unittest.TestCase):
         a.remember(self.mailbox(Random(9).randbytes(2300))[1])
         delta = r.encode(self.reg, new, self.meta, a)
         self.assertTrue(delta[0] & r.DELTA)
-        self.assertLessEqual(r.fragments(len(delta)), 5)
+        self.assertEqual(r.fragments(len(delta)), 4)
         with self.assertRaises(ValueError):
             r.decode(delta, b)
         b.remember(previous)
+        # Try the wrong cached dictionaries first. Only the exact input and
+        # original registration method may restore this request.
+        for seed in range(3):
+            b.remember(self.mailbox(Random(seed).randbytes(2048))[1])
         self.assertEqual(r.decode(delta, b)[1], new)
+        self.assertEqual(delta[0],r.DELTA | 29)
+        other = r.encode(r.REGISTRATIONS[1],new,self.meta,a)
+        self.assertEqual(other[0],r.DELTA | 30)
+        self.assertEqual(r.decode(other,b)[:2],(r.REGISTRATIONS[1],new))
+        with self.assertRaises(ValueError):
+            r.decode(other[:1]+delta[1:],b)
+        legacy = bytes([r.DELTA | r.METHOD_CODE[self.reg]])+delta[1:14]+a.delta(new)
+        self.assertEqual(r.decode(legacy,b)[1],new)
+        b.remember(self.mailbox(Random(90).randbytes(2048))[1])
+        with self.assertRaises(ValueError):
+            r.decode(delta,b)
         # Unrelated data and non-canonical fields never use a shared dictionary.
         for payload in (new+b"\x10\x01", self.mailbox(Random(2).randbytes(3648))[1]):
             self.assertEqual(r.encode(self.reg, payload, self.meta, a),
@@ -451,7 +466,8 @@ class PackingTests(unittest.TestCase):
             encoder = zlib.compressobj(zdict=previous)
             packed = encoder.compress(bad) + encoder.flush()
             with self.assertRaises(ValueError):
-                r.decode(delta[:46]+hashlib.sha256(bad).digest()+packed, cache)
+                tag = r.delta_commitment(self.reg,hashlib.sha256(previous).digest(),hashlib.sha256(bad).digest())
+                r.decode(delta[:14]+tag+packed,cache)
 
     def test_opaque_or_unrelated_mailbox_data_goes_unmodified(self):
         r = self.relay

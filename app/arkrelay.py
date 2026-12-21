@@ -53,6 +53,8 @@ PACKED = 128
 REFERENCE = 64
 DELTA = 32
 HASHES = struct.Struct("!32s32s")
+# Two reserved method codes, valid only with the DELTA flag.
+COMPACT_DELTA = {29: REGISTRATIONS[0], 30: REGISTRATIONS[1]}
 POST = MAIL+"PostArkoorMessage"
 READ = MAIL+"ReadMailbox"
 # Reserve method codes 16–21 for exact, public ReadMailbox metadata. No
@@ -71,6 +73,11 @@ OPTIONS = (("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0), ("grpc.max
 # only on the loopback server. Keep the upstream channel's policy unchanged.
 LOCAL_OPTIONS = OPTIONS + (("grpc.keepalive_permit_without_calls", 1),
                            ("grpc.http2.min_ping_interval_without_data_ms", 15000))
+
+
+def delta_commitment(method, key, digest):
+    """Bind the RPC and both full SHA-256 hashes to a single 32-byte value."""
+    return hashlib.sha256(b"registration-delta-v1"+bytes([METHOD_CODE[method]])+key+digest).digest()
 
 
 class RecentRegistrations:
@@ -119,6 +126,26 @@ class RecentRegistrations:
         if hashlib.sha256(raw).digest() != digest or not output_list(raw):
             raise ValueError("Invalid reconstructed registration")
         return raw
+
+    def restore_compact(self, method, encoded, maximum):
+        if len(encoded) <= 32:
+            raise ValueError("Truncated registration commitment")
+        with self.lock:
+            sources = list(reversed(self.entries.items()))
+        # The zlib stream selects its preset dictionary. Its checksum is only
+        # a hint. Require the full commitment before forwarding any bytes.
+        for key, (created, source) in sources:
+            if (time.monotonic()-created > 600 or hashlib.sha256(source).digest() != key
+                    or not output_list(source)):
+                continue
+            try:
+                raw = inflate(encoded[32:], maximum, source)
+            except ValueError:
+                continue
+            if (delta_commitment(method, key, hashlib.sha256(raw).digest()) == encoded[:32]
+                    and output_list(raw)):
+                return raw
+        raise ValueError("No matching registration commitment")
 
     def pack(self, payload):
         # The signed destination VTXO often occurs verbatim in both registration
@@ -220,7 +247,12 @@ def encode(method, payload, metadata, recent=None):
                 flag, best = REFERENCE, reference
             else:
                 delta = recent.delta(payload)
-                if delta and fragments(len(delta)+overhead) < fragments(len(best)+overhead):
+                if delta and fragments(len(delta)+overhead-32) < min(
+                        fragments(len(delta)+overhead), fragments(len(best)+overhead)):
+                    key, digest = HASHES.unpack_from(delta)
+                    index = next(code for code, name in COMPACT_DELTA.items() if name == method)
+                    flag, best = DELTA, delta_commitment(method, key, digest)+delta[HASHES.size:]
+                elif delta and fragments(len(delta)+overhead) < fragments(len(best)+overhead):
                     flag, best = DELTA, delta
         index |= flag
         payload = best
@@ -240,6 +272,9 @@ def decode(data, recent=None):
     ix, version, size = META.unpack_from(data)
     flag = ix & (PACKED|REFERENCE|DELTA)
     ix &= ~(PACKED|REFERENCE|DELTA)
+    compact = flag == DELTA and ix in COMPACT_DELTA
+    if compact:
+        ix = METHOD_CODE[COMPACT_DELTA[ix]]
     agent = data[3:3+size]
     if ix not in METHOD_BY_CODE or version not in (0, 4, 5, 6) or len(agent) != size:
         raise ValueError("Unsupported method")
@@ -253,7 +288,8 @@ def decode(data, recent=None):
     if flag == DELTA:
         if method not in REGISTRATIONS or recent is None:
             raise ValueError("Unexpected registration delta")
-        payload = recent.restore_delta(payload, maximum)
+        payload = (recent.restore_compact(method,payload,maximum) if compact
+                   else recent.restore_delta(payload,maximum))
     elif flag == REFERENCE:
         if recent is None:
             raise ValueError("Unexpected reference")

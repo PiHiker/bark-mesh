@@ -186,6 +186,7 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(c.unary_unary(method)(after, metadata=meta, timeout=5), b"")
                 cold = sent_packets() - start
                 print("Synthetic TLS registration packets without/with history", cold, hot)
+                self.assertEqual(hot, 4)
                 self.assertLess(hot, cold)
             self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
 
