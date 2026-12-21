@@ -129,6 +129,17 @@ def failure(e, operation, exc):
     return message
 
 
+def update_balance(e):
+    waiting = e.wallet.started_waiting is not None
+    updated = e.wallet.update_report()
+    if not waiting and e.wallet.started_waiting is not None:
+        e.record("Waiting for local wallet startup")
+    elif updated and waiting:
+        e.wallet.started_waiting = None
+        e.record("Local wallet ready")
+    return updated
+
+
 def demo_command(e, request):
     """The unlocked operator can review an external destination on Signet only."""
     if not isinstance(request, dict):
@@ -295,7 +306,7 @@ def run():
                 sync_at = time.monotonic() + 30
             if not offline or radio.ready():
                 try:
-                    if e.wallet.update_report():
+                    if update_balance(e):
                         export_at = 0
                 except Exception as exc:
                     failure(e, "Balance", exc)

@@ -14,9 +14,27 @@ class Networks(unittest.TestCase):
     def test_startup_does_not_wait_five_minutes_for_local_wallet(self, clock):
         wallet = Bark()
         wallet.call = Mock(side_effect=BarkError("Barkd wallet/ark-info HTTP 404",404))
+        from station import update_balance
+        station = Mock(wallet=wallet)
+        for now in (10,15,65,125):
+            clock.return_value=now
+            self.assertFalse(update_balance(station))
+            self.assertEqual(wallet.report_due,now+5)
+        station.record.assert_called_once_with("Waiting for local wallet startup")
+        clock.return_value=130
         with self.assertRaises(BarkError):
-            wallet.update_report()
-        self.assertEqual(wallet.report_due,15)
+            update_balance(station)
+        self.assertEqual(wallet.report_due,430)
+        clock.return_value=430
+        wallet.call.side_effect=[{"network":"signet"},{"spendable_sat":0}]
+        self.assertTrue(update_balance(station))
+        station.record.assert_called_with("Local wallet ready")
+        self.assertIsNone(wallet.started_waiting)
+        clock.return_value=730
+        wallet.call.side_effect=BarkError("Barkd wallet/ark-info HTTP 404",404)
+        with self.assertRaises(BarkError):
+            update_balance(station)
+        self.assertEqual(wallet.report_due,1030)
 
     @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a")
     @patch("bark.time.monotonic")

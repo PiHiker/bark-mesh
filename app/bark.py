@@ -25,6 +25,8 @@ class Bark:
     # balance() directly and checks the wallet again.
     last_balance = pending_round = None
     report_due = 0
+    started_waiting = None
+    initialized = False
 
     def call(self, path, body=None):
         if path in ("wallet/send", "wallet/sync", "wallet/sync/mailbox",
@@ -64,6 +66,7 @@ class Bark:
         self.check_network()
         result = self.call("wallet/balance")
         self.last_balance = result["spendable_sat"]
+        self.initialized = True
         self.pending_round = result.get("pending_in_round_sat")
         self.report_due = time.monotonic() + (300 if self.mesh_only() else 30)
         return self.last_balance
@@ -82,8 +85,14 @@ class Bark:
             # A local socket can take a few seconds to start after pairing.
             starting = isinstance(exc, ConnectionRefusedError) or (
                 isinstance(exc,BarkError) and exc.status == 404 and str(exc).startswith("Barkd wallet/ark-info "))
-            delay = 300 if self.mesh_only() and not starting else 5
-            self.report_due = time.monotonic() + delay
+            now = time.monotonic()
+            if starting and not self.initialized:
+                if self.started_waiting is None:
+                    self.started_waiting = now
+                if now-self.started_waiting < 120:
+                    self.report_due = now+5
+                    return False
+            self.report_due = now + (300 if self.mesh_only() else 30)
             raise
         return True
 
