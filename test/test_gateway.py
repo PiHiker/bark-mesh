@@ -396,6 +396,34 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_split_registration_uses_one_hybrid_tls_data_packet(self):
+        import arkrelay as relay
+        import meshlink
+        from test_packing import PackingTests
+        from unittest.mock import patch
+        before, after = PackingTests.boundary_outputs(85)
+        a, b = relay.RecentRegistrations(), relay.RecentRegistrations()
+        a.remember(before)
+        b.remember(before)
+        meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+        method = relay.REGISTRATIONS[0]
+        with patch.multiple(meshlink,FRAME_BYTES=208,CHUNK=192,SINGLE=161), \
+                patch.object(relay,"CHUNK",192):
+            self.receipt_pair()
+            def encode():
+                return relay.encode(method,after,meta,a,protocol=self.a.protocol,compact=True)
+            with patch.object(relay,"split_blocks",lambda data, packed, *args: packed):
+                prior = encode()
+            for expected, request in ((2,prior),(1,encode())):
+                start = self.a.next_tx
+                self.a.write(CALL, expected, request)
+                ident, received = self.b.calls.get(timeout=3)
+                self.drain_acks()
+                self.assertEqual(self.a.next_tx-start, expected)
+                self.assertEqual(ident, expected)
+                self.assertEqual(relay.decode(received,b,protocol=self.b.protocol)[:2],(method,after))
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_warm_mailbox_over_negotiated_link_preserves_one_ark_call(self):
         import arkrelay as relay
         import grpc
