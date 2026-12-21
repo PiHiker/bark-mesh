@@ -133,6 +133,27 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.job.preview()["state"], "ready")
         self.assertEqual(len(self.submissions), 1)
 
+    def test_pending_and_uncertain_renewal_block_spends_after_restart(self):
+        self.time = 1800000000
+        self.job.start()
+        self.e.db.close()
+        self.open()
+        self.e.add("a"*32, "request", "pay", 1, self.time+60, "mock", "review")
+        for state in ("pending", "review"):
+            self.assertEqual(self.job.report()["state"], state)
+            for kind in ("send", "gift"):
+                with self.assertRaisesRegex(ValueError, "active renewal"):
+                    self.e.start(kind, 1)
+            with self.assertRaisesRegex(ValueError, "active renewal"):
+                self.e.action("approve", "a"*32)
+            with self.assertRaisesRegex(ValueError, "active renewal"):
+                self.e.pay(self.e.get("a"*32), "mock")
+            self.e.chat("Still connected")
+            self.rounds = []
+            self.job.poll()
+        self.job.poll(abandon=True)
+        self.assertFalse(self.job.active())
+
     def test_clearing_review_rechecks_the_wallet_and_fails_closed(self):
         self.lost = True
         self.job.start()

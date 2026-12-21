@@ -54,10 +54,15 @@ class Engine:
         self.record(NAMES[op], "" if op in "QP" else ident, "tx", len(text))
 
     def available(self):
+        self.check_spending()
         reserved = self.db.execute("""SELECT coalesce(sum(sats),0) FROM payments
             WHERE role='pay' AND ((state='offered' AND expires>?)
             OR state IN ('sending','uncertain'))""", (self.now(),)).fetchone()[0]
         return self.wallet.balance() - reserved
+
+    def check_spending(self):
+        if hasattr(self, "renewal") and self.renewal.active():
+            raise ValueError("Check the active renewal before spending")
 
     def remember(self, ident, direction, body):
         self.db.execute("INSERT OR IGNORE INTO messages VALUES (?,?,?,?)",
@@ -111,6 +116,7 @@ class Engine:
             raise ValueError("Action blocked for this payment state")
 
     def pay(self, p, address):
+        self.check_spending()
         ident = p["id"]
         if p["role"] != "pay" or p["state"] not in ("offered", "review"):
             raise ValueError("Payment not authorized")
