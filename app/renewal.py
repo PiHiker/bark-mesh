@@ -1,10 +1,38 @@
-"""Durable, single-writer tracking for explicitly delegated VTXO refreshes."""
+"""Durable, single-writer tracking for manual and scheduled delegated VTXO refreshes."""
 import json
 import secrets
-from bark import BarkError
+from bark import Bark, BarkError
 from routes import network
 
-ACTIVE = ("submitting", "pending", "checking", "review")
+ACTIVE = ("submitting", "pending", "checking", "review", "scheduled")
+# Bark 0.9.3 Signet defaults: 36-block threshold less a 12-block margin.
+SIGNET_LEAD = 24
+
+
+def future_rounds(rounds, coins, tip):
+    """Map each covered spendable input to its actual future height."""
+    covered = {}
+    for r in rounds:
+        ids = movement_ids(r["participation"], "inputs")
+        status = r["status"]["status"]
+        if status in ("canceled", "failed") and r["state"] == status:
+            continue
+        if status == "confirmed" and not set(ids).intersection(coins):
+            continue
+        height = r.get("scheduled_height")
+        if (not ids or r["state"] != "delegated-pending" or status != "pending"
+                or type(height) is not int or height <= tip):
+            return None
+        for k in ids:
+            if k in covered or k not in coins or height >= coins[k][0]:
+                return None
+            covered[k] = height
+    return covered
+
+
+def schedule_delay(tip, height):
+    # Avoid waking Ark for distant rounds. Recheck more often near execution.
+    return min(3600, max(300, (height-tip-12)*300))
 
 
 def outputs(wallet):
@@ -62,8 +90,10 @@ def proof(before, after, history):
 
 
 class Renewal:
-    def __init__(self, engine):
+    def __init__(self, engine, *, automatic=False):
         self.e = engine
+        self.automatic = (automatic is True and network() == "signet"
+                          and Bark.mesh_only() and not engine.gateway)
         self.wallet = engine.wallet
         self.db = engine.db
         self.db.execute("""CREATE TABLE IF NOT EXISTS renewal (
@@ -81,15 +111,22 @@ class Renewal:
 
     def report(self):
         row = self.row()
-        return dict(json.loads(row["summary"]), state=row["state"]) if row else {"state":"idle"}
+        info = dict(json.loads(row["summary"]), state=row["state"]) if row else {"state":"idle"}
+        if self.automatic:
+            info["auto_enabled"] = True
+        return info
 
     def active(self):
         row = self.row()
         return row is not None and row["state"] in ACTIVE
 
     def check_spending(self):
-        if self.active():
-            raise ValueError("Check the active renewal before spending")
+        # Bark leaves future participations spendable. A payment can retire
+        # the schedule, which the next local inventory check will reconcile.
+        row = self.row()
+        if row and row["state"] in ACTIVE:
+            if row["state"] != "scheduled" or self.e.now() >= row["due"]:
+                raise ValueError("Check the active renewal before spending")
         if self.report()["state"] == "expired":
             # A finished round can be too old to protect the funds. Never
             # let the wallet select an expired replacement for a new payment.
@@ -109,13 +146,15 @@ class Renewal:
             raise ValueError("Missing chain tip")
         return tip
 
-    def inspect(self):
+    def inspect(self, *, skip_empty=False):
         self.wallet.check_network()
+        coins = outputs(self.wallet)
+        if skip_empty and not coins:
+            return {}, {}
         tip = self.chain_tip()
         last = self.report()
-        if last["state"] == "expired" and tip < last["tip"]:
+        if (last["state"] == "expired" or self.automatic) and tip < last.get("tip", 0):
             raise ValueError("Chain height moved backwards. Check the chain source")
-        coins = outputs(self.wallet)
         return coins, dict(tip=tip, expiry=min((v[0] for v in coins.values()), default=None),
                            count=len(coins), sats=sum(v[1] for v in coins.values()), checked=self.e.now())
 
@@ -136,13 +175,60 @@ class Renewal:
             info["expires"] = self.review[2]
         return dict(info, state="ready")
 
+    def busy(self):
+        return (self.e.external_pending() or self.e.pending_debits() or self.e.unresolved()
+                or self.db.execute("SELECT 1 FROM payments WHERE state='offered' AND expires>?",
+                                   (self.e.now(),)).fetchone())
+
+    def plan(self):
+        """One opt-in Signet decision on the station's single writer."""
+        if (not self.automatic or not self.wallet.initialized or not self.e.radio.ready()
+                or self.report()["state"] not in ("idle", "renewed", "changed")
+                or self.busy() or (self.review and self.review[2] > self.e.now())):
+            return False
+        # The inventory is local. An empty wallet needs no chain request.
+        before, summary = self.inspect(skip_empty=True)
+        if not before:
+            return False
+        summary["automatic"] = True
+        if summary["expiry"] <= summary["tip"]:
+            self.store("expired", before, summary)
+            self.e.record("Expired output blocks automatic renewal")
+            return True
+        history = self.wallet.call("history")
+        if any(m["status"] not in ("successful", "canceled", "failed") for m in history):
+            return False
+        # A prior run or another Bark operation can already have scheduled
+        # inputs. Read back the wallet's own record before asking for anything.
+        rounds = self.wallet.call("wallet/rounds")
+        if outputs(self.wallet) != before:
+            return False
+        covered = future_rounds(rounds, before, summary["tip"])
+        if covered is None:
+            self.store("review", before, summary)
+            self.e.record("Check existing rounds before automatic renewal")
+            return True
+        missing = sorted(set(before) - covered.keys())
+        if not missing:
+            self.remember_schedule(before, summary, min(covered.values()))
+            return True
+        body = {"vtxos": missing}
+        height = min(before[k][0] for k in missing) - SIGNET_LEAD
+        if height > summary["tip"]:
+            body["height"] = height
+        self.submit(before, summary, body)
+        return True
+
+    def remember_schedule(self, before, summary, height):
+        summary.update(scheduled_height=height, checked=self.e.now())
+        self.store("scheduled", before, summary, schedule_delay(summary["tip"], height))
+
     def start(self, ticket=None):
         if self.active():
             raise ValueError("A refresh is already tracked. Check its status")
         if self.e.external_pending():
             raise ValueError("Check the previous external payment before refreshing")
-        if not self.e.radio.ready() or self.e.unresolved() or self.db.execute(
-                "SELECT 1 FROM payments WHERE state='offered' AND expires>?", (self.e.now(),)).fetchone():
+        if not self.e.radio.ready() or self.busy():
             raise ValueError("Finish open payments and reconnect before refreshing")
         before, summary = self.inspect()
         if ticket is not None:
@@ -155,6 +241,9 @@ class Renewal:
             raise ValueError("Renewal requires all outputs to be unexpired. Check the wallet over a trusted maintenance connection")
         if any(move["status"] == "pending" for move in self.wallet.call("history")):
             raise ValueError("Review the pending wallet operation first")
+        return self.submit(before, summary, {"vtxos": sorted(before)})
+
+    def submit(self, before, summary, body):
         self.review = None
         # Ignore unrelated lookups before this request. A later oversized
         # response may arrive between polls, including during submission.
@@ -162,11 +251,25 @@ class Renewal:
         self.store("submitting", before, summary)
         self.e.record("Delegated renewal requested")
         try:
-            reply = self.wallet.call("wallet/refresh/delegated/vtxos", {"vtxos": sorted(before)})
-            inputs = set(reply["participation"]["inputs"])
-            if (not inputs or not inputs.issubset(before) or type(reply["id"]) is not int
+            reply = self.wallet.call("wallet/refresh/delegated/vtxos", body)
+            ids = movement_ids(reply["participation"], "inputs")
+            inputs = set(ids)
+            if (not inputs or len(ids) != len(inputs) or not inputs.issubset(before) or type(reply["id"]) is not int
                     or reply["state"] != "delegated-pending"):
                 raise ValueError("Unexpected participation")
+            if "height" in body:
+                # Bark returns only the round containing the first input.
+                # A split plan needs a full readback to establish coverage.
+                held = future_rounds([reply], before, summary["tip"])
+                if (not held or body["vtxos"][0] not in held
+                        or min(held.values()) > body["height"]):
+                    raise ValueError("Unexpected schedule")
+                if set(held) == set(before):
+                    self.remember_schedule(before, summary, min(held.values()))
+                    self.e.record("Delegated renewal scheduled")
+                else:
+                    self.store("checking", before, summary)
+                return self.report()
         except Exception as error:
             # Bark 0.9.3 returns 400 for invalid inputs or an empty selection.
             # Other errors, including an upstream timeout, remain ambiguous.
@@ -179,6 +282,48 @@ class Renewal:
             return self.report()
         self.store("pending", before, summary)
         return self.report()
+
+    def reconcile_schedule(self, before, summary, after, history, rounds):
+        """A future schedule can be displaced by an ordinary wallet payment."""
+        tip = self.chain_tip()
+        if tip < summary["tip"]:
+            summary["reason"] = "tip-regressed"
+            return "review"
+        summary["tip"] = tip
+        if any(v[0] <= tip for v in after.values()):
+            summary["reason"] = "expiry-uncertain"
+            return "review"
+        held = future_rounds(rounds, after, tip)
+        if held is None:
+            if summary["expiry"] <= tip:
+                summary["reason"] = "expiry-uncertain"
+                return "review"
+            return None  # A round may be executing. Keep the spending guard.
+        lost = before.keys() - after.keys()
+        if lost:
+            spent = set()
+            for move in history:
+                if (move.get("status") == "successful" and
+                        move.get("subsystem") == {"name":"bark.arkoor", "kind":"send"}):
+                    spent.update(movement_ids(move, "input_vtxos"))
+            # A split schedule can complete one round while other inputs
+            # remain spendable. Require full proof for that subset.
+            refreshed = {k:before[k] for k in lost - spent}
+            if refreshed and (proof(refreshed, after, history) or 0) <= tip:
+                return "review"
+            # Bark drops the entire future participation on a spent input.
+            # Only an established schedule can safely be superseded here.
+            if "scheduled_height" in summary:
+                return "changed"
+            return "review"
+        if any(after[k] != tuple(v) for k,v in before.items()):
+            return "review"
+        if not before.keys() <= held.keys():
+            return "review"
+        if self.automatic and after.keys() - before.keys():
+            return "changed"
+        summary["scheduled_height"] = min(held[k] for k in before)
+        return "scheduled"
 
     def poll(self, *, abandon=False):
         row = self.row()
@@ -248,6 +393,15 @@ class Renewal:
                 summary["new_expiry"] = expiry
                 state = "renewed"
                 self.e.record("Later expiry and spendable replacements verified")
+        elif (summary.get("automatic") and not abandon and
+              (resolved := self.reconcile_schedule(before, summary, after, history, rounds))):
+            state = resolved
+            if state == "scheduled":
+                self.remember_schedule(before, summary, summary["scheduled_height"])
+                return self.report()
+            if state == "changed":
+                summary.pop("scheduled_height", None)
+                self.e.record("Spendable outputs changed. Recheck renewal schedule")
         elif abandon:
             # A failed round alone proves nothing about the funds. Require all
             # tracked inputs to be present, unchanged and spendable right now.
@@ -276,8 +430,23 @@ class Renewal:
             return False
         self.retry = self.e.now()+30
         row = self.row()
-        if not row or row["state"] not in ACTIVE or self.e.now() < row["due"]:
-            return False
+        if not row or row["state"] not in ACTIVE:
+            if not self.automatic or not self.wallet.initialized:
+                return False
+            if row and self.e.now() < row["due"]:
+                return False
+            try:
+                return self.plan()
+            finally:
+                self.retry = self.e.now()+300
+        if self.e.now() < row["due"]:
+            if row["state"] != "scheduled":
+                return False
+            self.retry = self.e.now()+300
+            # Local inventory catches new receipts and spends between checks.
+            previous = {k: tuple(v) for k,v in json.loads(row["inputs"]).items()}
+            if previous == outputs(self.wallet):
+                return False
         if self.report().get("reason") == "transaction-too-large":
             return False  # Resume only on an explicit operator check.
         try:

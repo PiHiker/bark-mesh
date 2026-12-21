@@ -44,6 +44,237 @@ class RenewalTests(unittest.TestCase):
         return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":self.tip},
                 "wallet/vtxos":self.outputs, "history":self.history, "wallet/rounds":self.rounds}[path]
 
+    def enable_schedule(self):
+        env = patch.dict("os.environ", LINK_MODE="hybrid", SIDE="a", BM_NETWORK="signet")
+        env.start()
+        self.addCleanup(env.stop)
+        self.e.wallet.initialized = True
+        self.e.renewal = self.job = Renewal(self.e, automatic=True)
+        self.round.setdefault("scheduled_height", 426)
+        self.e.radio.ready.return_value = True
+
+    def test_scheduling_requires_gateway_a_signet_and_operator_opt_in(self):
+        self.e.wallet.initialized = True
+        for chain, role, mode, enabled in [
+                ("mainnet","a","hybrid",True), ("signet","b","hybrid",True),
+                ("signet","a","direct",True), ("signet","a","hybrid",False)]:
+            with self.subTest(chain=chain, role=role, mode=mode, enabled=enabled), patch.dict(
+                    "os.environ", BM_NETWORK=chain, SIDE=role, LINK_MODE=mode):
+                job = Renewal(self.e, automatic=enabled)
+                self.assertFalse(job.tick())
+                self.assertFalse(job.plan())
+                self.assertNotIn("auto_enabled", job.report())
+        self.e.wallet.call.assert_not_called()
+
+    def test_automatic_schedule_waits_for_wallet_link_and_clear_debits(self):
+        self.enable_schedule()
+        self.e.wallet.initialized = False
+        self.assertFalse(self.job.tick())
+        self.e.wallet.initialized = True
+        self.time += 301
+        self.e.radio.ready.return_value = False
+        self.assertFalse(self.job.tick())
+        self.e.radio.ready.return_value = True
+        self.e.add("d"*32, "send", "pay", 10, self.time+60, "", "offered")
+        self.assertFalse(self.job.tick())
+        self.e.wallet.call.assert_not_called()
+        self.time += 301
+        self.outputs = []
+        self.assertFalse(self.job.tick())
+        self.assertNotIn("bitcoin/tip", [call.args[0] for call in self.e.wallet.call.call_args_list])
+        self.time += 301
+        self.outputs = [self.coin("old", 450)]
+        self.history = [dict(status="pending")]
+        self.assertFalse(self.job.tick())
+        self.assertFalse(self.submissions)
+        self.history = []
+        self.time += 301
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions, [{"vtxos":["old"], "height":426}])
+
+    def test_auto_scheduled_round_restart_quiet_poll_and_next_generation(self):
+        self.enable_schedule()
+        self.assertTrue(self.job.tick())
+        info = self.job.report()
+        self.assertEqual((info["state"], info["scheduled_height"]), ("scheduled", 426))
+        self.assertTrue(info["auto_enabled"])
+        self.assertNotIn('"old"', json.dumps(info))
+        self.assertNotIn("new_expiry", info)
+        self.job.check_spending()
+        with self.assertRaisesRegex(ValueError, "tracked"):
+            self.job.start()
+        self.e.db.close()
+        self.open()
+        self.enable_schedule()
+        self.time += 300
+        self.assertFalse(self.job.tick())
+        self.assertEqual([c.args[0] for c in self.e.wallet.call.call_args_list], ["wallet/vtxos"])
+        self.time += 3600
+        self.tip = 426
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "pending")
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.job.check_spending()
+        self.rounds = []
+        self.outputs = [self.coin("new",550)]
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "review")
+        self.history = [dict(status="successful", subsystem=dict(name="bark.round",kind="refresh"),
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["new_expiry"], 550)
+        self.round.update(scheduled_height=526, participation={"inputs":["new"]})
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "scheduled")
+        self.assertEqual(self.submissions, [{"vtxos":["old"],"height":426},
+                                            {"vtxos":["new"],"height":526}])
+
+    def test_auto_schedule_lost_reply_adopts_earlier_height_without_replay(self):
+        self.enable_schedule()
+        self.round["scheduled_height"] = 415
+        self.lost = True
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "review")
+        self.e.db.close()
+        self.open()
+        self.enable_schedule()
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["scheduled_height"], 415)
+        self.assertEqual(self.job.report()["state"], "scheduled")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_uncertain_schedule_never_reposts_even_when_round_disappears(self):
+        self.enable_schedule()
+        self.lost = True
+        self.assertTrue(self.job.tick())
+        self.rounds = []
+        for _ in range(4):
+            self.time += 301
+            self.assertTrue(self.job.tick())
+            self.assertEqual(self.job.report()["state"], "review")
+        self.assertEqual(len(self.submissions), 1)
+        self.assertEqual(self.job.poll(abandon=True)["state"], "abandoned")
+        self.time += 301
+        self.assertFalse(self.job.tick())
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_auto_uses_next_round_inside_window_and_stops_at_expiry(self):
+        self.enable_schedule()
+        self.tip = 426
+        self.round.pop("scheduled_height")
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "pending")
+        self.assertEqual(self.submissions, [{"vtxos":["old"]}])
+        self.tip = 450
+        self.assertEqual(self.job.poll()["reason"], "expiry-uncertain")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_auto_blocks_mixed_expired_outputs_without_submitting(self):
+        self.enable_schedule()
+        self.outputs.append(self.coin("expired", 400))
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "expired")
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.job.check_spending()
+        self.assertFalse(self.submissions)
+
+    def test_auto_adopts_existing_schedule_and_sends_only_uncovered_receipt(self):
+        self.enable_schedule()
+        prior = dict(self.round)
+        self.rounds = [prior]
+        self.assertTrue(self.job.tick())
+        self.assertFalse(self.submissions)
+        self.outputs.append(self.coin("extra",470))
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"],"changed")
+        self.round = dict(prior, scheduled_height=446, participation={"inputs":["extra"]})
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions, [{"vtxos":["extra"],"height":446}])
+        self.assertEqual(self.job.report()["state"], "checking")
+        self.rounds = [prior, self.round]
+        self.assertEqual(self.job.poll()["state"],"scheduled")
+        self.assertEqual(self.job.report()["scheduled_height"],426)
+        self.assertEqual(len(self.submissions),1)
+
+    def test_auto_spent_schedule_needs_positive_history_before_replanning(self):
+        self.enable_schedule()
+        self.assertTrue(self.job.tick())
+        self.outputs = [self.coin("change", 480)]
+        self.rounds = []
+        self.time += 300
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"],"review")
+        self.history = [dict(status="successful",subsystem=dict(name="bark.arkoor",kind="send"),
+                             input_vtxos=["old"])]
+        self.assertEqual(self.job.poll()["state"], "changed")
+        self.round.update(scheduled_height=456, participation={"inputs":["change"]})
+        self.time += 301
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions[-1],{"height":456,"vtxos":["change"]})
+        self.assertEqual(len(self.submissions),2)
+
+    def test_auto_refuses_bad_schedule_and_regressing_tip(self):
+        self.enable_schedule()
+        self.round["scheduled_height"] = 500
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"],"review")
+        self.tip = 399
+        self.assertEqual(self.job.poll()["reason"],"tip-regressed")
+        self.assertEqual(len(self.submissions),1)
+
+    def test_auto_partial_round_verifies_replacements_before_replanning(self):
+        self.enable_schedule()
+        self.outputs.append(self.coin("later", 510))
+        other = dict(self.round, scheduled_height=486, participation={"inputs":["later"]})
+        self.rounds = [self.round,other]
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["scheduled_height"],426)
+        self.tip = 430
+        self.outputs[0] = self.coin("new", 570)
+        self.rounds = [other]
+        self.assertEqual(self.job.poll()["state"], "review")
+        self.history = [dict(status="successful", subsystem=dict(name="bark.round",kind="refresh"),
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        self.assertEqual(self.job.poll()["state"], "changed")
+        self.assertNotIn("new_expiry", self.job.report())
+        self.assertFalse(self.submissions)
+
+    def test_auto_cannot_renew_during_payment_or_manual_approval(self):
+        self.enable_schedule()
+        self.job.preview(browser=True)
+        self.assertFalse(self.job.tick())
+        self.time += 301
+        self.e.add("e"*32, "send", "pay", 5, self.time+60, "", "submitted")
+        self.assertFalse(self.job.tick())
+        self.e.change("e"*32, "failed")
+        self.e.db.execute("INSERT INTO external_ark (id,role,state) VALUES ('test','pay','uncertain')")
+        self.time += 301
+        self.assertFalse(self.job.tick())
+        self.assertFalse(self.submissions)
+
+    def test_disabling_policy_keeps_prior_round_tracking_without_new_submissions(self):
+        self.enable_schedule()
+        self.assertTrue(self.job.tick())
+        self.e.renewal = self.job = Renewal(self.e)
+        self.assertNotIn("auto_enabled", self.job.report())
+        self.time += 3601
+        self.tip = 426
+        self.outputs = [self.coin("new", 570)]
+        self.history = [dict(status="successful", subsystem=dict(name="bark.round",kind="refresh"),
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        self.rounds = []
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "renewed")
+        self.time += 3601
+        self.assertFalse(self.job.tick())
+        self.assertEqual(len(self.submissions), 1)
+
     def test_terminal_peer_debit_allows_delegated_renewal_after_restart(self):
         from test_recovery import ADDR, REF, movement
         self.e.add(REF, "send", "pay", 17, self.time+60, ADDR, "submitted")
