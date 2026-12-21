@@ -217,7 +217,7 @@ def decode_reply(method, op, data, recent):
         if method != READ:
             raise ValueError("Unexpected compressed reply")
         data = inflate(data, LIMIT)
-        if not recent.incoming.remember(data):
+        if not recent.incoming.remember(data, allow_mixed=False):
             raise ValueError("Unexpected mailbox message")
     elif op != RESULT or len(data) > LIMIT:
         raise ValueError("Bad RPC reply")

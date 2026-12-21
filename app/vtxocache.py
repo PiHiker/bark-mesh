@@ -17,6 +17,10 @@ def mailbox_schema():
     entry = file.message_type.add(name="MailboxMessage")
     entry.field.add(name="arkoor", number=1, type=field.TYPE_MESSAGE, type_name=".ArkoorMessage")
     entry.field.add(name="checkpoint", number=2, type=field.TYPE_UINT64)
+    # Bark can send round completion or recovery notices with a payment.
+    # Only recognize the envelope. Neither notice enters a dictionary.
+    entry.field.add(name="round_notice", number=4, type=field.TYPE_BYTES)
+    entry.field.add(name="recovery_notice", number=6, type=field.TYPE_BYTES)
     batch = file.message_type.add(name="MailboxMessages")
     batch.field.add(name="messages", number=1, type=field.TYPE_MESSAGE,
                     type_name=".MailboxMessage", label=field.LABEL_REPEATED)
@@ -45,26 +49,38 @@ class IncomingOutputs:
         self.entries = {}
         self.lock = threading.Lock()
 
-    def remember(self, raw):
+    def remember(self, raw, *, allow_mixed=True):
         try:
             batch = Mailbox.FromString(raw)
             batch.DiscardUnknownFields()
         except DecodeError:
             return False
-        if (not 1 <= len(batch.messages) <= 4 or batch.SerializeToString() != raw
-                or any(not msg.arkoor.vtxos or not all(msg.arkoor.vtxos) for msg in batch.messages)):
+        if not 1 <= len(batch.messages) <= 4 or batch.SerializeToString() != raw:
+            return False
+        payments = []
+        for msg in batch.messages:
+            notice = bool(msg.round_notice)+bool(msg.recovery_notice)
+            if notice:
+                if not allow_mixed or notice != 1 or msg.HasField("arkoor"):
+                    return False
+                continue
+            if not msg.arkoor.vtxos or not all(msg.arkoor.vtxos):
+                return False
+            payments.append(msg.arkoor.SerializeToString())
+        if not payments:
             return False
         # Only the repeated VTXO field is identical to a registration. Keep
         # neither credentials, checkpoints nor whole mailbox responses.
         with self.lock:
-            for msg in batch.messages:
-                payload = msg.arkoor.SerializeToString()
+            for payload in payments:
                 key = hashlib.sha256(payload).digest()
                 self.entries.pop(key, None)
                 self.entries[key] = time.monotonic(), payload
                 if len(self.entries) > 4:
                     del self.entries[next(iter(self.entries))]
-        return True
+        # Mixed batches always travel literally. This return value grants
+        # compression only to a batch made entirely of known payments.
+        return len(payments) == len(batch.messages)
 
     def reference(self, payload):
         key = hashlib.sha256(payload).digest()

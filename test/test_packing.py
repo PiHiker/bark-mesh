@@ -533,6 +533,28 @@ class PackingTests(unittest.TestCase):
                 tag = r.delta_commitment(self.reg,hashlib.sha256(previous).digest(),hashlib.sha256(bad).digest())
                 r.decode(delta[:14]+tag+packed,cache)
 
+    def test_mixed_mailbox_keeps_only_payment_for_an_exact_registration(self):
+        from vtxocache import Mailbox
+        r = self.relay
+        a,b = r.RecentRegistrations(),r.RecentRegistrations()
+        raw, outputs = self.mailbox(Random(77).randbytes(817))
+        batch = Mailbox.FromString(raw)
+        batch.messages.add(checkpoint=43,round_notice=b"opaque"*80)
+        batch.messages.add(checkpoint=44,recovery_notice=b"other"*80)
+        mixed = batch.SerializeToString()
+        self.assertEqual(r.encode_reply(r.READ,mixed,b),(r.RESULT,mixed))
+        self.assertEqual(r.decode_reply(r.READ,r.RESULT,mixed,a),mixed)
+        wire = r.encode(self.reg,outputs,self.meta,a)
+        self.assertEqual((len(outputs)+14,len(wire)),(834,46))
+        self.assertEqual(r.decode(wire,b)[1],outputs)
+        self.assertEqual([entry[1] for entry in a.incoming.entries.values()],[outputs])
+        fresh = r.RecentRegistrations()
+        with self.assertRaises(ValueError):
+            r.decode_reply(r.READ,r.PACKED_RESULT,zlib.compress(mixed),fresh)
+        batch.messages[0].round_notice = b"bad"
+        r.encode_reply(r.READ,batch.SerializeToString(),fresh)
+        self.assertFalse(fresh.incoming.entries)
+
     def test_opaque_or_unrelated_mailbox_data_goes_unmodified(self):
         r = self.relay
         recent = r.RecentRegistrations()
