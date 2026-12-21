@@ -347,7 +347,7 @@ def decode(data, recent=None):
         if recent is None:
             raise ValueError("Unexpected reference")
         if method in REGISTRATIONS:
-            payload = recent.incoming.expand(payload)
+            payload = recent.incoming.expand(payload,maximum)
         elif method == POST:
             payload = recent.expand(payload)
         else:

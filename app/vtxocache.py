@@ -82,15 +82,50 @@ class IncomingOutputs:
         # compression only to a batch made entirely of known payments.
         return len(payments) == len(batch.messages)
 
+    def _outputs(self, lifetime):
+        # Two bits select one of four recent mailbox entries, six select a
+        # VTXO within it. Never renumber slots when an entry expires.
+        with self.lock:
+            slots = list(reversed(self.entries.values()))
+        now = time.monotonic()
+        for slot, (at, cached) in enumerate(slots):
+            if now-at <= lifetime:
+                for index, part in enumerate(Outputs.FromString(cached).vtxos[:64]):
+                    yield (slot << 6) | index, part
+
     def reference(self, payload):
         key = hashlib.sha256(payload).digest()
         with self.lock:
             at, cached = self.entries.get(key, (0, None))
         if cached == payload and time.monotonic()-at <= 300:
             return key
-        return None
+        if not output_list(payload):
+            return None
+        parts = Outputs.FromString(payload).vtxos
+        if not 1 <= len(parts) <= 16 or len(set(parts)) != len(parts):
+            return None
+        selected = {}
+        for index, part in self._outputs(300):
+            selected.setdefault(part,index)
+        if any(part not in selected for part in parts):
+            return None
+        return key+bytes(selected[part] for part in parts)
 
-    def expand(self, key):
+    def expand(self, key, maximum):
+        if 32 < len(key) <= 48:
+            digest, order = key[:32], key[32:]
+            sources = dict(self._outputs(600))
+            if len(set(order)) != len(order) or not all(i in sources for i in order):
+                raise ValueError("Missing incoming output")
+            parts = [sources[i] for i in order]
+            if len(set(parts)) != len(parts) or sum(map(len,parts)) > maximum:
+                raise ValueError("Invalid incoming output selection")
+            payload = Outputs(vtxos=parts).SerializeToString()
+            if len(payload)>maximum or hashlib.sha256(payload).digest()!=digest:
+                raise ValueError("Mismatched incoming output selection")
+            return payload
+        if len(key) != 32:
+            raise ValueError("Bad incoming reference size")
         with self.lock:
             at, payload = self.entries.get(key, (0, None))
         if payload is None or time.monotonic()-at > 600 or hashlib.sha256(payload).digest() != key:

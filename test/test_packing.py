@@ -646,6 +646,7 @@ class PackingTests(unittest.TestCase):
         self.assertEqual(r.decode_reply(r.READ,op,wire,a),reply)
         raw = Outputs(vtxos=items[::-1]).SerializeToString()
         delta = r.encode(self.reg,raw,self.meta,a)
+        self.assertEqual(len(r.compact_rpc(delta)),36)
         self.assertEqual(r.fragments(len(delta)),1)
         self.assertEqual(r.decode(delta,b)[1],raw)
         with self.assertRaises(ValueError):
@@ -656,6 +657,35 @@ class PackingTests(unittest.TestCase):
             self.assertEqual(r.encode(self.reg,raw,self.meta,a),r.encode(self.reg,raw,self.meta))
             with self.assertRaises(ValueError):
                 r.decode(delta,b)
+
+    def test_indexed_outputs_are_exact_ordered_bounded_and_session_local(self):
+        from vtxocache import Mailbox, Outputs
+        r = self.relay
+        a, b = r.RecentRegistrations(),r.RecentRegistrations()
+        batch = Mailbox()
+        parts = [Random(s).randbytes(260) for s in range(20)]
+        for i in range(4):
+            batch.messages.add(checkpoint=i+1).arkoor.vtxos.extend(parts[i*5:i*5+5])
+        raw = batch.SerializeToString()
+        op, packed = r.encode_reply(r.READ,raw,b)
+        self.assertEqual(r.decode_reply(r.READ,op,packed,a),raw)
+        for order in ([0],[19,0,10],list(range(16))[::-1]):
+            body = Outputs(vtxos=[parts[i] for i in order]).SerializeToString()
+            ref = a.incoming.reference(body)
+            self.assertEqual(len(ref),32+len(order))
+            self.assertEqual(b.incoming.expand(ref,len(body)),body)
+            with self.assertRaises(ValueError):
+                b.incoming.expand(ref,len(body)-1)
+        for invalid in (ref[:31],ref+b"x",ref[:-1]+b"\xff",ref[:-1]+ref[-2:-1],
+                        ref[:32]+ref[32:][::-1],bytes(32)+ref[32:]):
+            with self.assertRaises(ValueError):
+                b.incoming.expand(invalid,r.LIMIT)
+        for other in (parts[:17],parts[:2]*2,[b"missing"]):
+            self.assertIsNone(a.incoming.reference(Outputs(vtxos=other).SerializeToString()))
+        # A different slot order must fail, with no upstream submission.
+        b.incoming.remember(self.mailbox(Random(91).randbytes(400))[0])
+        with self.assertRaises(ValueError):
+            b.incoming.expand(ref,r.LIMIT)
 
     def test_registration_delta_saves_whole_packets_only(self):
         r = self.relay
