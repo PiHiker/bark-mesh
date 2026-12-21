@@ -27,10 +27,11 @@ function radioLog(data, selected="") {
     if (selected && side!==selected) continue;
     let previous;
     for (const event of data[side]?.events || []) {
-      const local=event.direction==="lab" && event.event==="Balance failed (Barkd wallet/ark-info HTTP 404)";
+      const local=event.direction==="lab" && ["Balance failed (Barkd wallet/ark-info HTTP 404)",
+        "Balance failed (ConnectionRefusedError)"].includes(event.event);
       if (local && previous && previous.oldest-event.at>=0 && previous.oldest-event.at<=15) {
         previous.oldest=event.at;
-        previous.event="Local wallet not ready · "+(++previous.count)+" checks (HTTP 404)";
+        previous.event="Local wallet not ready · "+(++previous.count)+" checks";
         continue;
       }
       const row={...event,side};

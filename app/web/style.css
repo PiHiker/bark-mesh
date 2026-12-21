@@ -137,3 +137,4 @@ footer{padding:20px 0 32px;font-size:12px}
   footer{font-size:10px;gap:10px}
 }
 @media(max-width:400px){.type i{display:none}.toolbar{gap:10px}.detail{font-size:10px}.brand{font-size:17px}#live{font-size:11px}}
+@media(max-width:350px){.row.external .route{font-size:12px;gap:3px}.row.external{padding-inline:9px;gap:5px}.external .pill{padding-inline:6px}}
