@@ -7,6 +7,15 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("route shows the configured group only for valid opt-in windows", () => {
+  const health = {retries:2,reconnects:1};
+  assert.equal(scope.stationHealth("a",null),"");
+  for (const ack_window of [1,undefined,0,"4",5]) {
+    assert.equal(scope.stationHealth("a",{...health,ack_window}),"A · 2 retries · 1 reconnect");
+  }
+  assert.match(scope.stationHealth("b",{...health,ack_window:4}),/up to 4 packets per ACK/);
+});
+
 test("payment timing ends when both histories agree and excludes time awaiting approval", () => {
   const payer={state:"sent",started:100,updated:146};
   const receiver={state:"received",updated:303};

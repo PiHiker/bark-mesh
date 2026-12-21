@@ -62,6 +62,14 @@ function detailsDialog(id, title) {
   return panel;
 }
 
+function stationHealth(side, link) {
+  if (!Number.isSafeInteger(link?.retries) || !Number.isSafeInteger(link?.reconnects)) return "";
+  const group=[2,3,4].includes(link.ack_window)?" · up to "+link.ack_window+" packets per ACK":"";
+  const retries=link.retries===1?"1 retry":link.retries+" retries";
+  const reconnects=link.reconnects===1?"1 reconnect":link.reconnects+" reconnects";
+  return side.toUpperCase()+" · "+retries+" · "+reconnects+group;
+}
+
 function showNetwork(state, status, data) {
   const find=id=>document.getElementById(id);
   const map=find("network");
@@ -116,11 +124,8 @@ function showNetwork(state, status, data) {
       '<p id="linkHealth"></p><p>Both directions carry data. The route shows configuration. A radio acknowledgement does not confirm payment or Tor connectivity.</p>';
     map.onclick=()=>panel.showModal();
   }
-  find("linkHealth").textContent=connected?["a","b"].map(k=>{
-    const link=data[k].transport;
-    return Number.isSafeInteger(link.retries) && Number.isSafeInteger(link.reconnects)?
-      k.toUpperCase()+" · "+link.retries+" retries · "+link.reconnects+" reconnects":"";
-  }).filter(Boolean).join("  /  "):"";
+  find("linkHealth").textContent=connected?["a","b"].map(k=>stationHealth(k,data[k].transport))
+    .filter(Boolean).join("  /  "):"";
   status.classList.toggle("ok", connected);
   if (status.textContent!==mode) status.innerHTML=(connected?networkIcon("lock"):"")+mode;
 }
