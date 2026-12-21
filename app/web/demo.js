@@ -5,6 +5,7 @@ const esc = text => String(text).replaceAll("&","&amp;").replaceAll("<","&lt;").
 const sats = n => (Number.isFinite(n) ? n.toLocaleString("en-US") : "—")+" sats";
 const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
 const label = k => "Station "+k.toUpperCase();
+const currency = () => data?.network==="mainnet"?"Mainnet":"Signet";
 const drafts = {a:"",b:""};
 const icons = {send:"Direct send",gift:"Gift",request:"Request"};
 const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -61,7 +62,8 @@ function render() {
   showTransfer($("transfer"), online && !submitting ? data : null);
   showTransfer($("pendingTransfer"), online && submitting ? data : null, submitting);
   const network=networkState(data,online);
-  showNetwork(network,$("link"));
+  showNetwork(network,$("link"),data);
+  $("chain").disabled=busy;
   const hybrid=network.hybrid;
   let ready=network.connected, updating=false;
   for (const k of ["a","b"]) {
@@ -83,7 +85,7 @@ function render() {
     const delivered=peer.messages?.some(n=>n.direction==="rx" && n.id===m.id && n.body===m.body);
     items.push({at:m.at,html:line(mine,m.at,esc(m.body),mine?(delivered?"Delivered":"Sent to radio"):"Received")});
   }
-  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message or a Signet gift to get started.</div>';
+  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message or a gift to get started.</div>';
   const thread=$("thread");
   if (html!==lastView) {
     const bottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<70 || !lastView;
@@ -93,16 +95,16 @@ function render() {
   }
   $("note").textContent=!online?"Reconnecting…":updating && $("transfer").hidden?"Radio link active. Waiting for wallet updates…":
     busy?"Sending to station…":Date.now()<until?notice:
-    !data.unlocked?"Unlock to chat and try Signet payments.":!ready?"Check the stations in Monitor.":"";
+    !data.unlocked?"Unlock to chat and use "+currency()+" payments.":!ready?"Check the stations in Monitor.":"";
 }
 async function refresh() {
   const n=++version;
   try {
-    const r=await fetch("/api/demo",{signal:AbortSignal.timeout(6000)});
+    const r=await fetch("/api/demo",{headers:previewHeaders(),signal:AbortSignal.timeout(6000)});
     if(!r.ok) throw Error();
     const next=await r.json();
     if(n!==version) return;
-    if (data?.unlocked && !next.unlocked) {
+    if (data?.unlocked && (!next.unlocked || data.network!==next.network)) {
       drafts.a=drafts.b=$("body").value="";
       $("dialog").close();
     }
@@ -117,7 +119,7 @@ async function refresh() {
 async function post(path,body) {
   let result;
   try {
-    const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
+    const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json",...previewHeaders()},
       body:JSON.stringify(body),signal:AbortSignal.timeout(620000)});
     result=await r.json();
     if(!r.ok && !result.error) throw Error();
@@ -125,6 +127,7 @@ async function post(path,body) {
     throw Error("No reply. Check Monitor before trying again.");
   }
   if (result.error) throw Error(result.error);
+  return result.result;
 }
 function openDialog(action, payment=null) {
   if (!online || !data || busy) return;
@@ -134,19 +137,23 @@ function openDialog(action, payment=null) {
   const amount=["gift","send","request"].includes(mode);
   const titles={pair:"Unlock demo",send:"Send to "+peer,request:"Request from "+peer,gift:"Gift to "+peer,
     pickup:"Pick up gift",approve:"Pay "+peer+"?"};
-  const hints={pair:"Enter the one-use code from ./bm demo on the VM. This browser controls both test stations for one hour.",
+  const hints={pair:"Enter the one-use code from ./bm demo or the preview terminal. This browser controls both stations for one hour.",
     send:"Pay from "+label(side)+" over Ark. Choose 1–100 Signet sats.",
     request:"Ask the other station to approve a payment to you. Choose 1–100 Signet sats.",
     gift:"The other station has 15 minutes to pick it up. Choose 1–100 Signet sats.",
     pickup:"Receive "+sats(payment?.sats)+" from "+peer+".",
     approve:"Send "+sats(payment?.sats)+" from "+label(side)+" to "+peer+" on Signet."};
   $("title").textContent=titles[mode];
-  $("hint").textContent=hints[mode];
+  $("hint").textContent=hints[mode].replaceAll("Signet",currency());
+  $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve"].includes(mode);
+  $("understand").required=!$("consent").hidden;
+  $("understand").checked=false;
+  $("consent").lastChild.textContent=data.preview?" Confirm simulated Mainnet action.":" I confirm this Mainnet action uses real bitcoin.";
   $("error").textContent="";
   $("entry").hidden=!(pair||amount);
   $("entry").value="";
   $("entry").maxLength=pair?8:3;
-  $("entry").placeholder=pair?"8-digit code":"Signet sats";
+  $("entry").placeholder=pair?"8-digit code":currency()+" sats";
   $("entry").required=pair||amount;
   $("quick").hidden=!amount;
   $("submit").textContent={pair:"Unlock",send:"Send sats",gift:"Drop gift",request:"Request sats",
@@ -162,7 +169,8 @@ async function submit(action,value) {
   try {
     if(action==="pair") await post("pair",{code:value});
     else if(action==="lock") await post("lock",{});
-    else await post("action",{side,action,value,nonce:nonce()});
+    else await post("action",{side,action,value,nonce:nonce(),network:data.network,
+      confirm:!$("consent").hidden && $("understand").checked?"MAINNET":null});
     if(action==="chat") {
       $("body").value=drafts[side]="";
       $("body").focus();
@@ -193,7 +201,7 @@ $("confirm").onsubmit=e=>{
   if(mode==="pair") return submit(mode,text);
   if(pending) return submit(mode,pending.id);
   if(!/^[1-9]\d{0,2}$/.test(text) || +text>100) {
-    $("error").textContent="Choose 1–100 Signet sats.";
+    $("error").textContent="Choose 1–100 "+currency()+" sats.";
     return;
   }
   submit(mode,+text);

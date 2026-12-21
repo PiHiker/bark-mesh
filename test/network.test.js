@@ -15,9 +15,11 @@ function fixture() {
 
 test("the reported roles select the uplink", () => {
   const d=fixture();
+  d.egress="tor";
+  assert.equal(state({...d,egress:"direct"},true).b,"Mesh + Internet");
   const first=state(d,true);
   assert.equal(first.a,"Mesh only");
-  assert.equal(first.b,"Mesh + Internet");
+  assert.equal(first.b,"Mesh + Tor");
   assert.equal(first.route,"right");
   assert.ok(first.hybrid && first.connected);
   [d.a,d.b]=[d.b,d.a];
@@ -50,7 +52,7 @@ test("both uplinks require an explicit direct profile", () => {
   d.a.profile=d.b.profile="direct";
   const direct=state(d,true);
   assert.equal(direct.route,"direct");
-  assert.equal(direct.a,"Mesh + Internet");
+  assert.equal(direct.a,"Mesh + Tor");
   assert.equal(direct.b,direct.a);
   assert.equal(direct.hybrid,false);
 });

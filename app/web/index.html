@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>BarkMesh · Signet monitor</title>
+  <title>BarkMesh · Station monitor</title>
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/network.css">
@@ -30,19 +30,20 @@
   <header>
     <div class="width bar">
       <a href="/" class="brand"><svg><use href="#mark"/></svg>BarkMesh</a>
-      <span class="tag">Signet</span>
+      <select id="chain" aria-label="Bitcoin network" disabled><option value="signet">Signet</option><option value="mainnet">Mainnet</option></select>
       <a href="/" class="back">Chat</a>
       <span id="live" role="status">Connecting</span>
       <button type="button" id="refreshNow" title="Refresh" aria-label="Refresh"><svg><use href="#refresh"/></svg></button>
     </div>
   </header>
   <main class="width">
+    <div id="routeBar"><span id="routeNote"></span></div>
     <div class="headline"><h1>Station overview</h1><span><svg><use href="#lock"/></svg>Read only</span></div>
     <div id="warning" role="alert" hidden></div>
     <section aria-label="Radio stations" class="panel stations">
       <article id="a">Waiting for station A</article>
       <div class="scenery">
-        <div id="network" class="map" role="img" aria-label="Reading station reports"></div>
+        <button id="network" class="map" aria-label="Expand route"></button>
         <div id="pair" class="security">Connecting…</div>
       </div>
       <article id="b">Waiting for station B</article>

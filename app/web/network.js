@@ -16,7 +16,8 @@ function networkState(data, online) {
   const connected = hybrid || (paired && direct);
   const mode = !online ? "Dashboard offline" : hybrid ? "PKI + ML-KEM" :
     pairing ? "Pairing radios…" : connected ? "PKI paired" : "Check mesh link";
-  const labels = roles.map(role=>direct || role==="gateway" ? "Mesh + Internet" :
+  const uplink = data.egress==="direct" ? "Mesh + Internet" : "Mesh + Tor";
+  const labels = roles.map(role=>direct || role==="gateway" ? uplink :
     role==="offline" ? "Mesh only" : "Route unknown");
   const route = direct ? "direct" : !gateway ? "unknown" : roles[1]==="gateway" ? "right" : "left";
   const transfer = links.findIndex(t=>t?.flight && t.flight.acked<t.flight.total);
@@ -35,27 +36,73 @@ function networkIcon(name) {
   return `<svg viewBox="0 0 24 24" aria-hidden="true">${symbols[name]}</svg>`;
 }
 
-function showNetwork(state, status) {
-  const map = document.getElementById("network");
-  const {route, connected, mode, flow} = state;
-  map.dataset.mesh = connected ? "up" : "down";
-  map.dataset.flow = flow;
-  const summary = `Station A, ${state.a}. Station B, ${state.b}. ${mode}.`;
-  map.setAttribute("aria-label", summary);
-  map.title = summary + " Internet shows the configured uplink.";
-  if (map.dataset.route !== route) {
-    map.dataset.route = route;
-    const station = (side, gateway) => `<div class="point ${side}">
-      <i>${networkIcon(gateway ? "router" : "radio")}<b>${side.toUpperCase()}</b></i>
-      <span>${gateway ? "Gateway" : route==="unknown" || route==="direct" ? "Radio" : "Mesh node"}</span>
-    </div>`;
-    const internet = `<div class="point uplink"><i>${networkIcon("globe")}</i><span>Internet</span></div>`;
-    const cable = '<div class="cable"></div>';
-    const mesh = '<div class="wireless"><span>Mesh</span></div>';
-    map.innerHTML = (route==="left" || route==="direct" ? internet+cable : "") +
-      station("a",route==="left") + mesh + station("b",route==="right") +
-      (route==="right" || route==="direct" ? cable+internet : "");
+function previewHeaders() {
+  return sessionStorage.getItem("bm-preview")==="mainnet" ? {"X-Preview-Network":"mainnet"} : {};
+}
+
+function detailsDialog(id, title) {
+  const panel=document.createElement("dialog");
+  panel.className="details";
+  panel.id=id;
+  panel.setAttribute("aria-label",title);
+  panel.innerHTML='<button type="button" aria-label="Close">×</button><h2>'+title+'</h2><div></div>';
+  panel.querySelector("button").onclick=()=>panel.close();
+  document.body.append(panel);
+  return panel;
+}
+
+function showNetwork(state, status, data) {
+  const find=id=>document.getElementById(id);
+  const map=find("network");
+  const {route,connected,mode,flow}=state;
+  const main=data.network==="mainnet", chain=main?"Mainnet":"Signet";
+  const tor=data.egress==="tor";
+  const uplink=tor?"Tor proxy":"Direct Internet";
+  const picker=find("chain");
+  picker.disabled=false;
+  picker.value=data.network;
+  document.body.dataset.chain=data.network;
+  find("routeNote").textContent=(data.preview?"Simulation · ":main?"Real bitcoin · ":"Test funds · ")+
+      chain+" · "+(tor?"Tor only":"Direct Internet");
+  picker.onchange=()=>{
+    const selected=picker.value;
+    if(data.preview) {
+      sessionStorage.setItem("bm-preview",selected);
+      location.reload();
+      return;
+    }
+    picker.value=data.network;
+    const panel=find("changeNetwork") || detailsDialog("changeNetwork","Change network");
+    const profile=route==="direct"?"direct":"gateway";
+    panel.querySelector("div").innerHTML=`<p>${chain} is still active. ${selected==="mainnet"?"Mainnet uses real bitcoin.":"Signet uses test funds."}
+      Finish all payments and renewals first. On the host, stop the stack and select the separate wallet directories.</p>
+      <pre>./bm compose down\n./bm network ${selected} ${profile}</pre>
+      <p>Follow the setup guide for the selected wallets before starting both stations. The browser cannot restart services.</p>`;
+    panel.showModal();
+  };
+  const node=(symbol,title,desc,accent="")=>`<span class="hop ${accent}"><i>${networkIcon(symbol)}</i>
+    <span><strong>${title}</strong><small>${desc}</small></span></span>`;
+  const path=(copy,radio=false)=>`<span class="path ${radio?"rf":""}">${copy}</span>`;
+  const one=route==="left"?"B":"A", two=one==="A"?"B":"A";
+  const dual=route==="direct", unknown=route==="unknown";
+  let graphic=node("radio","Station "+one,dual?"Local wallet · "+uplink:unknown?"Route unknown":"Mesh only · local signing")+
+    path(connected?"Encrypted radio link":mode,true)+
+    node("router","Station "+two,dual?"Local wallet · "+uplink:unknown?"Route unknown":"Mesh gateway","second");
+  if(!unknown) graphic+=path(dual?"Each station uses its own route":"Wallet requests and replies")+
+    node("lock",uplink,tor?"Remote DNS · no direct fallback":"Tor is disabled","proxy")+
+    path("TLS to both services")+node("globe",chain+" services","Ark server and chain data","services");
+  const summary="Station A, "+state.a+". Station B, "+state.b+". "+mode+".";
+  map.dataset.mesh=connected?"up":"down";
+  map.dataset.flow=flow;
+  map.setAttribute("aria-label",summary+" Expand route");
+  if (map.dataset.graphic!==graphic) {
+    map.dataset.graphic=graphic;
+    map.innerHTML='<span class="routeSummary">'+networkIcon("radio")+' View route ↗</span><span class="routeStack">'+graphic+'</span>';
+    const panel=find("expandedRoute") || detailsDialog("expandedRoute","Payment route");
+    panel.querySelector("div").innerHTML='<div class="routeStack">'+graphic+'</div>'+
+      '<p>Both directions carry data. The route shows configuration. A radio acknowledgement does not confirm payment or Tor connectivity.</p>';
+    map.onclick=()=>panel.showModal();
   }
   status.classList.toggle("ok", connected);
-  if (status.textContent !== mode) status.innerHTML = (connected ? networkIcon("lock") : "") + mode;
+  if (status.textContent!==mode) status.innerHTML=(connected?networkIcon("lock"):"")+mode;
 }

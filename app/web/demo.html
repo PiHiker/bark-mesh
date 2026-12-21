@@ -23,17 +23,18 @@
   <main>
     <div class="top">
       <a class="brand" href="/"><img src="/icon.svg" width="34" alt="">BarkMesh</a>
-      <span class="tag">Signet</span>
+      <select id="chain" aria-label="Bitcoin network" disabled><option value="signet">Signet</option><option value="mainnet">Mainnet</option></select>
       <a href="/monitor" title="Open monitor" aria-label="Monitor"><svg><use href="#chart"/></svg><span> Monitor</span></a>
       <button id="lock">Unlock</button>
     </div>
+    <div id="routeBar"><span id="routeNote"></span></div>
     <div class="switch" aria-label="Use station">
       <button id="a" aria-pressed="true"><b>A</b><span>Station A</span><small>— sats</small><em></em></button>
       <button id="b" aria-pressed="false"><b>B</b><span>Station B</span><small>— sats</small><em></em></button>
     </div>
     <section aria-label="Conversation" class="panel chat">
       <div class="scenery">
-        <div id="network" class="map" role="img" aria-label="Reading station reports"></div>
+        <button id="network" class="map" aria-label="Expand route"></button>
         <div id="link" class="security">Connecting…</div>
       </div>
       <div id="transfer" hidden></div>
@@ -55,6 +56,7 @@
       <button type="button" class="close" aria-label="Close">×</button>
       <h2 id="title"></h2>
       <p id="hint"></p>
+      <label id="consent" hidden><input type="checkbox" id="understand"> I confirm this Mainnet action uses real bitcoin.</label>
       <div id="pendingTransfer" hidden></div>
       <input type="text" id="entry" inputmode="numeric" autocomplete="off" aria-label="Amount or pairing code">
       <div id="quick"><button type="button">21</button><button type="button">42</button><button type="button">75</button></div>

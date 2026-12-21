@@ -110,7 +110,7 @@ function render() {
   if (!data) return;
   showTransfer(byId("transfer"), offline ? null : data);
   const network=networkState(data,!offline);
-  showNetwork(network,byId("pair"));
+  showNetwork(network,byId("pair"),data);
   keys.forEach(side=>station(side,network));
   const alive = keys.every(k=>fresh(data[k]));
   const funded = keys.every(k=>Number.isFinite(data[k]?.balance));
@@ -141,7 +141,7 @@ async function refresh() {
   if (button.disabled) return;
   button.disabled = true;
   try {
-    const response = await fetch("/api/status",{signal:AbortSignal.timeout(6000)});
+    const response = await fetch("/api/status",{headers:previewHeaders(),signal:AbortSignal.timeout(6000)});
     if (!response.ok) throw Error();
     data = await response.json();
     offline = false;
