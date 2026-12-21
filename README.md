@@ -27,6 +27,8 @@ Open [Chat](http://127.0.0.1:18780/) and enter the code printed in your terminal
 
 ## Lab results
 
+**Latest Signet check.** On two physical radios using Medium Fast, an 11-sat payment from the off-grid wallet to the gateway verified in **24 seconds**. The return took **22 seconds**. Both balances reconciled with zero radio retries. [Payment and mailbox measurements](CHANGELOG.md#signet-payments-after-the-compression-update)
+
 **The first Long Fast return took about 4½ minutes.** Later, the median for that same B → A direction was 115 seconds on Long Fast and 25 seconds on Medium Fast. These runs span changes to the software, payloads and radio preset.
 
 [![The first Long Fast return took about 270 seconds. An early pair took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](docs/results/evolution.svg)](docs/results/evolution.svg)

@@ -10,6 +10,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ### Afternoon
 
+- **Signet payments.** After the compression update, two [11-sat transfers](#signet-payments-after-the-compression-update) verified in **24 seconds out and 22 seconds back**. Both balances reconciled with zero retries.
 - **Radio measurements.** A [four-message mailbox reply](#compact-replies-over-two-radios) took **6 data packets instead of 49** on two physical radios. A separate registration request went from two packets to one. Both comparisons used synthetic data.
 - **Gateway diagram.** The [off-grid cabin](docs/gateway-route.svg) shows where Station A signs locally and how Station B provides Internet access.
 - **Faucet receipt.** [Station A received 500 Signet sats in 33 seconds](#arkfaucet-to-station-a) through two physical radios. The existing build registered the output in 34 bytes. A later check found all five current outputs in one scheduled round.
@@ -207,6 +208,19 @@ The builds, starting states and radio conditions differed. In the 92-second rece
 B reached the faucet over the configured Tor route. A checked the mailbox through B over Meshtastic. The 836-byte reply took 727 bytes. A referenced the received output to reduce its 834-byte registration to **34 bytes**. The recovery update for this payment succeeded. That result does not confirm recovery of the earlier failed update.
 
 After the receipt, Bark reported all five spendable inputs in a future round 24 blocks before the earliest expiry. Execution remains unverified. This run used the existing single-payment mailbox format and predates the following compression changes.
+
+### Signet payments after the compression update
+
+Station A had only a radio link. Station B relayed requests over Tor. The two bench radios paired using hybrid TLS on Medium Fast with 208-byte frames, a four-packet window and combined acknowledgements. Pairing took 30 transmissions and finished before the first offer.
+
+| Direction | Amount | From offer | From submission to Bark | Radio retries |
+| --- | ---: | ---: | ---: | ---: |
+| A → B | 11 Signet sats | 24 s | 21 s | 0 |
+| B → A | 11 Signet sats | 22 s | 19 s | 0 |
+
+Both clocks stop when the later of the debit and credit verifies. After each payment both balances matched the expected change with no pending debits. Neither station reconnected. These are two observations on a short link. The payment histories differed from earlier runs, so the timing change cannot be attributed to compression alone.
+
+For the return, B compared **1,744 bytes** with ordinary compression against **350 bytes** using shared history. A verified the full 1,997-byte mailbox reply. The 1,995-byte registration request fit in **34 bytes** and the recovery update succeeded. The counters measure the benefit of shared history across both encoders. The [separate radio comparison](#compact-replies-over-two-radios) isolates the new format.
 
 ### Compact mailbox replies
 
