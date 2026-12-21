@@ -98,7 +98,9 @@ def command(e, args):
             return e.renewal.poll()
         case [("gift" | "send" | "request") as kind, amount, *ttl] if len(ttl) <= 1:
             return {"id": e.start(kind, int(amount), int(ttl[0]) if ttl else 15)}
-        case [("pickup" | "approve" | "resend" | "check-receipt") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
+        case ["check-receipt", ident] if re.fullmatch("[0-9a-f]{32}", ident):
+            return e.action("check-receipt", ident)
+        case [("pickup" | "approve" | "resend") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
             e.action(action, ident)
         case _:
             raise ValueError("See ctl.py --help")

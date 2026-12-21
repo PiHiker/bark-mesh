@@ -157,8 +157,10 @@ class Pair(unittest.TestCase):
         restarted.wallet.send.assert_not_called()
         self.deliver(restarted, a)
         self.assertEqual(a.get(ref)["state"], "requested")
+        self.assertFalse(command(a, ["check-receipt", ref])["received"])
         a.wallet.movement.return_value = 8
-        demo_command(a, dict(action="check-receipt", value=ref, nonce="4"*32))
+        result = demo_command(a, dict(action="check-receipt", value=ref, nonce="4"*32))
+        self.assertTrue(result["received"])
         self.assertEqual(a.get(ref)["state"], "received")
         a.wallet.send.assert_not_called()
 

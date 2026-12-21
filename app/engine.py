@@ -110,7 +110,7 @@ class Engine:
             # The payer may have paid before expiry while we were away.
             self.wallet.sync()
             self.reconcile(p)
-            return
+            return {"received": self.get(ident)["state"] == "received"}
         if not p or p["expires"] <= self.now():
             raise ValueError("Unknown or expired payment")
         if name == "pickup" and p["state"] == "available":
