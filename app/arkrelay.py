@@ -22,6 +22,14 @@ METHODS = [ARK + m for m in (
     "GetVtxosStatusByIds", "RegisterVtxoTransactions", "RegisterVtxos",
     "RequestArkoorCosign"
 )] + [MAIL + m for m in ("PostArkoorMessage", "ReadMailbox", "PostRecoveryVtxoIds")]
+# Keep the original method numbers and the six compact mailbox codes stable.
+ROUND_METHODS = tuple(ARK + m for m in (
+    "NextRoundTime", "SubmitRoundParticipation", "RoundParticipationStatus",
+    "RequestLeafVtxoCosign", "RequestForfeitNonces", "ForfeitVtxos"))
+ROUND_STATUS = ARK + "RoundParticipationStatus"
+METHOD_BY_CODE = dict(enumerate(METHODS, 1))
+METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
+METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
 CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
                    rb"tx/[0-9a-f]{64}/(?:raw|status|outspend/[0-9]{1,6})|block/[0-9a-f]{64}/header)")
 STATUS = {code.value[0]: code for code in grpc.StatusCode}
@@ -179,11 +187,11 @@ def decode_reply(method, op, data, recent):
 def encode(method, payload, metadata, recent=None):
     agent = metadata.get("x-user-agent", "").encode("ascii")
     version = int(metadata.get("pver", 0))
-    if method not in METHODS or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
+    if method not in METHOD_CODE or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
         raise ValueError("Unsupported RPC")
     if META.size + len(agent) + len(payload) > LIMIT:
         raise ValueError("Oversize request")
-    index = METHODS.index(method) + 1
+    index = METHOD_CODE[method]
     # Only a previously accepted VTXO registration may seed a new registration.
     # Never use chat, mailbox authentication or arbitrary RPCs as a dictionary.
     if method in REGISTRATIONS and len(payload) >= CHUNK:
@@ -219,14 +227,14 @@ def decode(data, recent=None):
     flag = ix & (PACKED|REFERENCE|DELTA)
     ix &= ~(PACKED|REFERENCE|DELTA)
     agent = data[3:3+size]
-    if not 1 <= ix <= len(METHODS) or version not in (0, 4, 5, 6) or len(agent) != size:
+    if ix not in METHOD_BY_CODE or version not in (0, 4, 5, 6) or len(agent) != size:
         raise ValueError("Unsupported method")
     if not re.fullmatch(rb"[a-z0-9_-]{1,32}/[\x21-\x7e]{1,67}", agent):
         raise ValueError("Unsupported client")
     metadata = [("x-user-agent", agent.decode("ascii"))]
     if version:
         metadata.append(("pver", str(version)))
-    method, payload = METHODS[ix-1], data[3+size:]
+    method, payload = METHOD_BY_CODE[ix], data[3+size:]
     maximum = LIMIT - META.size - size
     if flag == DELTA:
         if method not in REGISTRATIONS or recent is None:
@@ -337,7 +345,7 @@ class LocalArk(grpc.GenericRpcHandler):
 
     def service(self, info):
         method = info.method
-        if method not in METHODS:
+        if method not in METHOD_CODE:
             return None
 
         def dispatch(payload, context):
@@ -357,6 +365,8 @@ class LocalArk(grpc.GenericRpcHandler):
                 print("Signet client", name, "raw", raw_size, "wire", len(request))
                 stage = {POST: "deliver", MAIL+"ReadMailbox": "mailbox",
                          ARK+"RequestArkoorCosign": "cosign"}.get(method, "ark")
+                if method in ROUND_METHODS:
+                    stage = "renew"
                 op, result = (self.register_once(request) if method in REGISTRATIONS
                               else self.link.call(request, stage=stage))
                 if op == FAILURE:

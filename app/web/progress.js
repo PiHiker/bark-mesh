@@ -5,7 +5,8 @@
 function showTransfer(box, data, submitting=false) {
   const stages = {
     register:"Registering Ark outputs", deliver:"Delivering payment", mailbox:"Checking mailbox",
-    cosign:"Requesting Ark signature", chain:"Checking the chain", ark:"Contacting Ark"
+    cosign:"Requesting Ark signature", chain:"Checking the chain", ark:"Contacting Ark",
+    renew:"Renewing Ark outputs"
   };
   const links=["a","b"].map(side=>data?.[side]?.transport)
     .map(t=>t && Math.abs(data.now-t.at)<12 ? t : null);

@@ -146,7 +146,9 @@ class RelayTest(unittest.TestCase):
             delivery = b"m"*40 + prefix + b"a"*400
             inputs = [(arkrelay.REGISTRATIONS[0], registration), (arkrelay.POST, delivery),
                       (arkrelay.REGISTRATIONS[0], before), (arkrelay.REGISTRATIONS[0], after),
-                      (arkrelay.READ, bytes(range(152))), (arkrelay.REGISTRATIONS[0], output)]
+                      (arkrelay.READ, bytes(range(152))),
+                      *((m, bytes(range(180))) for m in arkrelay.ROUND_METHODS),
+                      (arkrelay.REGISTRATIONS[0], output)]
             def sent_packets():
                 # Count actual data fragments from the TLS helper, excluding ACKs.
                 return sum(frame[15] == 0 for frame in a.current.radio.frames)

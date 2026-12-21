@@ -51,7 +51,20 @@ class PackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.decode(compact[:1] + bytes(r.LIMIT-1))
         with self.assertRaises(ValueError):
-            r.decode(bytes([22])+payload)
+            r.decode(bytes([31])+payload)
+
+    def test_delegated_round_only(self):
+        r = self.relay
+        self.assertFalse(set(r.METHOD_BY_CODE).intersection(r.READ_HEADERS))
+        for method in r.ROUND_METHODS:
+            raw = Random(8).randbytes(512)
+            request = r.encode(method, raw, self.meta)
+            self.assertEqual(r.decode(request)[:2], (method, raw))
+            with self.assertRaises(ValueError):
+                r.decode(bytes([request[0] | r.DELTA]) + request[1:])
+        for name in ("SubscribeRounds", "TriggerRound", "SubmitPayment", "ProvideVtxoSignatures"):
+            with self.assertRaises(ValueError):
+                r.encode(r.ARK+name, b"", self.meta)
 
     def test_read_header_fallback(self):
         r = self.relay
