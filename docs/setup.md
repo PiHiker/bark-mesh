@@ -45,6 +45,7 @@ Run the preview in your own terminal so the unlock code stays local. For help wi
 | Try chat, gifts or renewal | [Preview exercises](../README.md#try-the-preview) |
 | Build the TLS helper and test with simulated radios | [Full test environment](../README.md#tests) |
 | Set up two real radios and fresh Signet wallets | [Operator walkthrough](../README.md#run-the-gateway) |
+| Enable recurring renewals on a mesh-only Signet wallet | [Automatic renewal](../README.md#automatic-renewal-on-signet) |
 | Update an existing pair | [Upgrade notes](../CHANGELOG.md#upgrade-notes) |
 
 **For a real pair**, use the operator walkthrough on a dedicated Linux host. The preview uses port `18780`. The live dashboard uses port `8780`. Keep both on loopback. An existing deployment needs its original wallets, journals and paired identities. Skip first-time provisioning when upgrading.

@@ -16,7 +16,7 @@ For an interactive demo, give the user `make preview` and [the loopback URL](htt
 ## Keep live operations separate
 
 - Work from tracked source and [.env.example](.env.example). Leave real configuration, wallet data, keys, transport identities, reports and logs private. Never request secrets or print resolved Compose settings.
-- Require explicit operator authorization for deployment, station restarts, radio changes, external calls, funding, network switches and payments. Leave wallet creation, signing, approval and recovery material to the operator. Never provision over existing data or switch a station to Mainnet as part of setup.
+- Require explicit operator authorization for deployment, station restarts, radio changes, external calls, funding, network switches and payments. Leave wallet creation, signing, approval and recovery material to the operator. Keep `BM_AUTO_RENEW_SIGNET` off during setup. Only the operator can authorize [recurring Signet renewals](README.md#automatic-renewal-on-signet). Never provision over existing data or switch a station to Mainnet as part of setup.
 - For an authorized hardware walkthrough, follow [Run the gateway](README.md#run-the-gateway). `./bm doctor` checks a configured host and may contact proxies. `./bm verify` checks a running pair. Both are outside the offline preview.
 - Keep ports on loopback. Preserve Tor by default and stop if all proxies fail. The `direct` wallet profile selects Mesh mode. Only `BM_EGRESS=direct` opts out of Tor.
 - Keep changes local unless the operator explicitly authorizes publication. Check the staged paths and diff for the identifiers listed in [SECURITY.md](SECURITY.md).

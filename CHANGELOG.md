@@ -10,6 +10,8 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ### Morning
 
+- **Automatic renewal.** Added [opt-in scheduling for mesh-only Signet wallets](README.md#automatic-renewal-on-signet). Station A asks Bark for a future delegated round, checks existing schedules before submitting and reconciles spent inputs after payments. The dashboard separates the scheduled block from verified replacement expiry.
+- **Payment and reconnect tests.** Repeated [two simulated transfers and a lost-reply renewal](#scheduled-renewal-tests) three times at each frame size. Both directions verified in every run. The lost-reply test observed one submission per run.
 - **Project guides.** Added [shared AI assistant instructions](AGENTS.md), a [contributor test matrix](CONTRIBUTING.md#choose-a-check), [private reporting guidance](SECURITY.md) and GitHub templates.
 - **Getting started.** Added [a simulated payment walkthrough](docs/setup.md), `make check` for the Python demo tests and preview commands for both wallet modes.
 - **Payment timing.** Published [charts and source data](#payment-timing-over-two-radios) for 18 verified Signet payments. Median offer-to-verification time was **37 seconds** on Medium Fast (14 payments) and **112.5 seconds** on Long Fast (4 payments). All 14 Medium Fast transfers finished within a minute on the bench. The [early Long Fast estimates](#early-gateway-timings) are separate.
@@ -135,6 +137,25 @@ Ten trials per setting produced the same counts. A separate reconnect test dropp
 **Physical radio check.** In the first paired report after restarting both stations, each had sent 15 packets and received 15, for 30 transmissions total. Neither retried. A paired in 27.0 seconds and B in 25.3 seconds, compared with 34.0 and 32.5 seconds in the prior session. These times are separate from the payment measurements.
 
 [![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
+
+### Scheduled renewal tests
+
+The new tests use the Go hybrid TLS helper, simulated radios and wallet and Ark fixtures. Six repetitions covered 200-byte and 208-byte frames with a four-packet acknowledgement window.
+
+- A scheduled a future renewal, paid 11 simulated sats to B and reconnected. B paid 7 back. Both wallets verified each transfer. A reconciled its spent input and scheduled the changed funds.
+- In a separate test, A lost the scheduling reply. After reconnecting it recovered the target block from Bark, waited for a confirmed funding transaction and verified the new expiry. Each run made exactly one submission.
+- The offline suite also checks expired inputs, unresolved payments, wallet startup, partial schedules, restart recovery and Mainnet exclusion. The funded test below predates automatic scheduling.
+
+After [setting up the tests](README.md#tests), run the two relay scenarios from the project root.
+
+```sh
+export PYTHONPATH=app:output/relay-libs:test
+for size in 200 208; do
+  BM_FRAME_BYTES=$size python3 -m unittest \
+    test_gateway.RelayTest.test_pay_both_ways_while_scheduled_then_reconcile_change_over_radio \
+    test_gateway.RelayTest.test_scheduled_refresh_recovers_lost_submission_through_new_tls_session
+done
+```
 
 ### Funded Signet tests
 
@@ -291,7 +312,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 201 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `./bm test` passed 217 Python tests and 12 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
@@ -362,7 +383,7 @@ References are scoped to one authenticated session. A missing reference cannot a
 ### Gateway and wallet renewal
 
 - Station A can request a delegated Ark round through Station B. Bark signs locally. The dashboard shows the earliest expiry and asks the operator to approve the reviewed outputs. A change to the inputs invalidates that approval.
-- Gateway mode keeps A in manual sync. Follow-up checks run for approved renewals. Bark's background refresh scheduler and automatic exit progression are disabled on A.
+- Gateway mode keeps A in manual sync. BarkMesh checks approved and scheduled renewals. Bark's background refresh scheduler and automatic exit progression are disabled on A.
 - The station records the request before submission. If the reply is lost, it checks the existing round after reconnecting. It never automatically resubmits the request.
 - **Renewed** requires successful refresh history and spendable replacement outputs with later expiries. An accepted request or a radio acknowledgement is insufficient.
 - The gateway relays six additional Bark calls for round timing, submission, status, cosigning and completion. Interactive round streaming is outside this release.
