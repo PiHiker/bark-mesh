@@ -4,7 +4,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3 \
 WORKDIR /app
 RUN install -d -m 0700 -o 10001 -g 10001 /routes
 ENV PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
-COPY app/dashboard.py app/pairing.py app/routes.py /app/
-COPY app/web/ /app/web/
+COPY --chown=10001:10001 app/dashboard.py app/pairing.py app/routes.py /app/
+COPY --chown=10001:10001 app/web/ /app/web/
 USER 10001:10001
 ENTRYPOINT ["python3"]
