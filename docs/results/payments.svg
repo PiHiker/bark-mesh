@@ -1,7 +1,7 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="460" viewBox="0 0 920 460" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="490" viewBox="0 0 920 490" role="img" aria-labelledby="title desc">
 <title id="title">Time to verify a payment</title>
 <desc id="desc">Seconds from offer to verification on both sides, in trial order. All 14 Medium Fast transfers finished below the 60-second target.</desc>
-<rect width="920" height="460" fill="#102637" rx="18"/>
+<rect width="920" height="490" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SIGNET   /   TWO PHYSICAL RADIOS</text>
@@ -33,15 +33,19 @@
 <rect x="121" y="228" width="26.00" height="165.00" rx="3" fill="#85caff"/>
 <text x="134" y="221" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">110</text>
 <text x="134" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">2</text>
+<text x="134" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">1</text>
 <rect x="165" y="244.5" width="26.00" height="148.50" rx="3" fill="#73e5c1"/>
 <text x="178" y="237.5" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">99</text>
 <text x="178" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">3</text>
+<text x="178" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">1</text>
 <rect x="209" y="213" width="26.00" height="180.00" rx="3" fill="#85caff"/>
 <text x="222" y="206" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">120</text>
 <text x="222" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">4</text>
+<text x="222" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">5</text>
 <rect x="275" y="321" width="26.00" height="72.00" rx="3" fill="#73e5c1"/>
 <text x="288" y="342" fill="#102637" font-size="17" font-weight="700" text-anchor="middle">48</text>
 <text x="288" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">5</text>
+<text x="288" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">1</text>
 <rect x="319.5" y="336" width="26.00" height="57.00" rx="3" fill="#85caff"/>
 <text x="332.5" y="329" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">38</text>
 <text x="332.5" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">6</text>
@@ -57,6 +61,7 @@
 <rect x="497.5" y="310.5" width="26.00" height="82.50" rx="3" fill="#85caff"/>
 <text x="510.5" y="331.5" fill="#102637" font-size="17" font-weight="700" text-anchor="middle">55</text>
 <text x="510.5" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">10</text>
+<text x="510.5" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">2</text>
 <rect x="542" y="334.5" width="26.00" height="58.50" rx="3" fill="#73e5c1"/>
 <text x="555" y="327.5" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">39</text>
 <text x="555" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">11</text>
@@ -78,9 +83,12 @@
 <rect x="809" y="310.5" width="26.00" height="82.50" rx="3" fill="#73e5c1"/>
 <text x="822" y="331.5" fill="#102637" font-size="17" font-weight="700" text-anchor="middle">55</text>
 <text x="822" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">17</text>
+<text x="822" y="446" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">3</text>
 <rect x="853.5" y="364.5" width="26.00" height="28.50" rx="3" fill="#85caff"/>
 <text x="866.5" y="357.5" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="middle">19</text>
 <text x="866.5" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">18</text>
 <text x="55" y="419" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">Run</text>
+<text x="68" y="446" fill="#ffc775" font-size="15" font-weight="400" text-anchor="end">Retries</text>
+<text x="32" y="474" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Gold counts include retries on both radios during each transfer. Blank means zero.</text>
 </g>
 </svg>

@@ -10,7 +10,7 @@
 <text x="577" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Ordinary encoding</text>
 <rect x="784" y="21" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
 <text x="806" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Sent</text>
-<text x="32" y="108" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Same reply, two encodings  ·  Bar lengths show payload bytes</text>
+<text x="32" y="108" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Same reply, two encodings  ·  Payload bytes  ·  Uncompressed range 4,827–6,519 B</text>
 <text x="32" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Run</text>
 <text x="665" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Saved</text>
 <text x="756" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Data packets*</text>

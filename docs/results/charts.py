@@ -61,8 +61,12 @@ def evolution():
     left, scale = 270, 2
     for seconds in range(0, 301, 60):
         x = left + seconds*scale
-        chart.text(x, 149, f"{seconds} s", SOFT, 16, "middle")
-        chart.rect(x, 160, 1, 305, GRID)
+        if seconds == 60:
+            chart.text(x,149,"60 s target",GOLD,16,"middle",True)
+            chart.svg.append(f'<path d="M{x} 160V465" stroke="{GOLD}" stroke-dasharray="6 5"/>')
+        else:
+            chart.text(x, 149, f"{seconds} s", SOFT, 16, "middle")
+            chart.rect(x, 160, 1, 305, GRID)
     stages = [
         ("Original gateway", "Long Fast"),
         ("Early compression", "Long Fast"),
@@ -83,6 +87,7 @@ def evolution():
             if estimated:
                 row, = samples
                 if not row["approx_seconds"]:
+                    chart.rect(left+4,top-2,312,23,"#102637")
                     chart.text(left+9, top+14, "A → B · " + row["measurement"], SOFT, 17)
                     continue
                 seconds = int(row["approx_seconds"])
@@ -91,6 +96,7 @@ def evolution():
             width = seconds*scale
             chart.rect(left, top, width, 16, color)
             label = ("≈" if estimated else "") + f"{seconds:g} s"
+            chart.rect(left+width+4, top-2, 80, 21, "#102637")
             chart.text(left+width+9, top+14, label, color, 18, bold=True)
     chart.rect(32, 309, 856, 1, GRID)
     chart.rect(32, 478, 856, 1, GRID)
@@ -99,7 +105,7 @@ def evolution():
     chart.text(32, 506, "Fastest Medium Fast transfers", INK, 18, bold=True)
     chart.text(357, 506, f"A → B · {best[0]} s", MINT, 18, bold=True)
     chart.text(542, 506, f"B → A · {best[1]} s", SKY, 18, bold=True)
-    chart.text(32, 532, "≈ marks an estimate. The later trials use offer creation to verification on both sides.", SOFT, 17)
+    chart.text(32, 532, "≈ marks an estimate. Medians use the first 18 timed trials. Four renewal trials are separate.", SOFT, 17)
     chart.save("evolution")
 
 
@@ -109,7 +115,7 @@ def payments():
                     for preset in ("Long Fast", "Medium Fast"))
     assert len(long) == 4 and len(medium) == 14 and max(medium) < 60
     assert all(int(r["run"]) == n for n, r in enumerate(rows, 1))
-    chart = Chart(460, "SIGNET   /   TWO PHYSICAL RADIOS", "Time to verify a payment",
+    chart = Chart(490, "SIGNET   /   TWO PHYSICAL RADIOS", "Time to verify a payment",
                   "Seconds from offer to verification on both sides, in trial order. "
                   "All 14 Medium Fast transfers finished below the 60-second target.")
     chart.key(666, 35, "A → B", MINT)
@@ -139,7 +145,11 @@ def payments():
         chart.text(x, top+21 if inside else top-7, value,
                    "#102637" if inside else INK, 17, "middle", True)
         chart.text(x, 419, row["run"], SOFT, 16, "middle")
+        if int(row["observed_retries"]):
+            chart.text(x,446,row["observed_retries"],GOLD,16,"middle",True)
     chart.text(55, 419, "Run", SOFT, 16, "end")
+    chart.text(68, 446, "Retries", GOLD, 15, "end")
+    chart.text(32,474,"Gold counts include retries on both radios during each transfer. Blank means zero.",SOFT,16)
     chart.save("payments")
 
 
@@ -149,7 +159,7 @@ def renewal_payments():
         (pair, direction) for pair in ("1", "2") for direction in ("A to B", "B to A")]
     assert all(r["preset"] == "Medium Fast" and 0 < int(r["submit_s"]) <= int(r["offer_s"]) <= 75
                for r in rows)
-    chart = Chart(404, "SIGNET   /   MEDIUM FAST", "Payments during renewal testing",
+    chart = Chart(432, "SIGNET   /   MEDIUM FAST", "Payments during renewal testing",
                   "Four payments verified over two physical radios. Both returns to Station A "
                   "exceeded the 60-second target. Each pair starts with a send from A.")
     chart.text(32, 110, "Offer to verification at both stations   ·   11 test sats each   ·   Pairing excluded")
@@ -160,7 +170,8 @@ def renewal_payments():
         x = start + scale*sec
         color = GOLD if sec == 60 else SOFT
         chart.text(x, 150, "60 s target" if sec == 60 else str(sec), color, 16, "middle", sec == 60)
-        chart.rect(x, 159, 1, 188, GRID, 0)
+        if sec != 60:
+            chart.rect(x, 159, 1, 188, GRID, 0)
     for i, row in enumerate(rows):
         seq = int(row["pair"])
         secs = int(row["offer_s"])
@@ -170,6 +181,7 @@ def renewal_payments():
             chart.text(32, y+39, f"Pair {seq}", SOFT, 18, bold=True)
         chart.text(189, y+19, row["direction"].replace(" to ", " → "), color, 19, "end", True)
         chart.rect(start, y, scale*secs, 25, color, 4)
+        chart.rect(start+scale*secs+6, y, 54, 24, "#102637")
         chart.text(start + scale*secs+11, y+19, f"{secs} s", INK, 19, bold=True)
     chart.svg.append('<path d="M696 159V347" stroke="#ffc775" stroke-width="2" stroke-dasharray="4 4"/>')
     chart.rect(32, 251, 856, 1, GRID)
@@ -177,6 +189,7 @@ def renewal_payments():
     retries = sum(int(row["observed_retries"]) for row in rows)
     chart.text(32, 382, f"{passes} of {len(rows)} transfers under a minute   ·   "
                f"{retries} radio retries observed   ·   Separate from the first 18 trials", SOFT, 17)
+    chart.text(32,410,"During the 61 s return, a recovery mailbox update reported an error after about 32 s.",GOLD,16)
     chart.save("renewal-payments")
 
 
@@ -187,7 +200,8 @@ def mailbox():
                   "smaller reply made from recent registrations. Only the smaller reply traveled.")
     chart.key(555, 35, "Ordinary encoding", SKY)
     chart.key(784, 35, "Sent", MINT)
-    chart.text(32, 108, "Same reply, two encodings  ·  Bar lengths show payload bytes")
+    raw = [int(row["original_bytes"]) for row in rows]
+    chart.text(32, 108, f"Same reply, two encodings  ·  Payload bytes  ·  Uncompressed range {min(raw):,}–{max(raw):,} B")
     for x, caption in ((32, "Run"), (665, "Saved"), (756, "Data packets*")):
         chart.text(x, 147, caption, INK, 18, bold=True)
     chart.rect(32, 158, 856, 1, GRID)
@@ -209,11 +223,11 @@ def mailbox():
 
 def pairing():
     rows = read("pairing")
-    chart = Chart(320, "MEDIUM FAST   /   HYBRID TLS", "Time to pair the radios",
+    chart = Chart(350, "MEDIUM FAST   /   HYBRID TLS", "Time to pair the radios",
                   "Observed setup times for two consecutive sessions. Each radio sent 15 "
-                  "packets in the latest pairing, with no retries.")
-    chart.key(560, 35, "Previous session", SKY)
-    chart.key(765, 35, "Latest", MINT)
+                  "packets in the second pairing, with no retries.")
+    chart.key(560, 35, "Window of 2", SKY)
+    chart.key(730, 35, "Window of 4", MINT)
     chart.text(32, 110, "208-byte frames  ·  Pairing window increased from two packets to four")
     for i, row in enumerate(rows):
         y = 163 + 70*i
@@ -227,7 +241,8 @@ def pairing():
     count = sum(int(row["latest_tx_packets"]) for row in rows)
     retries = sum(int(row["latest_retries"]) for row in rows)
     chart.rect(32, 272, 856, 1, GRID)
-    chart.text(32, 301, f"Latest pairing  ·  {count} transmissions  ·  {retries} retries  ·  Payment time measured separately")
+    chart.text(32, 301, f"Second session  ·  {count} transmissions  ·  {retries} retries  ·  Payment time measured separately")
+    chart.text(32,329,"Earlier Long Fast pairing on A took 135.5 s at 200 B and 95.3 s at 208 B.",SOFT,17)
     chart.save("pairing")
 
 
