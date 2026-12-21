@@ -257,7 +257,12 @@ class Engine:
                         (ident, self.now(), direction, body))
         self.db.execute("DELETE FROM messages WHERE rowid <= (SELECT max(rowid)-100 FROM messages)")
 
+    def check_peer_capacity(self):
+        if getattr(self.radio, "peer_busy", False) is True:
+            raise ValueError("Peer is catching up. Wait before starting another message or payment")
+
     def chat(self, message):
+        self.check_peer_capacity()
         ident = secrets.token_hex(16)
         self.transmit(chat_frame(ident, self.now()+300, message))
         self.remember(ident, "tx", message)
@@ -270,6 +275,7 @@ class Engine:
             raise ValueError("Use 1–500 sats")
         if not self.radio.ready():
             raise ValueError("Pair the radios first")
+        self.check_peer_capacity()
         ident = secrets.token_hex(16)
         if kind == "request":
             addr, role, state = self.wallet.address(), "receive", "requested"

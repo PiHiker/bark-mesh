@@ -804,6 +804,37 @@ class RelayTest(unittest.TestCase):
         b.send("BM1|after-second")
         self.assertEqual(a.events.get(timeout=2)[0], "BM1|after-second")
 
+    def test_full_event_queue_keeps_ark_reply_and_payment_notices_moving(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from meshlink import RESULT, EVENT_HIGH, EVENT_LOW
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5) and self.b.connected.wait(5))
+        expiry = int(time.time()) + 60
+        messages = [chat_frame(f"{i+1:032x}", expiry, str(i)) for i in range(EVENT_HIGH)]
+        for text in messages:
+            self.a.enqueue(text)
+        def wait_pressure(expected):
+            deadline = time.monotonic()+2
+            while self.b.peer_busy != expected and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertEqual(self.b.peer_busy, expected)
+        wait_pressure(True)
+        with ThreadPoolExecutor(1) as pool:
+            future = pool.submit(self.a.call, b"query", 3)
+            ident, query = self.b.calls.get(timeout=1)
+            self.assertEqual(query, b"query")
+            notice = frame("S", "a"*32, 11, expiry)
+            self.b.send(notice)
+            self.b.write(RESULT, ident, b"answer")
+            self.assertEqual(future.result(timeout=1), (RESULT, b"answer"))
+        self.assertEqual(self.a.events.qsize(), EVENT_HIGH+1)
+        messages.append(notice)
+        while len(messages) > EVENT_LOW:
+            self.assertEqual(self.a.events.get_nowait()[0], messages.pop(0))
+        wait_pressure(False)
+        self.assertEqual([self.a.events.get_nowait()[0] for _ in messages], messages)
+        self.assertTrue(self.a.ready() and self.b.ready())
+
     def test_application_queue_pressure_preserves_the_link(self):
         a,b,_ = self.managed_pair(lambda link: None)
         for n in range(32):

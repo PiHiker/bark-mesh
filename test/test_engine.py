@@ -435,6 +435,21 @@ class Pair(unittest.TestCase):
         self.assertFalse(e.debit_available(13))
         self.assertTrue(e.debit_available(13, peer=ident))
 
+    def test_peer_busy_rejects_new_work_before_any_reservation(self):
+        e = self.a
+        e.radio.peer_busy = True
+        for kind in ("send", "gift", "request"):
+            with self.assertRaisesRegex(ValueError, "catching up"):
+                e.start(kind, 11)
+        with self.assertRaisesRegex(ValueError, "catching up"):
+            e.chat("hello")
+        self.assertFalse(e.db.execute("SELECT 1 FROM payments").fetchone())
+        e.wallet.address.assert_not_called()
+        e.radio.send.assert_not_called()
+        e.radio.peer_busy = False
+        e.chat("hello")
+        e.radio.send.assert_called_once()
+
     def test_timeout_after_submission_does_not_repay(self):
         a, b = self.a, self.b
         ref = a.start("send", 30)

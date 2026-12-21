@@ -128,7 +128,8 @@ function stationHealth(side, link) {
   const mismatch=Number.isSafeInteger(link.oversized_frames) && link.oversized_frames>0?
     " · "+link.oversized_frames+" oversized · check frame sizes on both stations":"";
   const protocol=[2,3].includes(link.protocol)?" · BarkMesh v"+link.protocol:"";
-  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+mismatch;
+  const busy=link.peer_busy===true?" · peer catching up":"";
+  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+mismatch+busy;
 }
 
 function showNetwork(state, status, data) {

@@ -20,6 +20,10 @@ LIMIT = 16384
 CHAT, CALL, RESULT, FAILURE, PACKED_RESULT, COMPACT = range(6)
 UNCHANGED = 6
 FRESH_RESULT = 7
+FLOW = 8
+# Leave space for events already on the wire and payment responses while
+# the peer stops accepting new offers. RPC traffic never uses this queue.
+EVENT_HIGH, EVENT_LOW, EVENT_LIMIT = 32, 16, 64
 # TLS 1.3 header, inner content type and AEAD tag on an unpadded record.
 SINGLE = CHUNK - MESSAGE.size - 22
 # Window data carries (count - 1, index) in the low four bits. An ACK
@@ -93,7 +97,8 @@ class MeshLink:
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
         self.nonce = secrets.token_bytes(8) if side == "a" else None
         self.retired = retired
-        self.events = events if events is not None else queue.Queue(32)
+        self.events = events if events is not None else queue.Queue(EVENT_LIMIT)
+        self.peer_busy = False
         self.calls = queue.Queue(4)
         self.close_lock = threading.Lock()
         self.waiters = {}
@@ -160,6 +165,7 @@ class MeshLink:
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     ack_window=self.window, frame_bytes=FRAME_BYTES, protocol=self.protocol,
                     oversized_frames=getattr(self.radio, "oversized_frames", 0),
+                    peer_busy=self.peer_busy, queued_events=self.events.qsize(),
                     rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     stage_since=self.stage_since,
@@ -350,12 +356,20 @@ class MeshLink:
 
     def enqueue(self, text):
         event = (text, *self.signal, int(time.time()))
+        # Never block the sole TLS reader. A peer that overruns even the
+        # reserve terminates this session instead of stranding RPC waiters.
+        self.events.put_nowait(event)
+
+    def _flow(self):
+        # Send only transitions. Run outside the reader and station threads
+        # so neither slow socket writes nor wallet calls can stall the other.
+        paused = False
         while not self.stopped.is_set():
-            try:
-                self.events.put(event, timeout=.25)
-                return
-            except queue.Full:
-                continue
+            depth = self.events.qsize()
+            if (not paused and depth >= EVENT_HIGH) or (paused and depth <= EVENT_LOW):
+                paused = not paused
+                self.write(FLOW, 0, bytes([paused]))
+            self.stopped.wait(.25)
 
     def _decode(self):
         ready = exact(self.app, 1)
@@ -364,6 +378,8 @@ class MeshLink:
         self.protocol = 3 if ready == b"\x03" else 2
         self.setup_seconds = round(time.monotonic()-self.started, 1)
         self.connected.set()
+        if self.protocol == 3:
+            threading.Thread(target=self._run, args=(self._flow,), daemon=True).start()
         while not self.stopped.is_set():
             op, ident, size = MESSAGE.unpack(exact(self.app, MESSAGE.size))
             if op & 192 != self.network_flag:
@@ -376,6 +392,8 @@ class MeshLink:
                 self.enqueue(body.decode("ascii"))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
                 self.enqueue(unpack_message(body))
+            elif self.protocol == 3 and op == FLOW and ident == 0 and body in (b"\x00", b"\x01"):
+                self.peer_busy = body == b"\x01"
             elif self.relay and self.side == "b" and op == CALL and ident:
                 self.calls.put_nowait((ident, body))
             elif self.relay and self.side == "a" and op in (
@@ -435,7 +453,7 @@ class ReconnectingLink:
         self.tx_lock = threading.Lock()
         # Only authenticated application events survive. Calls, pending
         # replies, encrypted fragments and compression state are per session.
-        self.events = queue.Queue(32)
+        self.events = queue.Queue(EVENT_LIMIT)
         self.current = self._new(radio, options)
         self.on_session(self.current)
         self.worker = threading.Thread(target=self._watch, args=(radio, delay, options), daemon=True)
@@ -538,6 +556,10 @@ class ReconnectingLink:
 
     def ready(self):
         return self.current.ready()
+
+    @property
+    def peer_busy(self):
+        return self.current.peer_busy
 
     def send(self, text):
         self.current.send(text)
