@@ -67,6 +67,10 @@ class Wallet:
     def sync(self):
         pass
 
+    def external_history(self,address,incoming):
+        return {i:("successful",n) for i,(addr,n) in enumerate(self.ledger,1)
+                if addr==address and (addr[len(address_prefix())]==self.letter)==incoming}
+
     def movement(self, address, n, incoming):
         if (address[len(address_prefix())] == self.letter) == incoming and (address, n) in self.ledger:
             return self.ledger.index((address, n)) + 1

@@ -55,6 +55,19 @@ dialog h2{font-size:23px;font-weight:610;margin:0 18px 0 0}
 #quick[hidden]{display:none}
 #submit{margin-top:22px;width:100%}
 #error{color:#ffb490;font-size:14px}
+#outside{max-height:92dvh;overflow:auto}
+#outside p,#outside label{font-size:14px;color:#bdd0dc}
+#outside #arkResult{color:var(--gold);margin-bottom:0}
+#arkAddress{display:block;resize:vertical;width:100%;word-break:break-all;margin:6px 0 12px;
+  background:#0c1922;border:1px solid #405662;border-radius:10px;padding:10px;
+  font:13px/1.5 monospace;color:var(--ink)}
+#arkAddress:read-only{color:var(--mint)}
+#arkAmount,#arkSubmit{width:100%;margin-bottom:12px}
+#arkAmount{text-align:center}
+.arkOptions{display:flex;gap:8px}
+.arkOptions button{flex:1;border:1px solid #375850;color:var(--mint);border-radius:10px;padding:10px 3px;font-size:13px}
+.tools #ark{color:var(--mint)}
+@media(max-width:435px){.tools svg{display:none}.tools button{padding-inline:2px}}
 @media(max-width:550px),(max-height:740px){
   main{padding-bottom:max(6px,env(safe-area-inset-bottom))}
   .top{min-height:54px;gap:7px}

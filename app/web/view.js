@@ -32,11 +32,17 @@ function station(side, network) {
     renewal?.state==="rejected"?"Renewal rejected":renewal?.state==="abandoned"?"Renewal tracking cleared":
     renewal?.state==="submitting"?"Checking submission":"No renewal tracked";
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
+  const external=s?.external?.[0];
+  const states={sent:"Sent",received:"Received",waiting:"Awaiting credit",sending:"Sending",
+    submitted:"Checking debit",uncertain:"Check history"};
+  const outside=external?"External Ark · "+(states[external.state]||"Check history")+
+    (external.sats?" "+num(external.sats)+" sats":""):"";
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}
     <span class="dot ${alive ? "ok":""}" title="${alive?"Current report":"Stale report"}"></span></div>
     <h2>${esc(name)}</h2><div class="amount">${num(s?.balance)} <small>sats</small></div>
     <div class="detail reportAge ${alive?"current":"delayed"}">${esc(report.label)}</div>
     <div class="detail" title="Recent BarkMesh transfers in sats, excluding faucet funding">Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
+    ${outside?`<div class="detail">${esc(outside)}</div>`:""}
     <div class="detail">${renewalText}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
     <div class="detail">${relay ? num(relay.tx_packets)+" TX · "+num(relay.rx_packets)+" RX · "+num(relay.retries)+(relay.retries===1?" retry":" retries") :

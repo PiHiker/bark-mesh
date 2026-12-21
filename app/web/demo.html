@@ -44,6 +44,7 @@
         <button id="send"><svg><use href="#i-send"/></svg>Send</button>
         <button id="request" aria-label="Request payment"><svg><use href="#i-request"/></svg>Request</button>
         <button id="gift"><svg><use href="#i-gift"/></svg>Gift</button>
+        <button id="ark" hidden>Ark ↗</button>
       </div>
       <form id="composer">
         <input id="body" autocomplete="off" required maxlength="108" aria-label="Message" placeholder="Message the other radio">
@@ -51,6 +52,23 @@
       </form>
     </section>
   </main>
+  <dialog id="outside" aria-labelledby="arkTitle">
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="arkTitle">Signet Ark</h2>
+    <p id="arkHelp"></p>
+    <form id="arkForm">
+      <label id="arkLabel" for="arkAddress">Recipient address</label>
+      <textarea id="arkAddress" rows="4" spellcheck="false" maxlength="225" autocomplete="off" placeholder="tark1…"></textarea>
+      <input id="arkAmount" type="text" aria-label="Signet sats" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="1–100 sats">
+      <button class="primary" id="arkSubmit">Review send</button>
+    </form>
+    <div class="arkOptions">
+      <button id="arkReceive">Receive address</button>
+      <button id="arkCheck">Check inbox</button>
+    </div>
+    <div id="arkProgress" hidden></div>
+    <p id="arkResult" role="status"></p>
+  </dialog>
   <dialog id="dialog" aria-labelledby="title">
     <form id="confirm">
       <button type="button" class="close" aria-label="Close">×</button>

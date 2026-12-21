@@ -15,6 +15,11 @@ let nextAction=0, reviewEnd=0, reportTime=0;
 function updateWait() {
   const wait=Math.max(0,Math.ceil((nextAction-performance.now())/1000));
   $("renew").disabled=busy || wait>0;
+  if($("outside").open) {
+    for(const name of ["arkCheck","arkReceive","arkSubmit"])
+      $(name).disabled=busy || (wait>0 && !(name==="arkSubmit" && arkMode==="receive"));
+    $("arkSubmit").textContent=wait && arkMode!=="receive"?"Wait "+wait+"s":$("arkSubmit").dataset.label;
+  }
   const dialog=$("dialog");
   if(!dialog.open || mode==="pair" || mode==="status") return;
   const remaining=Math.max(0,Math.floor((reviewEnd-performance.now())/1000));
@@ -108,6 +113,8 @@ function payment(p,peer) {
 }
 function render() {
   if (!data) return;
+  $("ark").hidden=data.network!=="signet";
+  showTransfer($("arkProgress"), busy && $("outside").open && online?data:null,busy);
   const submitting=busy && $("dialog").open && mode!=="pair";
   showTransfer($("transfer"), online && !submitting ? data : null);
   showTransfer($("pendingTransfer"), online && submitting ? data : null, submitting);
@@ -127,13 +134,20 @@ function render() {
     $(k).querySelector("em").textContent=network[k];
     const good=online && s.as_of && Math.abs(s.as_of-data.now)<16;
     if (!good && hybrid) updating=true;
-    $(k).querySelector("small").textContent=good?sats(s.balance):hybrid?"Updating…":"Stale";
+    $(k).querySelector("small").textContent=good?sats(s.balance):
+      Number.isFinite(s.balance)?"Last "+sats(s.balance):hybrid?"Updating…":"Stale";
     if (!good || !s.paired) ready=false;
   }
   $("lock").textContent=data.unlocked?"Lock":"Unlock";
   $("body").placeholder="Message "+label(other(side));
   const own=data[side], peer=data[other(side)];
   const items=own.payments.map(p=>({at:p.updated,html:payment(p,peer)}));
+  for(const x of own.external||[]) {
+    const text=x.sats?sats(x.sats)+" · External Ark":"Awaiting an Ark payment";
+    const status={sent:"Debit verified",received:"Credit verified",waiting:"Check inbox",
+      submitted:"Check history",uncertain:"Uncertain · do not resend",sending:"Sending"}[x.state];
+    items.push({at:x.updated,html:line(x.role==="pay",x.updated,text,status||"Check history")});
+  }
   for (const m of own.messages||[]) {
     const mine=m.direction==="tx";
     const delivered=peer.messages?.some(n=>n.direction==="rx" && n.id===m.id && n.body===m.body);
@@ -161,6 +175,7 @@ async function refresh() {
     if (data?.unlocked && (!next.unlocked || data.network!==next.network)) {
       drafts.a=drafts.b=$("body").value="";
       $("dialog").close();
+      $("outside").close();
     }
     data=next; reportTime=performance.now(); online=true;
   } catch {
@@ -302,6 +317,85 @@ $("renew").onclick=async()=>{
   } catch(e) {tell(e.message);}
   finally {busy=false;render();}
   if(info) openDialog(info.state==="ready"?"renew":"status",info);
+};
+let arkMode="edit", review=null, arkSide=null;
+function arkPanel(step,details=null) {
+  arkMode=step;
+  review=step==="review"?details:null;
+  const receiving=step==="receive";
+  $("arkTitle").textContent=(review?"Send "+sats(review.sats)+"?":"Signet Ark")+" · "+label(arkSide);
+  $("arkHelp").textContent=(data.preview?"Simulation only. ":"")+(receiving?
+    "Share this Signet address with the sender. Keep the radio available and check your inbox after payment.":
+    review?"Verify the full address below. This pays an external wallet on Signet. Approval expires in five minutes.":
+    "Send to a compatible tark1 address or receive from another Signet wallet.");
+  $("arkLabel").textContent=receiving?"Your receive address":"Recipient address";
+  $("arkAddress").value=details?.address||"";
+  $("arkAddress").readOnly=step!=="edit";
+  $("arkAmount").hidden=step!=="edit";
+  $("arkAmount").value="";
+  $("arkSubmit").hidden=false;
+  $("arkSubmit").dataset.label=receiving?"Copy address":review?"Send "+sats(review.sats):"Review send";
+  $("arkReceive").hidden=step!=="edit";
+  $("arkCheck").hidden=!!review;
+  $("arkResult").textContent="";
+  updateWait();
+}
+$("ark").onclick=()=>{
+  if(!data?.unlocked) return openDialog("pair");
+  if(busy || !online || data.network!=="signet") return;
+  arkSide=side;
+  $("outside").showModal();
+  arkPanel("edit");
+};
+$("outside").querySelector(".close").onclick=()=>{if(!busy)$("outside").close();};
+$("outside").oncancel=e=>{if(busy)e.preventDefault();};
+$("outside").onclose=()=>{review=null;$("arkAddress").value=$("arkAmount").value="";};
+async function arkAction(action,value=null) {
+  if(busy || side!==arkSide || !data?.unlocked || data.network!=="signet") return;
+  busy=true;
+  render();
+  $("arkResult").textContent="Waiting for Bark…";
+  try {
+    const result=await post("action",{side:arkSide,action,value,nonce:nonce(),network:"signet"});
+    if(!$("outside").open) return;
+    if(action==="review-send") arkPanel("review",result);
+    if(action==="receive-address") arkPanel("receive",result);
+    if(action==="confirm-send") {
+      $("outside").close();
+      tell(result.state==="sent"?"Bark verified the debit.":"Check history before sending again.");
+    }
+    if(action==="check-external") {
+      $("arkResult").textContent=result.some(x=>x.role==="pay" && x.state!=="sent")?
+        "Payment unresolved. Do not resend.":"Mailbox checked. See activity for verified credits.";
+    }
+    await refresh();
+  } catch(e) {
+    if(action==="confirm-send") {
+      review=null;
+      $("arkSubmit").hidden=true;
+      $("arkResult").textContent="Check activity before sending again. "+e.message;
+    } else $("arkResult").textContent=e.message;
+  } finally {busy=false;render();}
+}
+$("arkReceive").onclick=()=>arkAction("receive-address");
+$("arkCheck").onclick=()=>arkAction("check-external");
+$("arkForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(busy || $("arkSubmit").disabled || $("arkSubmit").hidden) return;
+  if(arkMode==="receive") {
+    $("arkAddress").select();
+    try {await navigator.clipboard.writeText($("arkAddress").value);$("arkResult").textContent="Copied.";}
+    catch {$("arkResult").textContent="Select and copy the address above.";}
+    return;
+  }
+  if(arkMode==="review") return review && arkAction("confirm-send",review.ticket);
+  const address=$("arkAddress").value.trim(), amount=$("arkAmount").value;
+  if(!/^tark1[023456789acdefghjklmnpqrstuvwxyz]{30,220}$/.test(address) ||
+     !/^[1-9]\d{0,2}$/.test(amount) || +amount>100) {
+    $("arkResult").textContent="Enter a Signet tark1 address and 1–100 sats.";
+    return;
+  }
+  return arkAction("review-send",{address,sats:+amount});
 };
 for(const k of ["a","b"]) $(k).onclick=()=>switchTo(k);
 for(const op of ["send","request","gift"]) $(op).onclick=()=>openDialog(op);
