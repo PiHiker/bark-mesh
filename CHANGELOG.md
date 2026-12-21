@@ -27,7 +27,7 @@ These are individual observations on a short link. The preset, prior outputs, me
 - Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3p` inside the existing authenticated handshake. Older peers keep regular acknowledgements.
 - A short final fragment can wait up to 0.8 seconds for a response. Partial windows and full-size fragments still receive their normal acknowledgements. If there is no reply, the station sends a separate receipt.
 - A combined packet carries two absolute 16-bit sequence numbers in the existing header. The sender switches back to the ordinary 32-bit representation when the numbers no longer fit. No payload bytes are removed from the TLS stream.
-- A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
+- A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover a response that starts before the local socket write returns, unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
 
 ### Protocol v3
 
@@ -228,7 +228,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 191 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `./bm test` passed 192 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
