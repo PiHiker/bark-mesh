@@ -186,12 +186,25 @@ class Renewal:
     def plan(self):
         """One opt-in Signet decision on the station's single writer."""
         if (not self.automatic or not self.wallet.initialized or not self.e.radio.ready()
-                or self.report()["state"] not in ("idle", "renewed", "changed")
                 or self.busy() or (self.review and self.review[2] > self.e.now())):
+            return False
+        info = self.report()
+        stopped = info["state"] in ("rejected", "abandoned")
+        if stopped:
+            if not info.get("automatic"):
+                return False
+            prior = set(json.loads(self.row()["inputs"]))
+            current = outputs(self.wallet)
+            # An HTTP 400 is definitive. Clearing an uncertain request is
+            # different: none of its inputs may go into another automatic plan.
+            if (not prior or not current.keys()-prior
+                    or (info["state"] == "abandoned" and prior.intersection(current))):
+                return False
+        elif info["state"] not in ("idle", "renewed", "changed"):
             return False
         # The inventory is local. An empty wallet needs no chain request.
         before, summary = self.inspect(skip_empty=True)
-        if not before:
+        if not before or (stopped and before != current):
             return False
         summary["automatic"] = True
         if summary["expiry"] <= summary["tip"]:
@@ -201,6 +214,11 @@ class Renewal:
         history = self.wallet.call("history")
         if any(m["status"] not in ("successful", "canceled", "failed") for m in history):
             return False
+        if info["state"] == "abandoned":
+            spent = {k for m in history if m["status"] == "successful"
+                     for k in movement_ids(m,"input_vtxos")}
+            if not prior.issubset(spent):
+                return False
         # A prior run or another Bark operation can already have scheduled
         # inputs. Read back the wallet's own record before asking for anything.
         rounds = self.wallet.call("wallet/rounds")
@@ -228,6 +246,8 @@ class Renewal:
             if primary:
                 body["vtxos"] = primary
             body["height"] = height
+        if stopped and not set(body["vtxos"])-prior:
+            return False
         self.submit(before, summary, body)
         return True
 

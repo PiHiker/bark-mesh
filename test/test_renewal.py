@@ -162,6 +162,64 @@ class RenewalTests(unittest.TestCase):
         self.assertFalse(self.job.tick())
         self.assertEqual(len(self.submissions), 1)
 
+    def test_new_receipt_after_automatic_rejection_is_a_new_plan(self):
+        self.enable_schedule()
+        self.outputs[0]["amount_sat"] = 11
+        def reject(path, body=None):
+            if body is not None:
+                self.submissions.append(body)
+                raise BarkError("Rejected",400)
+            return self.rest(path)
+        self.e.wallet.call.side_effect = reject
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "rejected")
+        self.e.db.close()
+        self.open()
+        self.enable_schedule()
+        self.time += 301
+        self.assertFalse(self.job.tick())
+        self.assertEqual([c.args[0] for c in self.e.wallet.call.call_args_list],["wallet/vtxos"])
+        self.outputs.append(self.coin("new",470))
+        self.round["participation"]["inputs"] = ["old","new"]
+        self.time += 301
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "scheduled")
+        self.assertEqual(self.submissions,[dict(vtxos=["old"],height=426),
+                                           dict(vtxos=["new"],height=426)])
+
+    def test_abandoned_automatic_plan_requires_proof_the_old_inputs_are_spent(self):
+        self.enable_schedule()
+        self.lost = True
+        self.assertTrue(self.job.tick())
+        self.rounds = []
+        self.assertEqual(self.job.poll(abandon=True)["state"],"abandoned")
+        self.outputs.append(self.coin("new",470))
+        self.time += 301
+        self.assertFalse(self.job.tick())
+        self.outputs.pop(0)
+        self.time += 301
+        self.assertFalse(self.job.tick())
+        self.assertEqual(len(self.submissions),1)
+        self.lost = False
+        self.history = [dict(status="successful",input_vtxos=["old"])]
+        self.round.update(scheduled_height=446, participation={"inputs":["new"]})
+        self.time += 301
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "scheduled")
+        self.assertEqual(self.submissions[-1], dict(vtxos=["new"],height=446))
+
+    def test_no_replay_on_manual_rejection_or_changed_inventory_during_check(self):
+        self.enable_schedule()
+        old = {"old":(450,500)}
+        self.outputs.append(self.coin("extra",470))
+        self.job.store("rejected",old,{})
+        self.assertFalse(self.job.plan())
+        self.job.store("rejected",old,{"automatic":True})
+        with patch("renewal.outputs",side_effect=[dict(old,extra=(470,500)),old]):
+            self.assertFalse(self.job.plan())
+        self.assertEqual(self.job.report()["state"], "rejected")
+        self.assertFalse(self.submissions)
+
     def test_auto_uses_next_round_inside_window_and_stops_at_expiry(self):
         self.enable_schedule()
         self.tip = 426
