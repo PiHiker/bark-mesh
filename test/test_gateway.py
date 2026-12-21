@@ -8,7 +8,8 @@ import tempfile
 import time
 import unittest
 
-from meshlink import CHAT, MeshLink, ReconnectingLink
+from meshlink import (CALL, CHAT, ACK_REQUEST, HEADER, WINDOW_ACK, WINDOW_DATA,
+                      MeshLink, ReconnectingLink, ack_window)
 from protocol import chat_frame, frame
 
 BINARY = Path(os.environ.get("MESH_TLS", "output/mesh-tls")).resolve()
@@ -43,7 +44,7 @@ class RelayTest(unittest.TestCase):
         self.root = Path(temp.name)
         subprocess.run([BINARY, "provision", self.root], check=True)
 
-    def pair(self, wrong=False, relay=True):
+    def pair(self, wrong=False, relay=True, window=1):
         first, second = Serial(), Serial()
         first.peer, second.peer = second, first
         root = self.root
@@ -51,9 +52,9 @@ class RelayTest(unittest.TestCase):
             root = self.root / "other"
             root.mkdir()
             subprocess.run([BINARY, "provision", root], check=True)
-        self.b = MeshLink(second, "b", root / "b", BINARY, .08, relay=relay)
+        self.b = MeshLink(second, "b", root / "b", BINARY, .08, relay=relay, window=window)
         self.addCleanup(self.b.close)
-        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay)
+        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay, window=window)
         self.addCleanup(self.a.close)
 
     def test_direct_wallet_mode_still_requires_tls_and_disallows_relay(self):
@@ -475,12 +476,168 @@ class RelayTest(unittest.TestCase):
         with self.assertRaises(ConnectionError):
             self.a.send("BM1|test")
 
-    def managed_pair(self, on_session):
+    def window_pair(self, width):
+        self.pair(window=width)
+        for link in self.a, self.b:
+            self.assertTrue(link.connected.wait(5))
+            self.assertEqual(link.report()["ack_window"], width)
+            self.assertTrue(all(p[15] in (0, 1) for p in link.radio.frames))
+        self.drain_acks()
+
+    def drain_acks(self):
+        # The helper can deliver to the app before the last ACK arrives.
+        deadline = time.monotonic()+2
+        while time.monotonic() < deadline:
+            if all(link.flight["acked"] == link.flight["total"] and link.next_tx == peer.next_rx
+                   for link, peer in ((self.a,self.b),(self.b,self.a))):
+                return
+            time.sleep(.005)
+        self.fail("Outstanding ACKs did not arrive")
+
+    def wait_sent(self, link, end):
+        deadline = time.monotonic()+2
+        while link.next_tx < end and time.monotonic() < deadline:
+            time.sleep(.005)
+        self.assertEqual(link.next_tx, end)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_count_warm_mailbox_reply_with_each_window(self):
+        from random import Random
+        import arkrelay
+        from test_packing import PackingTests
+        data = Random(3).randbytes(2500)
+        reply, _ = PackingTests.mailbox(data+data[:512])
+        op, body = arkrelay.encode_reply(arkrelay.READ, reply, arkrelay.RecentRegistrations())
+        self.assertEqual(len(body), 2575)
+        for width, expected in ((1,15),(2,8),(3,5),(4,4)):
+            self.window_pair(width)
+            self.a.waiters[3] = queue.Queue(1)
+            # Warm Go's adaptive record sizing before measuring the reply.
+            for _ in range(2):
+                self.b.write(op, 3, body)
+                self.assertEqual(self.a.waiters[3].get(timeout=2), (op, body))
+            self.drain_acks()
+            end = self.b.next_tx + 15
+            start = len(self.b.radio.frames)
+            back = len(self.a.radio.frames)
+            self.b.write(op, 3, body)
+            self.assertEqual(self.a.waiters[3].get(timeout=2), (op, body))
+            self.wait_sent(self.b, end)
+            packets = self.b.radio.frames[start:]
+            self.assertEqual((len(packets),len(self.a.radio.frames)-back), (15,expected))
+            self.assertTrue(all(16 < len(p) <= 200 for p in packets))
+            self.a.close()
+            self.b.close()
+
+    def test_selective_retry_with_loss_duplicates_and_reordering(self):
+        self.window_pair(4)
+        send, sent, held = self.a.radio.send, [], []
+        start = self.a.next_tx
+
+        def intercept(packet):
+            index = packet[15] & 3
+            sent.append((index, self.a.flight["acked"]))
+            if len(sent) == 1:
+                held.append(packet)
+            elif len(sent) == 2:
+                return  # Lose only index 1.
+            elif len(sent) == 3:
+                send(packet)
+                send(packet)
+                send(held.pop())
+            else:
+                send(packet)
+
+        self.a.radio.send = intercept
+        self.a.write(CALL, 4, b"p"*620)
+        self.assertEqual(self.b.calls.get(timeout=2), (4, b"p"*620))
+        self.wait_sent(self.a, start+4)
+        self.assertEqual(sent, [(0,0),(1,0),(2,0),(3,0),(1,3)])
+        self.assertEqual(self.a.flight["retries"], 1)
+        self.assertTrue(self.b.calls.empty())
+
+    def test_missing_trigger_and_an_earlier_gap(self):
+        self.window_pair(4)
+        send, sent = self.a.radio.send, []
+        start = self.a.next_tx
+
+        def intercept(packet):
+            sent.append(packet[15] & 3)
+            if len(sent) not in (1, 4):
+                send(packet)
+
+        self.a.radio.send = intercept
+        self.a.write(CALL, 6, b"s"*620)
+        self.assertEqual(self.b.calls.get(timeout=2), (6, b"s"*620))
+        self.wait_sent(self.a, start+4)
+        self.assertEqual(sent, [0,1,2,3,3,0])
+        self.assertEqual(self.a.flight["retries"], 2)
+
+    def test_malformed_data_and_conflicting_duplicates(self):
+        self.window_pair(4)
+        link = self.b
+        start = link.next_rx
+        fragment = b"f"*184
+        op = WINDOW_DATA | ACK_REQUEST | (2 << 2)
+        for seq, flag, body in ((start, WINDOW_DATA, fragment), (start, op, b""),
+                                (start, op, b"short"), (start+3, op|3, fragment),
+                                (start+8, op, fragment), (start, op|128, fragment)):
+            link._receive_window(seq, flag, body, (0, 0))
+        self.assertIsNone(link.incoming_window)
+        link._receive_window(start, op, fragment, (0, 0))
+        with self.assertRaisesRegex(ValueError, "Conflicting"):
+            link._receive_window(start, op, b"g"*184, (0, 0))
+        self.assertEqual(link.next_rx, start)
+
+    def test_lost_complete_ack_only_probes_last_fragment(self):
+        self.window_pair(4)
+        send = self.b.radio.send
+        start, sent, dropped = self.a.next_tx, len(self.a.radio.frames), []
+
+        def intercept(packet):
+            if packet[15] & WINDOW_ACK and not dropped:
+                dropped.append(packet)
+                return
+            send(packet)
+
+        self.b.radio.send = intercept
+        self.a.write(CALL, 7, b"q"*620)
+        self.assertEqual(self.b.calls.get(timeout=2), (7, b"q"*620))
+        self.wait_sent(self.a, start+4)
+        self.assertEqual([p[15] & 3 for p in self.a.radio.frames[sent:]], [0,1,2,3,3])
+        self.assertTrue(self.b.calls.empty())
+        self.assertEqual(self.a.flight["retries"], 1)
+
+    def test_invalid_receipts_cannot_advance_a_window(self):
+        for value in (0, 5, -1, True, 2.5, "", "04", "ten"):
+            with self.assertRaises(ValueError):
+                ack_window(value)
+        self.window_pair(3)
+        start = self.a.next_tx
+        send = self.b.radio.send
+
+        def intercept(packet):
+            magic, nonce, seq, op = HEADER.unpack(packet)
+            for base, response, junk in ((seq+1,op,b""), (seq,op|8,b""), (seq,op,b"x"),
+                                         (seq,1,b""), (seq,op^16,b""), (seq,op & 0xf0,b"")):
+                send(HEADER.pack(magic, nonce, base, response)+junk)
+
+        self.b.radio.send = intercept
+        self.a.write(CALL, 9, b"r"*450)
+        self.assertEqual(self.b.calls.get(timeout=2), (9, b"r"*450))
+        self.assertTrue(self.a.stopped.wait(3))
+        self.assertEqual(self.a.next_tx, start)
+        self.assertEqual(self.a.flight["acked"], 0)
+        self.assertEqual(self.a.flight["retries"], 4)
+        self.assertTrue(self.b.calls.empty())
+
+    def managed_pair(self, on_session, window=1):
         first, second = Serial(), Serial()
         first.peer, second.peer = second, first
         def managed(serial, side):
             link = ReconnectingLink(serial, side, on_session, delay=.035,
-                                    directory=self.root/side, binary=BINARY, ack_seconds=.1)
+                                    directory=self.root/side, binary=BINARY, ack_seconds=.1,
+                                    window=window)
             self.addCleanup(link.close)
             return link
 
@@ -691,7 +848,7 @@ class RelayTest(unittest.TestCase):
         with patch.dict(os.environ,BM_NETWORK="mainnet"), patch.object(
                 grpc,"secure_channel"), patch.object(relay,"checked_host",return_value="fixture.invalid"), patch.object(
                 relay,"chain_get") as source:
-            a, _, _ = self.managed_pair(relay.attach)
+            a, _, _ = self.managed_pair(relay.attach, window=4)
             server, chain = relay.start(a, 17893, 17894)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)

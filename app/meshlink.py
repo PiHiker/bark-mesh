@@ -20,6 +20,15 @@ CHAT, CALL, RESULT, FAILURE, PACKED_RESULT, COMPACT = range(6)
 UNCHANGED = 6
 # TLS 1.3 header, inner content type and AEAD tag on an unpadded record.
 SINGLE = CHUNK - MESSAGE.size - 22
+# Window data carries (count - 1, index) in the low four bits. An ACK
+# carries (count - 1) above a four-bit receipt mask and names the base seq.
+WINDOW_DATA, ACK_REQUEST, WINDOW_ACK = 0x10, 0x20, 0x40
+
+
+def ack_window(value):
+    if type(value) not in (str, int) or str(value) not in ("1", "2", "3", "4"):
+        raise ValueError("BM_ACK_WINDOW must be 1, 2, 3 or 4")
+    return int(value)
 
 
 def client_hello(packet):
@@ -46,7 +55,9 @@ class MeshLink:
     """One TLS session. Every replacement has fresh state and its own RPCs."""
 
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
-                 ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None):
+                 ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None, window=1):
+        self.window = ack_window(window)
+        self.incoming_window = self.last_window = self.outgoing_window = None
         self.radio, self.side = radio, side
         self.inbox = radio.events if inbox is None else inbox
         self.relay = relay
@@ -110,6 +121,7 @@ class MeshLink:
         if flight and flight["acked"] == flight["total"] and time.time()-flight["at"] > 4:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
+                    ack_window=self.window,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
                     role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")
@@ -130,7 +142,7 @@ class MeshLink:
             if not HEADER.size <= len(packet) <= 200:
                 continue
             magic, nonce, seq, op = HEADER.unpack_from(packet)
-            if magic != b"PQ2" or op not in (0, 1) or (op == 0) != (len(packet) > HEADER.size):
+            if magic != b"PQ2":
                 continue
             if self.side == "b" and self.nonce is None:
                 if nonce in self.retired or not client_hello(packet):
@@ -140,16 +152,66 @@ class MeshLink:
                 continue
             self.stats["rx_packets"] += 1
             self.stats["rx_bytes"] += len(packet)
+            chunk = packet[HEADER.size:]
+            if op > 1:
+                if self.connected.is_set():
+                    self._receive_window(seq, op, chunk, (rssi, snr))
+                continue
+            if (op == 0) != bool(chunk):
+                continue
             if op == 1:
-                if seq == self.next_tx:
+                if self.outgoing_window is None and seq == self.next_tx:
                     self.ack.set()
                 continue
-            if seq == self.next_rx:
+            if seq == self.next_rx and self.incoming_window is None:
                 self.signal = (rssi, snr)
-                self.wire.sendall(packet[HEADER.size:])
+                self.wire.sendall(chunk)
+                self.last_window = None
                 self.next_rx += 1
-            if seq == self.next_rx - 1:
+            if seq == self.next_rx - 1 and self.last_window is None:
                 self._emit(seq, 1)
+
+    def _receive_window(self, seq, op, chunk, signal):
+        if op & 0xc0 == WINDOW_ACK:
+            current = self.outgoing_window
+            count, bits = ((op >> 4) & 3) + 1, op & 15
+            if (current and current[:2] == (seq, count) and not chunk
+                    and 0 < bits < 1 << count):
+                try:
+                    current[2].put_nowait(bits)
+                except queue.Full:
+                    pass  # A dropped ACK is recoverable by probing.
+            return
+        if op & 0xf0 not in (WINDOW_DATA, WINDOW_DATA | ACK_REQUEST):
+            return
+        count, index = ((op >> 2) & 3) + 1, op & 3
+        if (count < 2 or index >= count or not chunk
+                or (index < count-1 and len(chunk) != CHUNK)):
+            return
+        base = seq - index
+        ack = WINDOW_ACK | ((count-1) << 4)
+        full = (1 << count) - 1
+        if base != self.next_rx:
+            if self.last_window == (base, count) and op & ACK_REQUEST:
+                self._emit(base, ack | full)
+            return
+        if self.incoming_window is None:
+            self.incoming_window = [None] * count
+        parts = self.incoming_window
+        if len(parts) != count:
+            return
+        if parts[index] is not None and parts[index] != chunk:
+            raise ValueError("Conflicting radio fragment")
+        parts[index] = chunk
+        bits = sum(1 << i for i, part in enumerate(parts) if part is not None)
+        if bits == full:
+            self.signal = signal
+            self.wire.sendall(b"".join(parts))
+            self.next_rx += count
+            self.incoming_window = None
+            self.last_window = base, count
+        if bits == full or op & ACK_REQUEST:
+            self._emit(base, ack | bits)
 
     def _transmit(self):
         while not self.stopped.is_set():
@@ -165,7 +227,15 @@ class MeshLink:
     def _record(self, record):
         total = (len(record) + CHUNK - 1) // CHUNK
         retries = 0
-        for offset in range(0, len(record), CHUNK):
+        width = self.window if self.connected.is_set() else 1
+        for offset in range(0, len(record), width*CHUNK):
+            start = offset // CHUNK
+            count = min(width, total-start)
+            if count > 1:
+                chunks = [record[i*CHUNK:(i+1)*CHUNK] for i in range(start, start+count)]
+                retries = self._send_window(chunks, start, total, retries)
+                self.next_tx += count
+                continue
             chunk = record[offset:offset+CHUNK]
             self.ack.clear()
             for attempt in range(5):
@@ -189,6 +259,53 @@ class MeshLink:
                 raise TimeoutError("Radio fragment unacknowledged")
             self.next_tx += 1
             self.flight = dict(acked=offset//CHUNK+1, total=total, retries=retries, at=int(time.time()))
+
+    def _send_window(self, chunks, start, total, retries):
+        count, base = len(chunks), self.next_tx
+        data = WINDOW_DATA | ((count-1) << 2)
+        full, confirmed = (1 << count) - 1, 0
+        receipts = queue.Queue(8)
+        self.outgoing_window = base, count, receipts
+
+        def progress():
+            self.flight = dict(acked=start+confirmed.bit_count(), total=total,
+                               retries=retries, at=int(time.time()))
+
+        pending = list(range(count))
+        try:
+            for attempt in range(5):
+                for i in pending:
+                    if not self.ready():
+                        raise ConnectionError("Peer unavailable")
+                    if attempt:
+                        retries += 1
+                        self.retries += 1
+                    progress()
+                    request = ACK_REQUEST if i == pending[-1] else 0
+                    self._emit(base+i, data | i | request, chunks[i])
+                deadline = time.monotonic() + self.ack_seconds * len(pending)
+                while not self.stopped.is_set():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        # If the receipt was lost, retry just its trigger. A
+                        # partial response will tell us which gaps to fill.
+                        pending = pending[-1:]
+                        break
+                    try:
+                        bits = receipts.get(timeout=min(.25, remaining))
+                    except queue.Empty:
+                        continue
+                    if not bits & ~confirmed:
+                        continue
+                    confirmed |= bits
+                    progress()
+                    if confirmed == full:
+                        return retries
+                    pending = [i for i in range(count) if not confirmed & (1 << i)]
+                    break
+            raise TimeoutError("Radio window unacknowledged")
+        finally:
+            self.outgoing_window = None
 
     def _decode(self):
         if exact(self.app, 1) != b"\x01":
