@@ -27,7 +27,8 @@ class DoctorTests(unittest.TestCase):
         b["environment"]["BM_PIGGYBACK"] = "1"
         self.assertTrue(doctor.radio_profile_ok([a,b]))  # One-sided opt-in uses normal ACKs.
         for key, value in (("BM_FRAME_BYTES","215"), ("BM_ACK_WINDOW","5"), ("BM_ACK_WINDOW","0"),
-                           ("BM_PIGGYBACK","true"), ("BM_PIGGYBACK","2")):
+                           ("BM_PIGGYBACK","true"), ("BM_PIGGYBACK","2"),
+                           ("BM_AUTO_RENEW_SIGNET", "yes"), ("BM_AUTO_RENEW_SIGNET","2")):
             for station in (a,b):
                 with patch.dict(station["environment"], {key:value}), self.assertRaises(ValueError):
                     doctor.radio_profile_ok([a,b])

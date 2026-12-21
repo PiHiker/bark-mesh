@@ -38,6 +38,8 @@ def radio_profile_ok(stations):
     sizes = set()
     for station in stations:
         env = station["environment"]
+        if env.get("BM_AUTO_RENEW_SIGNET", "0") not in ("0", "1"):
+            raise ValueError("BM_AUTO_RENEW_SIGNET must be 0 or 1")
         sizes.add(frame_bytes(env.get("BM_FRAME_BYTES", "200")))
         ack_window(env.get("BM_ACK_WINDOW", "1"))
         piggyback_enabled(env.get("BM_PIGGYBACK", "0"))
@@ -129,7 +131,7 @@ def main():
         return False
     print("Network", chain)
     ok = check("Distinct station IDs and peer fingerprints", lambda: pair_ok(stations))
-    ok &= check("Matching BM_FRAME_BYTES (200 or 208) and valid BM_ACK_WINDOW (1–4)",
+    ok &= check("Matching BM_FRAME_BYTES (200 or 208) and valid ACK and Signet renewal settings",
                 lambda: radio_profile_ok(stations))
     ok &= check("Two serial devices present", lambda: devices_ok(stations))
     root = Path("data" if chain=="signet" else "data/mainnet")/"transport"

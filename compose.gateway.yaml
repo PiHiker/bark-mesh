@@ -22,6 +22,7 @@ services:
       retries: 100
     environment:
       LINK_MODE: hybrid
+      BM_AUTO_RENEW_SIGNET: ${BM_AUTO_RENEW_SIGNET:-0}
   station-b:
     environment:
       LINK_MODE: hybrid

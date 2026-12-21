@@ -256,7 +256,7 @@ def run():
     servers = arkrelay.start(radio) if offline else None
     e = Engine("/state/lab.sqlite", Bark(), radio, gateway=relay and os.environ["SIDE"] == "b")
     bind_pair(e)
-    e.renewal = Renewal(e)
+    e.renewal = Renewal(e, automatic=os.getenv("BM_AUTO_RENEW_SIGNET") == "1")
     e.record("Station started")
     e.publish = lambda: export(e, e.wallet.last_balance)
     recovery = Recovery(e, e.publish) if offline else None
