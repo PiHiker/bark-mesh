@@ -220,6 +220,7 @@ def output_sweep(*, split=False):
     if split:
         labels.insert(1, "Mailbox without history")
     print("Frame bytes | Message | Cases | Fewer fragments | More fragments | Net fragments saved | Net bytes saved")
+    messages = fragments = saved = saved_bytes = 0
     for width in (200,208):
         totals = [[0]*5 for _ in labels]
         with patch.object(rpc,"CHUNK",width-16), redirect_stdout(StringIO()):
@@ -235,6 +236,12 @@ def output_sweep(*, split=False):
                     candidate = unsplit_sizes
                 for row, before, after in zip(totals[:len(ordinary)], ordinary, candidate, strict=True):
                     gain = rpc.fragments(before)-rpc.fragments(after)
+                    messages += 1
+                    fragments += rpc.fragments(before)
+                    saved += gain
+                    saved_bytes += before-after
+                    if split:
+                        assert after <= before
                     row[0] += 1
                     row[1] += gain > 0
                     row[2] += gain < 0
@@ -243,6 +250,8 @@ def output_sweep(*, split=False):
         for label, row in zip(labels, totals):
             print(width, label, *row, sep=" | ")
             assert row[2] == 0
+    print(f"{messages:,} messages, {fragments:,} → {fragments-saved:,} data fragments "
+          f"({saved/fragments:.2%} fewer), {saved_bytes:,} payload bytes saved")
 
 
 if __name__ == "__main__":
