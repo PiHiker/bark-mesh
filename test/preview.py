@@ -8,6 +8,7 @@ import time
 from unittest.mock import patch
 
 import dashboard
+from bark import Movement
 from engine import Engine
 import pairing
 from station import demo_command, export
@@ -60,6 +61,10 @@ class Wallet:
         if not address.startswith(address_prefix()):
             raise ValueError("Test address required")
 
+    def require_unused(self, address):
+        if any(addr == address for addr, _ in self.ledger):
+            raise ValueError("Preview destination already used")
+
     def send(self, address, n):
         self.ledger.append((address, n))
         return len(self.ledger)
@@ -73,10 +78,10 @@ class Wallet:
 
     def movement(self, address, n, incoming):
         if (address[len(address_prefix())] == self.letter) == incoming and (address, n) in self.ledger:
-            return self.ledger.index((address, n)) + 1
+            return Movement(self.ledger.index((address, n)) + 1, "successful")
 
 
-def fixture(root):
+def fixture(root, cleanup=None):
     root.mkdir()
     ledger = []
     pair = {}
@@ -84,6 +89,8 @@ def fixture(root):
     for side, model, prefix in (("a", "Station A", "a"), ("b", "Station B", "c")):
         (root / side).mkdir()
         pair[side] = Engine(":memory:", Wallet(prefix, ledger), Link(model), gateway=gateway and side=="b")
+        if cleanup is not None:
+            cleanup(pair[side].db.close)
         pair[side].renewal = Renewal(pair[side])
 
     def update():

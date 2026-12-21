@@ -20,6 +20,27 @@ class DemoTest(unittest.TestCase):
         self.e.radio.ready.return_value = True
         self.e.wallet.balance.return_value = 500
 
+    def test_preview_send_gift_and_request_settle_on_both_sides(self):
+        from preview import fixture
+        for chain in ("signet", "mainnet"):
+            root = self.root / chain
+            with self.subTest(chain=chain), patch.dict("os.environ", BM_NETWORK=chain, PREVIEW_PROGRESS=""):
+                _, action = fixture(root, self.addCleanup)
+                def submit(side, op, value, nonce):
+                    return action(side, dict(action=op, value=value, nonce=f"{nonce:032x}",
+                                             network=chain, confirm="MAINNET"))["result"]
+                submit("a", "send", 11, 1)
+                gift = submit("a", "gift", 12, 2)
+                submit("b", "pickup", gift["id"], 3)
+                request = submit("a", "request", 13, 4)
+                submit("b", "approve", request["id"], 5)
+                for side, balance, states in (("a",990,["sent","sent","received"]),
+                                              ("b",1010,["received","received","sent"])):
+                    report = json.loads((root / side / "status.json").read_text())
+                    self.assertEqual(report["balance"], balance)
+                    self.assertEqual(report["pending_debits"], 0)
+                    self.assertCountEqual([p["state"] for p in report["payments"]], states)
+
     def test_utf8_chat_limits_and_canonical_form(self):
         for body in ["Hello 👋", "é"*54, "x"*108]:
             text = chat_frame("a"*32, 1800000000, body)
