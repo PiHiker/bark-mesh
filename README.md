@@ -4,9 +4,20 @@
 
 The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, acknowledges fragments and recovers from packet loss. Both stations require mutually authenticated **hybrid TLS 1.3**. Internet traffic uses Tor by default. The gateway can read relayed requests, so choose a gateway you trust.
 
-[Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Lab results](#lab-results) · [How compression works](#how-compression-works) · [Renew funds](#renew-expiring-funds) · [Changelog](CHANGELOG.md)
+[Start here](docs/setup.md) · [Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Lab results](#lab-results) · [How compression works](#how-compression-works) · [Renew funds](#renew-expiring-funds) · [Changelog](CHANGELOG.md)
 
 > **Experimental. Start with Signet.** Mainnet uses real bitcoin and has only been tested in simulation. Keep an independent recovery and maintenance plan.
+
+## Quick start
+
+From the repository root with Python 3.13 and GNU Make, run the offline check and start two simulated stations.
+
+```sh
+make check
+make preview
+```
+
+Open [Chat](http://127.0.0.1:18780/) and enter the code printed in your terminal. [Request 10 simulated sats](docs/setup.md#verify-your-first-simulated-payment) and check both balances. Press **Ctrl+C** to stop. [Python-only instructions](#try-the-preview) work without Make.
 
 ## Gateway mode and Mesh mode
 
@@ -137,13 +148,15 @@ A gift is an expiring offer. The sender must still be available and funded at pi
 
 ## Run the gateway
 
+**For a fresh Signet pair.** For existing stations, follow the [upgrade notes](CHANGELOG.md#upgrade-notes) and preserve the original configuration and identities.
+
 Use a dedicated Linux host with Bash, Docker BuildKit, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
 
 ### 1. Choose the upstream route
 
 ```sh
 umask 077
-cp .env.example .env
+test -e .env || cp .env.example .env
 ```
 
 Set the two local USB paths in `.env`. Use one of the following upstream policies.
@@ -157,7 +170,7 @@ Use actual Tor SOCKS5 services on a trusted private network. A generic SOCKS pro
 
 ### 2. Prepare fresh Signet wallets and transport identities
 
-Start with both wallets using their own upstream connections to initialize the demo. Run `./bm compose` for all Compose operations so the selected network and profile stay consistent.
+Start with both wallets using their own upstream connections to initialize the demo. The `direct` wallet profile means Mesh mode. It keeps the Tor default unless you explicitly change `BM_EGRESS`. Run `./bm compose` for all Compose operations so the selected network and profile stay consistent.
 
 ```sh
 ./bm network signet direct
@@ -320,7 +333,7 @@ BarkMesh is an independent project. Related work includes [LOS Mesh](https://git
 
 ## Tests
 
-Use Go 1.26, Python 3.13 with Protobuf, OpenSSL, Node.js, Docker Compose and the pinned Linux x86-64 wheels. The radio tests use temporary identities and simulated serial queues.
+For a quick check, run `make check` with Python 3.13 or `make test-ui` with Node.js. For the full suite, use Go 1.26, Python 3.13 with pip and Protobuf, OpenSSL, Node.js, Docker Compose v2.24.4 or later and the pinned Linux x86-64 wheels. The radio tests use temporary identities and simulated serial queues.
 
 ```sh
 mkdir -p output

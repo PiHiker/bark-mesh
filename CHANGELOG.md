@@ -10,6 +10,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ### Morning
 
+- **Getting started.** Added [a simulated payment walkthrough](docs/setup.md), `make check` for the Python demo tests and preview commands for both wallet modes.
 - **Payment timing.** Published [charts and source data](#payment-timing-over-two-radios) for 18 verified Signet payments. Median offer-to-verification time was **37 seconds** on Medium Fast (14 payments) and **112.5 seconds** on Long Fast (4 payments). All 14 Medium Fast transfers finished within a minute. The [early Long Fast estimates](#early-gateway-timings) are separate.
 - **Pairing.** Extended the four-packet window to the rest of the handshake after the first fragment. [Two radios paired](#pairing-with-wider-windows) in **30 transmissions** with zero retries. A took 27.0 seconds and B took 25.3 seconds.
 - **Compression.** Tried a second DEFLATE setting for messages near a packet boundary. It [saved one packet in 288 of 6,720 synthetic cases](#checking-packet-boundaries). No case grew by a packet.
