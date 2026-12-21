@@ -185,3 +185,34 @@ class RenewalTests(unittest.TestCase):
                              input_vtxos=["old"], output_vtxos=["new"])]
         self.assertEqual(command(self.e, ["refresh","--abandon"])["state"], "renewed")
         self.assertEqual(len(self.submissions), 1)
+
+    def test_clear_explains_current_state_and_connectivity(self):
+        with self.assertRaisesRegex(ValueError, "No active renewal"):
+            self.job.poll(abandon=True)
+        self.job.start()
+        with self.assertRaisesRegex(ValueError, "Only a renewal in review"):
+            self.job.poll(abandon=True)
+        self.rounds = []
+        self.job.poll()
+        self.e.radio.ready.return_value = False
+        with self.assertRaisesRegex(ValueError, "Reconnect the radio"):
+            self.job.poll(abandon=True)
+        self.assertEqual(self.job.report()["state"], "review")
+
+    def test_incomplete_history_never_releases_the_spending_guard(self):
+        self.lost = True
+        self.job.start()
+        self.rounds = []
+        for history in (None, {}, [None], [{"status":"successful"}],
+                        [{"status":"successful","input_vtxos":"old"}],
+                        [{"status":"successful","input_vtxos":[None]}],
+                        [dict(status="successful", subsystem=dict(name="bark.round",kind="refresh"),
+                              input_vtxos=["old"])]):
+            self.history = history
+            with self.assertRaisesRegex(ValueError,"incomplete movement history"):
+                self.job.poll(abandon=True)
+            self.assertTrue(self.job.active())
+        self.history = [{"status":"unexpected","input_vtxos":[]}]
+        with self.assertRaisesRegex(ValueError,"Unable to verify"):
+            self.job.poll(abandon=True)
+        self.assertEqual(len(self.submissions), 1)

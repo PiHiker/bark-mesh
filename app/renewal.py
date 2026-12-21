@@ -20,6 +20,23 @@ def outputs(wallet):
     return result
 
 
+def movement_ids(move, field):
+    ids = move.get(field)
+    if not isinstance(ids, list) or not all(isinstance(v, str) and v for v in ids):
+        raise ValueError("Bark returned incomplete movement history. Check renewal status again")
+    return ids
+
+
+def history_clear(before, history):
+    for move in history:
+        status = move.get("status")
+        if status in ("failed", "canceled"):
+            continue
+        if status != "successful" or set(movement_ids(move, "input_vtxos")).intersection(before):
+            return False
+    return True
+
+
 def proof(before, after, history):
     """Match every old input to a successful refresh and its spendable replacements."""
     covered, replacements = set(), set()
@@ -27,7 +44,8 @@ def proof(before, after, history):
         if (move.get("subsystem") != {"name":"bark.round", "kind":"refresh"}
                 or move.get("status") != "successful"):
             continue
-        inputs, created = move["input_vtxos"], move["output_vtxos"]
+        inputs = movement_ids(move, "input_vtxos")
+        created = movement_ids(move, "output_vtxos")
         old, new = set(inputs), set(created)
         if not old.intersection(before):
             continue
@@ -132,8 +150,13 @@ class Renewal:
 
     def poll(self, *, abandon=False):
         row = self.row()
-        if abandon and (not row or row["state"] != "review" or not self.e.radio.ready()):
-            raise ValueError("Reconnect and check renewal status before clearing review")
+        if abandon:
+            if not row or row["state"] not in ACTIVE:
+                raise ValueError("No active renewal to clear")
+            if row["state"] != "review":
+                raise ValueError("Only a renewal in review can be cleared. Run refresh-status")
+            if not self.e.radio.ready():
+                raise ValueError("Reconnect the radio before clearing review")
         if not row or row["state"] not in ACTIVE:
             return self.report()
         before = json.loads(row["inputs"])
@@ -145,6 +168,8 @@ class Renewal:
         relevant = [r for r in rounds if set(r["participation"]["inputs"]).intersection(before)]
         after = outputs(self.wallet)
         history = self.wallet.call("history")
+        if not isinstance(history, list) or not all(isinstance(move, dict) for move in history):
+            raise ValueError("Bark returned incomplete movement history. Check renewal status again")
         expiry = proof(before, after, history)
         summary["checked"] = self.e.now()
         if expiry:
@@ -159,8 +184,7 @@ class Renewal:
                     or any(r["state"] not in terminal or r["status"]["status"] not in terminal
                            for r in relevant)
                     or not before or any(after.get(k) != tuple(v) for k,v in before.items())
-                    or any(m["status"] == "pending" or (m["status"] not in terminal
-                           and set(m["input_vtxos"]).intersection(before)) for m in history)):
+                    or not history_clear(before, history)):
                 raise ValueError("Unable to verify that every original output is free")
             state = "abandoned"
             self.e.record("Operator cleared renewal tracking after checking spendable inputs")
