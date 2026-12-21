@@ -114,6 +114,21 @@ class Pair(unittest.TestCase):
         demo_command(b, dict(approve, confirm="MAINNET"))
         b.wallet.send.assert_called_once_with("ark1"+"q"*126, 42)
 
+    @patch.dict(os.environ, {"SIDE":"b"})
+    def test_submission_time_excludes_approval_delay_and_survives_restart(self):
+        ref = self.a.start("request", 21)
+        self.deliver(self.a,self.b)
+        self.t += 75
+        start = self.t
+        self.b.action("approve",ref)
+        self.b.db.close()
+        restarted = self.node("b")
+        self.t += 200
+        restarted.wallet.movement.return_value = 12
+        restarted.sync()
+        row = snapshot(restarted,579)["payments"][0]
+        self.assertEqual((row["state"],row["started"],row["updated"]),("sent",start,start+200))
+
     def test_request_requires_one_explicit_approval(self):
         a, b = self.a, self.b
         ref = command(a, ["request", "33"])["id"]

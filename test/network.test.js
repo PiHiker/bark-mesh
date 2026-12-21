@@ -7,6 +7,17 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("payment timing ends when both histories agree and excludes time awaiting approval", () => {
+  const payer={state:"sent",started:100,updated:146};
+  const receiver={state:"received",updated:303};
+  assert.equal(scope.verificationTime(payer,receiver,false)," in 203 s");
+  assert.equal(scope.verificationTime({...payer,updated:322},receiver,false)," in 222 s");
+  assert.equal(scope.verificationTime({...payer,started:null},receiver,false),"");
+  assert.equal(scope.verificationTime(payer,{...receiver,updated:97},false),"");
+  assert.equal(scope.verificationTime(payer,{state:"requested"},false),"");
+  assert.equal(scope.verificationTime(payer,receiver,true),"");
+});
+
 function fixture() {
   const station = role => ({as_of:500, paired:true,
     transport:{at:500, status:"hybrid", role}});

@@ -73,7 +73,7 @@ function transfer(p) {
     const movement = record?.movement == null ? "" : ` · Bark movement #${num(record.movement)}`;
     return `Station ${side.toUpperCase()} &nbsp; ${states[record?.state] || "Awaiting report"}${movement}`;
   };
-  const extra = p.done ? "Both Bark histories match the amount and destination." :
+  const extra = p.done ? "Both Bark histories verified"+verificationTime(p[p.from],p[p.to],data.preview)+"." :
     p.status===states.recovering ? "Checking the original payment automatically. Do not send again." :
     (p.kind==="request"?"Request deadline ":"Offer deadline ") + stamp(p.expires) +
       ". Check both wallet histories before retrying.";

@@ -42,8 +42,9 @@ def bind_pair(engine):
 def snapshot(e, balance, full=False):
     now = e.now()
     transfers = []
-    for row in e.db.execute("""SELECT id,kind,role,sats,state,expires,updated,movement
-                            FROM payments ORDER BY updated DESC,rowid DESC LIMIT 30"""):
+    for row in e.db.execute("""SELECT p.id,kind,role,sats,state,expires,updated,movement,t.started
+                            FROM payments p LEFT JOIN payment_timing t ON t.id=p.id
+                            ORDER BY updated DESC,p.rowid DESC LIMIT 30"""):
         p = dict(row)
         if p["id"] in e.recovering:
             p["state"] = "recovering"

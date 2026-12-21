@@ -16,6 +16,12 @@ class Engine:
                 address TEXT, state TEXT, movement INTEGER, updated INTEGER);
             CREATE UNIQUE INDEX IF NOT EXISTS destinations ON payments(address)
                 WHERE address != '';
+            CREATE TABLE IF NOT EXISTS payment_timing (id TEXT PRIMARY KEY, started INTEGER);
+            CREATE TRIGGER IF NOT EXISTS time_submission AFTER UPDATE OF state ON payments
+                WHEN NEW.state='sending' AND NEW.role='pay'
+                BEGIN
+                    INSERT OR IGNORE INTO payment_timing VALUES (NEW.id,NEW.updated);
+                END;
             CREATE TABLE IF NOT EXISTS request_notices (id TEXT PRIMARY KEY);
             CREATE TRIGGER IF NOT EXISTS queue_request_notice AFTER UPDATE OF state ON payments
                 WHEN NEW.kind='request' AND NEW.role='pay' AND NEW.state='sent' AND OLD.state!='sent'

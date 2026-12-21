@@ -1,5 +1,16 @@
 "use strict";
 
+// Both station journals use the same host clock. Keep older records and
+// simulations without usable timestamps out of real timing measurements.
+function verificationTime(payer, receiver, preview) {
+  if (preview || payer?.state!=="sent" || receiver?.state!=="received") return "";
+  const start=payer.started;
+  if (![start,payer.updated,receiver.updated].every(Number.isSafeInteger) ||
+      start<=0 || Math.min(payer.updated,receiver.updated)<start) return "";
+  const seconds=Math.max(payer.updated,receiver.updated)-start;
+  return seconds ? " in "+seconds+" s" : " in under 1 s";
+}
+
 // Roles describe the configured route. Only fresh radio reports can light up
 // the mesh. An Internet icon by itself is never a reachability test.
 function networkState(data, online) {

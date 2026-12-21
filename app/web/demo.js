@@ -89,6 +89,7 @@ function payment(p,peer) {
     submitted:"Checking receipt",sending:"Sending",received:"Received",sent:"Sent",
     recovering:"Checking original payment…",uncertain:"Check Monitor",expired:"Expired"};
   let status = verified ? "✓ Verified" : names[p.state] || "Pending";
+  if (verified) status+=verificationTime(me?p:match,me?match:p,data.preview);
   if (match?.state==="recovering") status=names.recovering;
   let action="";
   if (!verified && p.kind==="request") {
