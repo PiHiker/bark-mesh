@@ -8,6 +8,27 @@
 
 **Upgrade both stations together.** The new transaction query asks the gateway to bundle fresh chain reads. Older gateways cannot answer it. Finish pending operations and keep existing pairing files, journals and wallet data intact.
 
+### Payment timing over two radios
+
+Four consecutive peer payments on Signet finished in **16 to 48 seconds** using the Medium Fast modem preset. Each test started on a paired link. A was mesh-only and B provided the gateway. The stations used 208-byte frames, a window of four and combined acknowledgements.
+
+| Preset and run | A → B from offer | B → A from offer | A → B from submission | B → A from submission |
+| --- | ---: | ---: | ---: | ---: |
+| Long Fast | 99 s | 120 s | 92 s | 115 s |
+| Medium Fast, first pair | 48 s | 38 s | 45 s | 36 s |
+| Medium Fast, same session | 16 s | 39 s | 14 s | 36 s |
+
+Both clocks stop at the later of the verified debit and credit. Offer creation includes the address exchange. The dashboard starts its timer at submission to Bark. Neither measure includes pairing or operator time. The fastest send reused an output from the previous receipt. Its first registration fit in 34 bytes. The other first registrations needed more than one data packet.
+
+These are individual observations on a short link. The preset, prior outputs, message sizes and retries affect timing. The sample cannot isolate a speedup from software alone or predict performance at longer distances.
+
+### Combined acknowledgements
+
+- Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3p` inside the existing authenticated handshake. Older peers keep regular acknowledgements.
+- A short final fragment can wait up to 0.8 seconds for a response. Partial windows and full-size fragments still receive their normal acknowledgements. If there is no reply, the station sends a separate receipt.
+- A combined packet carries two absolute 16-bit sequence numbers in the existing header. The sender switches back to the ordinary 32-bit representation when the numbers no longer fit. No payload bytes are removed from the TLS stream.
+- A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
+
 ### Protocol v3
 
 - The peers negotiate v3 during the mandatory hybrid TLS handshake. A previous helper can still negotiate v2. The new offer added 11 bytes and no handshake packets across all four helper combinations with both supported frame sizes.
@@ -207,7 +228,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 187 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `./bm test` passed 191 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
