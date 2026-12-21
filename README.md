@@ -16,6 +16,8 @@ The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, 
 
 ## Lab results
 
+**Four Signet payments under a minute.** Using two physical radios on Medium Fast, A → B took **48 and 16 seconds** and B → A took **38 and 39 seconds**. Timing starts when the sender creates an offer on an already paired link and ends when both wallets verify the payment. The dashboard uses a later start, when the payer submits to Bark. See [both timers and the Long Fast comparison](CHANGELOG.md#payment-timing-over-two-radios). These short-range results do not establish a range or latency guarantee.
+
 **Funded Signet tests.** Across two physical radios, a mesh-only wallet collected incoming funds, verified an outgoing Ark debit and completed an approved delegated renewal. Bark found spendable replacements with an earliest expiry **108 blocks later**. [Read the Signet observations and timing limits](CHANGELOG.md#funded-signet-tests).
 
 **Protocol v3 comparison.** We sent the same synthetic messages through two physical radios using both encodings in one encrypted session. The receiver reconstructed every byte.
@@ -274,6 +276,10 @@ Payment offers and notices use 27 bytes instead of 52. Reusing a recent registra
 **Experimental grouped acknowledgements.** The default `BM_ACK_WINDOW=1` acknowledges each packet. After upgrading both stations, try `BM_ACK_WINDOW=2` in `.env` before starting. Values 3 and 4 are also available. Each station sets its own send window and can receive all supported widths. Expand the route to see the settings. With the default 200-byte frames, pairing acknowledges each fragment individually. Once paired, a single acknowledgement can report up to four received fragments and identify gaps. A lost acknowledgement triggers a one-fragment probe. Only the encrypted fragments are retried.
 
 **Larger encrypted frames.** Use `BM_FRAME_BYTES=208` on both stations to test a 161-byte single-packet application budget. In this profile, `BM_ACK_WINDOW=2` groups handshake fragments in pairs after the first ClientHello fragment. Larger configured windows still use at most two fragments per group while pairing. Check that both radios deliver full-size PKI frames. If either end fails to pair, return both to `BM_FRAME_BYTES=200`. Keep peer pinning and encryption enabled.
+
+**Combine acknowledgements with replies.** After rebuilding the TLS helper, set `BM_PIGGYBACK=1` on both stations. When the next reply is ready quickly, its radio header can also acknowledge the last incoming fragment. Otherwise the station sends a separate receipt. The expanded route counts combined acknowledgements for this session. The feature defaults to off and requires both peers to negotiate support.
+
+The [timing trial](CHANGELOG.md#payment-timing-over-two-radios) used `BM_FRAME_BYTES=208`, `BM_ACK_WINDOW=4` and `BM_PIGGYBACK=1`. The [Meshtastic modem preset](https://meshtastic.org/docs/configuration/radio/lora/) is a separate radio setting. BarkMesh leaves it unchanged. Match both radios and check link reliability at the intended distance before choosing a faster preset.
 
 On a simulated link, a 15-fragment mailbox reply took **19 total packets instead of 30** with a window of four. This counts the reply and radio acknowledgements only. Actual payment times depend on signal, radio buffering, other traffic and how quickly the wallets verify the payment. Compare retries and verified times on your test pair before choosing a window.
 
