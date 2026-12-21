@@ -1,0 +1,5 @@
+pair,direction,preset,frame_bytes,ack_window,combined_acks,offer_s,submit_s,observed_retries
+1,A to B,Medium Fast,208,4,1,26,23,0
+1,B to A,Medium Fast,208,4,1,67,64,0
+2,A to B,Medium Fast,208,4,1,22,19,0
+2,B to A,Medium Fast,208,4,1,61,59,0
