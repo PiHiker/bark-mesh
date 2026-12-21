@@ -10,6 +10,17 @@
 
 ### Payment timing over two radios
 
+**The latest four Signet peer payments verified in 19 to 39 seconds.** Each sent 11 test sats over the same paired Medium Fast link. The first pair took 39 seconds from A to B and 24 seconds back. The repeat took 19 seconds each way. Both directions include the address exchange and verification by both stations. Neither radio reconnected.
+
+| Return to A | Original reply | Ordinary encoding | Sent with shared history | Reply bytes saved | Estimated data packets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 4,827 B | 4,004 B | 427 B | 89.3% | 22 → 3 |
+| Repeat | 5,391 B | 4,462 B | 438 B | 90.2% | 24 → 3 |
+
+B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. Payments without shared history may see no reduction.
+
+#### Earlier timing trials
+
 Four consecutive peer payments on Signet finished in **16 to 48 seconds** using the Medium Fast modem preset. Each test started on a paired link. A was mesh-only and B provided the gateway. The stations used 208-byte frames, a window of four and combined acknowledgements.
 
 | Preset and run | A → B from offer | B → A from offer | A → B from submission | B → A from submission |
@@ -22,9 +33,16 @@ Both clocks stop at the later of the verified debit and credit. Offer creation i
 
 These are individual observations on a short link. The preset, prior outputs, message sizes and retries affect timing. The sample cannot isolate a speedup from software alone or predict performance at longer distances.
 
+### Mailbox compression and registration boundaries
+
+- The TLS handshake negotiates mailbox support with `barkmesh/3m` or `barkmesh/3mp`. Both peers keep at most four successful registrations per session. A includes a hint only when it fits in the existing request packets. Different histories use the ordinary reply on the same Ark call.
+- For a single payment, B compares the best ordinary reply against a DEFLATE stream using a recent registration as a dictionary. A checks the full source and reply hashes, including the reconstructed checkpoint and pagination flag. Mixed batches stay literal. Reconnecting clears the history.
+- On a simulated 208-byte link, shared output history reduced a 2,953-byte ordinary reply to 733 bytes, **16 data packets to 4**. Mismatched histories kept all 16. Each read reached the simulated Ark service once.
+- Registration encoding now counts the compact metadata that will actually travel. In a sweep of 768 synthetic payloads per frame size, 52 cases saved a packet at 200 bytes and 45 saved one at 208 bytes. No case added a packet. For example, a 191-byte registration became 159 bytes and fit one 208-byte frame.
+
 ### Combined acknowledgements
 
-- Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3p` inside the existing authenticated handshake. Older peers keep regular acknowledgements.
+- Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3mp` when both support mailbox compression, or `barkmesh/3p` for combined acknowledgements alone. Peers without either capability keep regular acknowledgements.
 - A short final fragment can wait up to 0.8 seconds for a response. Partial windows and full-size fragments still receive their normal acknowledgements. If there is no reply, the station sends a separate receipt.
 - A combined packet carries two absolute 16-bit sequence numbers in the existing header. The sender switches back to the ordinary 32-bit representation when the numbers no longer fit. No payload bytes are removed from the TLS stream.
 - A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover a response that starts before the local socket write returns, unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
@@ -228,7 +246,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 192 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `./bm test` passed 198 Python tests and 11 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 

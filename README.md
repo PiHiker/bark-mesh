@@ -259,9 +259,14 @@ BarkMesh packs messages **before encryption**. On the default link a 154-byte pa
 | What the stations know | What crosses the link |
 | --- | --- |
 | Both remember the same payment outputs | One byte per selected output plus a full SHA-256 digest and a compact header. In v3, one list can combine mailbox outputs and previously registered change. B restores the original order and checks the digest before forwarding. |
+| A and B remember the same recent registrations | A can include an eight-byte hint when its mailbox read has room. For a single payment, B can use a registered output list as a DEFLATE dictionary. It sends the smaller reply only if it saves a packet. |
 | A includes a digest from the last round check | B asks Ark again. An identical answer needs only a short confirmation. For a small change, B can use the previous reply as a DEFLATE dictionary and include a digest of the new reply. |
 | B has lost the previous round reply | v3 can send an independent raw DEFLATE stream even when A supplied a digest. Selected Ark lookup and cosigning replies can also use fresh streams. Compression must save at least one data fragment. |
 | Bark needs a transaction confirmation | B packs binary identifiers separately from the JSON structure. It can bundle the current chain height and block ID with the reply, saving two radio round trips. |
+
+On a paired Medium Fast link, **two Signet receipts verified in 24 and 19 seconds**. The gateway reduced their mailbox replies from 4,004 to 427 bytes and from 4,462 to 438 bytes compared with ordinary encoding. Both payments reused recent output history. [See the measurements and limits](CHANGELOG.md#payment-timing-over-two-radios).
+
+The two TLS helpers negotiate mailbox compression automatically in gateway mode. A cache miss, a reconnect or an older peer keeps the ordinary reply path. A hint never replaces verification. A checks the full SHA-256 digests of the selected registration and the reconstructed mailbox reply before handing the reply to Bark. Only canonical payment outputs enter the dictionary. Mailbox credentials, checkpoints and notices stay out.
 
 References last only for the authenticated session. A missing or mismatched output reference fails verification. The receiver limits decompression and restores the original bytes. [Reproduce the offline comparisons](CHANGELOG.md#reproduce-the-results) with synthetic inputs.
 
