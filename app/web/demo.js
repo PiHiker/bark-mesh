@@ -10,6 +10,23 @@ const drafts = {a:"",b:""};
 const icons = {send:"Direct send",gift:"Gift",request:"Request"};
 const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
 let data, side="a", mode, pending, busy=false, online=false, lastView="", version=0, notice="", until=0;
+let nextAction=0, reviewEnd=0;
+
+function updateWait() {
+  const wait=Math.max(0,Math.ceil((nextAction-performance.now())/1000));
+  $("renew").disabled=busy || wait>0;
+  const dialog=$("dialog");
+  if(!dialog.open || mode==="pair" || mode==="status") return;
+  const remaining=Math.max(0,Math.floor((reviewEnd-performance.now())/1000));
+  if(mode==="renew") {
+    $("reviewTime").textContent=remaining?
+      "Approval expires in "+Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0"):
+      "Approval expired. Close and review again.";
+  }
+  const button=$("submit");
+  button.disabled=busy || wait>0 || (mode==="renew" && !remaining);
+  button.textContent=wait?"Wait "+wait+"s":button.dataset.label;
+}
 
 function tell(message) {
   notice=message;
@@ -64,7 +81,7 @@ function render() {
   const network=networkState(data,online);
   showNetwork(network,$("link"),data);
   $("chain").disabled=busy;
-  $("renew").disabled=busy;
+  updateWait();
   const renewal=data[side].renewal?.state;
   $("renew").textContent=renewal==="renewed"?"Renewed ✓":
     ["pending","submitting","review"].includes(renewal)?"Check renewal":"Renew funds";
@@ -131,6 +148,7 @@ async function post(path,body) {
     throw Error("No reply. Check Monitor before trying again.");
   }
   if (result.error) throw Error(result.error);
+  if(path==="action") nextAction=performance.now()+2000;
   return result.result;
 }
 function openDialog(action, payment=null) {
@@ -152,6 +170,8 @@ function openDialog(action, payment=null) {
     approve:"Send "+sats(payment?.sats)+" from "+label(side)+" to "+peer+" on Signet."};
   $("title").textContent=titles[mode];
   $("hint").textContent=hints[mode].replaceAll("Signet",currency());
+  $("reviewTime").hidden=mode!=="renew";
+  if(mode==="renew") reviewEnd=performance.now()+Math.max(0,payment.expires-data.now)*1000;
   $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve","renew"].includes(mode);
   $("understand").required=!$("consent").hidden;
   $("understand").checked=false;
@@ -167,6 +187,9 @@ function openDialog(action, payment=null) {
     renew:"Delegate renewal",status:"Close",
     approve:"Approve payment",pickup:"Pick up"}[mode];
   $("dialog").showModal();
+  $("submit").dataset.label=$("submit").textContent;
+  $("submit").disabled=false;
+  updateWait();
   (pair||amount ? $("entry"):$("submit")).focus();
 }
 async function submit(action,value) {
@@ -241,6 +264,7 @@ $("dialog").oncancel=e=>{if(busy)e.preventDefault();};
 $("quick").onclick=e=>{if(e.target.matches("button"))$("entry").value=e.target.textContent;};
 $("confirm").onsubmit=e=>{
   e.preventDefault();
+  if ($("submit").disabled) return;
   const text=$("entry").value;
   if(mode==="pair") return submit(mode,text);
   if(mode==="status") return $("dialog").close();
@@ -268,4 +292,5 @@ $("composer").onsubmit=e=>{
   if(online) submit("chat",message);
 };
 refresh();
+setInterval(updateWait,250);
 setInterval(refresh,2000);

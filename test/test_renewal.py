@@ -82,7 +82,10 @@ class RenewalTests(unittest.TestCase):
         self.assertIsNone(proof(old|{"other":(450,50)},new,[move]))
 
     def test_browser_review_cannot_change_scope(self):
-        ticket = self.job.preview(browser=True)["ticket"]
+        review = self.job.preview(browser=True)
+        self.assertEqual(review["expires"], self.time+300)
+        self.assertNotIn("ticket", self.job.report())
+        ticket = review["ticket"]
         self.outputs.append(self.coin("extra", 600))
         with self.assertRaises(ValueError):
             self.job.start(ticket)

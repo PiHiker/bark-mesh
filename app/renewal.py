@@ -90,6 +90,7 @@ class Renewal:
             ticket = secrets.token_hex(16)
             self.review = (ticket, coins, self.e.now()+300)
             info["ticket"] = ticket
+            info["expires"] = self.review[2]
         return dict(info, state="ready" if info["count"] else "empty")
 
     def start(self, ticket=None):
