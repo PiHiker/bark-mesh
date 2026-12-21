@@ -76,9 +76,10 @@ def fixture(root):
     root.mkdir()
     ledger = []
     pair = {}
+    gateway = bool(os.getenv("PREVIEW_GATEWAY") or os.getenv("PREVIEW_PROGRESS"))
     for side, model, prefix in (("a", "Station A", "a"), ("b", "Station B", "c")):
         (root / side).mkdir()
-        pair[side] = Engine(":memory:", Wallet(prefix, ledger), Link(model))
+        pair[side] = Engine(":memory:", Wallet(prefix, ledger), Link(model), gateway=gateway and side=="b")
         pair[side].renewal = Renewal(pair[side])
 
     def update():
@@ -88,7 +89,7 @@ def fixture(root):
                 if frames:
                     pair[receiver].receive(frames.pop(0))
         for side, e in pair.items():
-            profile = "hybrid" if os.getenv("PREVIEW_PROGRESS") else "direct"
+            profile = "hybrid" if gateway else "direct"
             with patch("station.REPORT", root / side / "status.json"), patch.dict(
                     os.environ, {"SIDE":side, "LINK_MODE":profile}):
                 export(e, e.wallet.balance())
@@ -96,7 +97,7 @@ def fixture(root):
                 role = "direct" if profile == "direct" else "offline" if side == "a" else "gateway"
                 report = dict(status="hybrid", at=now, tx_packets=36, rx_packets=31, retries=1,
                               reconnects=0, role=role)
-                if role == "offline" and network() == "signet":
+                if os.getenv("PREVIEW_PROGRESS") and role == "offline" and network() == "signet":
                     report.update(stage="register", flight=dict(acked=7, total=11, retries=1, at=now))
                 (root / side / "link.json").write_text(json.dumps(report))
 

@@ -73,7 +73,8 @@ function transfer(p) {
   };
   const extra = p.done ? "Both Bark histories match the amount and destination." :
     p.status===states.recovering ? "Checking the original payment automatically. Do not send again." :
-    "Offer deadline " + stamp(p.expires) + ". Check both wallet histories before retrying.";
+    (p.kind==="request"?"Request deadline ":"Offer deadline ") + stamp(p.expires) +
+      ". Check both wallet histories before retrying.";
   return `<button class="row" data-ref="${p.id}" aria-expanded="${open}">
     <span class="type"><i class="${p.kind}">${icon(p.kind)}</i>${kinds[p.kind]}</span>
     <span class="route">${badge(p.from)} → ${badge(p.to)}</span>

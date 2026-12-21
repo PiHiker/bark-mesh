@@ -27,6 +27,8 @@ main{width:min(700px,96%);height:min(100dvh,980px);margin:auto;padding:0 0 20px;
 .pay{display:grid;grid-template-columns:auto 1fr;gap:1px 12px;min-width:203px;align-items:center}
 .pay i{display:grid;place-items:center;width:36px;height:36px;grid-row:span 2;background:#0f20288a;color:var(--mint);border-radius:12px}
 .pay .gift{color:var(--gold)}
+.pay .request{color:#9bceff}
+.pay .deadline{grid-column:1/-1;margin-top:7px;color:var(--gold);font-size:12px}
 .pay b{font-size:21px;font-weight:630;line-height:1.25}
 .pay span{font-size:13px;color:#c5dbdc}
 .pay button{grid-column:1/-1;background:var(--mint);color:#092318;font-weight:650;border-radius:10px;padding:8px 16px;margin-top:9px}

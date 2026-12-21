@@ -10,7 +10,7 @@ const drafts = {a:"",b:""};
 const icons = {send:"Direct send",gift:"Gift",request:"Request"};
 const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
 let data, side="a", mode, pending, busy=false, online=false, lastView="", version=0, notice="", until=0;
-let nextAction=0, reviewEnd=0;
+let nextAction=0, reviewEnd=0, reportTime=0;
 
 function updateWait() {
   const wait=Math.max(0,Math.ceil((nextAction-performance.now())/1000));
@@ -18,13 +18,14 @@ function updateWait() {
   const dialog=$("dialog");
   if(!dialog.open || mode==="pair" || mode==="status") return;
   const remaining=Math.max(0,Math.floor((reviewEnd-performance.now())/1000));
-  if(mode==="renew") {
+  const timed=!$("reviewTime").hidden;
+  if(timed) {
     $("reviewTime").textContent=remaining?
-      "Approval expires in "+Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0"):
-      "Approval expired. Close and review again.";
+      (mode==="renew"?"Approval":"Request")+" expires in "+Math.floor(remaining/60)+":"+String(remaining%60).padStart(2,"0"):
+      mode==="renew"?"Approval expired. Close and review again.":"Request expired.";
   }
   const button=$("submit");
-  button.disabled=busy || wait>0 || (mode==="renew" && !remaining);
+  button.disabled=busy || wait>0 || (timed && !remaining);
   button.textContent=wait?"Wait "+wait+"s":button.dataset.label;
 }
 
@@ -46,6 +47,36 @@ function line(mine,at,html,detail) {
   const who = mine ? "You" : label(other(side));
   return `<div class="line ${mine?"mine":""}"><div class="bubble">${html}</div><small>${esc(who)} · ${clock(at)} · ${esc(detail)}</small></div>`;
 }
+function requestCard(p,match) {
+  const mine=p.role==="receive", payer=mine?match:p, receiver=mine?p:match;
+  const expired=p.expires<=data.now || payer?.state==="expired" || receiver?.state==="expired";
+  const waiting=["requested","expired"].includes(receiver?.state);
+  const otherName=label(other(side));
+  let status=mine?"Waiting for "+otherName:"Needs approval";
+  let op="", button="", deadline="";
+  if (receiver?.state==="received") status="Received · checking payment";
+  else if ([payer?.state,receiver?.state].includes("recovering")) status="Checking receipt…";
+  else if (payer?.state==="sent") status="Paid · waiting for receipt";
+  else if (payer?.state==="uncertain") status="Check Monitor before retrying";
+  else if (["submitted","sending"].includes(payer?.state)) status="Payment in progress";
+  else if (expired) status="Request expired";
+  else {
+    deadline=`<span class="deadline">Approve by ${clock(p.expires)}</span>`;
+    if(p.sats>100) status="Review in terminal";
+    else if(!mine && p.state==="review") {
+      op="approve"; button="Review & pay";
+    } else if(mine && payer?.state==="review") {
+      op="switch"; button="Switch to "+otherName+" →";
+    } else if(mine && !payer && data.now-p.updated>=15) {
+      op="resend-request"; button="Resend request";
+    }
+  }
+  if(mine && waiting && p.sats<=100 && (payer?.state==="sent" || expired)) {
+    op="check-receipt"; button="Check receipt";
+  }
+  const action=op?`<button data-id="${p.id}" data-op="${op}">${esc(button)}</button>`:"";
+  return {status,action:deadline+action};
+}
 function payment(p,peer) {
   if (!Object.hasOwn(icons,p.kind) || !/^[a-f0-9]{8}([a-f0-9]{24})?$/.test(p.id)) return "";
   const me = p.role==="pay";
@@ -60,12 +91,13 @@ function payment(p,peer) {
   let status = verified ? "✓ Verified" : names[p.state] || "Pending";
   if (match?.state==="recovering") status=names.recovering;
   let action="";
-  if (!verified && p.expires>data.now && p.sats<=100) {
-    if (p.state==="available" || p.state==="review") {
-      const pickup=p.state==="available";
-      action=`<button data-id="${p.id}" data-op="${pickup?"pickup":"approve"}">${pickup?"Pick up gift":"Review request"}</button>`;
-    } else if (["available","review"].includes(match?.state) && mine) {
-      status = match.state==="review" ? "Waiting for approval" : "Ready for pickup";
+  if (!verified && p.kind==="request") {
+    ({status,action}=requestCard(p,match));
+  } else if (!verified && p.expires>data.now && p.sats<=100) {
+    if (p.state==="available") {
+      action=`<button data-id="${p.id}" data-op="pickup">Pick up gift</button>`;
+    } else if (match?.state==="available" && mine) {
+      status = "Ready for pickup";
       action=`<button data-op="switch">Switch to ${esc(label(other(side)))} →</button>`;
     }
   }
@@ -106,7 +138,7 @@ function render() {
     const delivered=peer.messages?.some(n=>n.direction==="rx" && n.id===m.id && n.body===m.body);
     items.push({at:m.at,html:line(mine,m.at,esc(m.body),mine?(delivered?"Delivered":"Sent to radio"):"Received")});
   }
-  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message or a gift to get started.</div>';
+  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message, request a payment or drop a gift.</div>';
   const thread=$("thread");
   if (html!==lastView) {
     const bottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<70 || !lastView;
@@ -129,7 +161,7 @@ async function refresh() {
       drafts.a=drafts.b=$("body").value="";
       $("dialog").close();
     }
-    data=next; online=true;
+    data=next; reportTime=performance.now(); online=true;
   } catch {
     if(n!==version) return;
     online=false;
@@ -159,20 +191,25 @@ function openDialog(action, payment=null) {
   const amount=["gift","send","request"].includes(mode);
   const titles={pair:"Unlock dashboard",send:"Send to "+peer,request:"Request from "+peer,gift:"Gift to "+peer,
     renew:"Renew "+label(side)+" funds",status:"Renewal · "+label(side),
-    pickup:"Pick up gift",approve:"Pay "+peer+"?"};
+    "check-receipt":"Check receipt", "resend-request":"Resend request?",
+    pickup:"Pick up gift",approve:"Pay "+sats(payment?.sats)+" to "+peer+"?"};
   const hints={pair:"Enter the one-use code from ./bm demo or the preview terminal. This browser controls both stations for one hour.",
     renew:renewalDetails(payment),
     status:renewalDetails(payment),
     send:"Pay from "+label(side)+" over Ark. Choose 1–100 Signet sats.",
-    request:"Ask the other station to approve a payment to you. Choose 1–100 Signet sats.",
+    request:"Request 1–100 Signet sats over the mesh. "+peer+" has 15 minutes to approve."+
+      (data[side].transport?.role==="offline"?" Keep your radio connected to collect the payment.":""),
+    "check-receipt":"Check the Bark mailbox for the original "+sats(payment?.sats)+" payment. This cannot send funds.",
+    "resend-request":"Send the same "+sats(payment?.sats)+" request again with its original deadline.",
     gift:"The other station has 15 minutes to pick it up. Choose 1–100 Signet sats.",
     pickup:"Receive "+sats(payment?.sats)+" from "+peer+".",
-    approve:"Send "+sats(payment?.sats)+" from "+label(side)+" to "+peer+" on Signet."};
+    approve:"Pay once from "+label(side)+" on Signet using Ark."+
+      (data[side].transport?.role==="gateway"?" "+peer+" can collect when its radio reconnects.":"")};
   $("title").textContent=titles[mode];
   $("hint").textContent=hints[mode].replaceAll("Signet",currency());
-  $("reviewTime").hidden=mode!=="renew";
-  if(mode==="renew") reviewEnd=performance.now()+Math.max(0,payment.expires-data.now)*1000;
-  $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve","renew"].includes(mode);
+  $("reviewTime").hidden=!["renew","approve","resend-request"].includes(mode);
+  if(!$("reviewTime").hidden) reviewEnd=reportTime+Math.max(0,payment.expires-data.now)*1000;
+  $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve","renew","resend-request"].includes(mode);
   $("understand").required=!$("consent").hidden;
   $("understand").checked=false;
   $("consent").lastChild.textContent=data.preview?" Confirm simulated Mainnet action.":" I confirm this Mainnet action uses real bitcoin.";
@@ -183,9 +220,10 @@ function openDialog(action, payment=null) {
   $("entry").placeholder=pair?"8-digit code":currency()+" sats";
   $("entry").required=pair||amount;
   $("quick").hidden=!amount;
-  $("submit").textContent={pair:"Unlock",send:"Send sats",gift:"Drop gift",request:"Request sats",
+  $("submit").textContent={pair:"Unlock",send:"Send sats",gift:"Drop gift",request:"Send request",
+    "check-receipt":"Check receipt","resend-request":"Resend request",
     renew:"Delegate renewal",status:"Close",
-    approve:"Approve payment",pickup:"Pick up"}[mode];
+    approve:"Pay "+sats(payment?.sats),pickup:"Pick up"}[mode];
   $("dialog").showModal();
   $("submit").dataset.label=$("submit").textContent;
   $("submit").disabled=false;
@@ -203,10 +241,11 @@ async function submit(action,value) {
     else {
       const result=await post("action",{side,action,value,nonce:nonce(),network:data.network,
         confirm:!$("consent").hidden && $("understand").checked?"MAINNET":null});
-      if(action==="renew") {
+      if(action==="renew" || action==="check-receipt") {
         $("dialog").close();
         await refresh();
-        tell(renewalDetails(result));
+        tell(action==="renew"?renewalDetails(result):result.received?
+          "Bark verified the receipt.":"No matching receipt yet. Check again later.");
         return;
       }
     }
