@@ -38,6 +38,28 @@ class Serial:
 
 @unittest.skipUnless(BINARY.is_file(), "build gateway/ into output/mesh-tls first")
 class RelayTest(unittest.TestCase):
+    def test_coalesce_queued_tls_records_without_waiting_for_a_tail(self):
+        import socket
+        from meshlink import wire_block, LIMIT
+        read, write = socket.socketpair()
+        with read, write:
+            read.settimeout(.2)
+            def record(n):
+                return bytes([23,3,3])+n.to_bytes(2,"big")+bytes(n)
+            first, second, last = record(1),record(120),record(300)
+            write.sendall(first+second+last[:7])
+            self.assertEqual(wire_block(read), first+second)
+            write.sendall(last[7:])
+            read.settimeout(None)
+            self.assertEqual(wire_block(read),last)
+            large = record(LIMIT+256)
+            write.sendall(large+last)
+            self.assertEqual(wire_block(read),large)
+            self.assertEqual(wire_block(read),last)
+            write.sendall(record(LIMIT+257)[:5])
+            with self.assertRaises(ValueError):
+                wire_block(read)
+
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)

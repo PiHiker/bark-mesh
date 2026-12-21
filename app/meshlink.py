@@ -51,6 +51,30 @@ def exact(sock, n):
     return bytes(data)
 
 
+def wire_block(wire):
+    """Drain only complete TLS records already queued on the local socket."""
+    header = exact(wire, 5)
+    size = int.from_bytes(header[3:], "big")
+    if size > LIMIT+256:
+        raise ValueError("Oversize TLS record")
+    block = bytearray(header+exact(wire,size))
+    # A partial following record must never hold up this flight.
+    room = LIMIT+512-len(block)
+    try:
+        queued = wire.recv(room, socket.MSG_DONTWAIT | socket.MSG_PEEK)
+    except BlockingIOError:
+        queued = b""
+    count = 0
+    while count+5 <= len(queued):
+        size = int.from_bytes(queued[count+3:count+5], "big")
+        if size > LIMIT+256 or count+5+size > len(queued):
+            break
+        count += 5+size
+    if count:
+        block.extend(exact(wire,count))
+    return bytes(block)
+
+
 class MeshLink:
     """One TLS session. Every replacement has fresh state and its own RPCs."""
 
@@ -215,14 +239,7 @@ class MeshLink:
 
     def _transmit(self):
         while not self.stopped.is_set():
-            # The helper emits a TLS stream. A recv() boundary has no relation
-            # to a record boundary. Count fragments of one complete record.
-            header = exact(self.wire, 5)
-            size = int.from_bytes(header[3:], "big")
-            if size > 16384 + 256:
-                raise ValueError("Oversize TLS record")
-            record = header + exact(self.wire, size)
-            self._record(record)
+            self._record(wire_block(self.wire))
 
     def _record(self, record):
         total = (len(record) + CHUNK - 1) // CHUNK
