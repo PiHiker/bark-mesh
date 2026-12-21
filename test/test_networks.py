@@ -9,6 +9,24 @@ from station import bind_pair, demo_command, command
 
 
 class Networks(unittest.TestCase):
+    def test_external_signet_history_preserves_individual_movements(self):
+        wallet = Bark()
+        address = "tark1"+"q"*165
+        def payment(ident, destination):
+            return dict(id=ident,status="successful",received_on=[],sent_to=[
+                dict(destination={"type":"ark","value":destination},amount_sat=11)])
+        wallet.call = Mock(return_value=[payment(1,address),payment(2,address),
+                                         payment(3,"tark1"+"p"*126)])
+        self.assertEqual(wallet.external_history(address,False),
+                         {1:("successful",11),2:("successful",11)})
+        self.assertFalse(wallet.external_history(address,True))
+        wallet.call.return_value=[payment(1,address),payment(1,address)]
+        with self.assertRaisesRegex(ValueError,"Ambiguous"):
+            wallet.external_history(address,False)
+        with patch.dict(os.environ,BM_NETWORK="mainnet"),self.assertRaises(ValueError):
+            wallet.external_history(address,True)
+        self.assertFalse(valid_address(address))  # The peer frame limit is unchanged.
+
     def test_network_bound_packet_and_address(self):
         addr = "ark1" + "q"*126
         signet = frame("R", "a"*32, 5, 1800000000, "t"+addr)

@@ -13,6 +13,12 @@ def valid_address(address):
     ) is not None
 
 
+def signet_destination(address):
+    """The Ark server validates the address. External payments need no peer frame."""
+    return (network() == "signet" and isinstance(address, str)
+            and re.fullmatch(r"tark1[023456789acdefghjklmnpqrstuvwxyz]{30,220}", address) is not None)
+
+
 class Bark:
     def call(self, path, body=None):
         offline = os.getenv("LINK_MODE") == "hybrid" and os.getenv("SIDE") == "a"
@@ -57,7 +63,7 @@ class Bark:
         return address
 
     def check(self, address):
-        if not valid_address(address):
+        if not (valid_address(address) or signet_destination(address)):
             raise ValueError("Expected a plain Ark address for this network")
         self.check_network()
         parsed = self.call("wallet/parse-destination", {"destination": address})
@@ -115,6 +121,26 @@ class Bark:
             return False
         self.call("wallet/sync", {})
         return True
+
+    def external_history(self, address, incoming):
+        """Successful Ark movements at one Signet destination, keyed by local ID."""
+        if not signet_destination(address):
+            raise ValueError("Signet Ark address required")
+        query = urlencode({"type":"ark", "value":address})
+        history = self.call("history?" + query)
+        if not isinstance(history, list):
+            raise ValueError("Missing wallet history")
+        result = {}
+        for item in history:
+            for dest in item["received_on" if incoming else "sent_to"]:
+                if dest["destination"] != {"type":"ark", "value":address}:
+                    continue
+                ident, amount = item["id"], dest["amount_sat"]
+                if (type(ident) is not int or ident <= 0 or ident in result
+                        or type(amount) is not int or amount <= 0):
+                    raise ValueError("Ambiguous wallet history")
+                result[ident] = (item["status"], amount)
+        return result
 
     def movement(self, address, amount, incoming):
         query = urlencode({"type": "ark", "value": address})
