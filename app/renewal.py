@@ -1,5 +1,6 @@
 """Durable, single-writer tracking for explicitly delegated VTXO refreshes."""
 import json
+import secrets
 from routes import network
 
 ACTIVE = ("submitting", "pending", "checking", "review")
@@ -50,6 +51,7 @@ class Renewal:
             id INTEGER PRIMARY KEY CHECK(id=1), chain TEXT, state TEXT,
             inputs TEXT, summary TEXT, due INTEGER)""")
         self.retry = 0
+        self.review = None
         row = self.row()
         if row and row["chain"] != network():
             raise RuntimeError("Refresh journal belongs to another network")
@@ -75,19 +77,27 @@ class Renewal:
         return coins, dict(tip=tip, expiry=min((v[0] for v in coins.values()), default=None),
                            count=len(coins), sats=sum(v[1] for v in coins.values()), checked=self.e.now())
 
-    def preview(self):
+    def preview(self, browser=False):
         if self.report()["state"] in ACTIVE:
             return self.report()
-        _, info = self.inspect()
+        coins, info = self.inspect()
+        if browser:
+            ticket = secrets.token_hex(16)
+            self.review = (ticket, coins, self.e.now()+300)
+            info["ticket"] = ticket
         return dict(info, state="ready" if info["count"] else "empty")
 
-    def start(self):
+    def start(self, ticket=None):
         if self.report()["state"] in ACTIVE:
             raise ValueError("A refresh is already tracked. Check its status")
         if not self.e.radio.ready() or self.e.unresolved() or self.db.execute(
                 "SELECT 1 FROM payments WHERE state='offered' AND expires>?", (self.e.now(),)).fetchone():
             raise ValueError("Finish open payments and reconnect before refreshing")
         before, summary = self.inspect()
+        if ticket is not None:
+            review, self.review = self.review, None
+            if (not review or review[0] != ticket or review[1] != before or self.e.now() >= review[2]):
+                raise ValueError("Outputs changed or review expired. Review the renewal again")
         if not before or summary["expiry"] <= summary["tip"]:
             raise ValueError("No unexpired set of spendable outputs")
         if any(move["status"] == "pending" for move in self.wallet.call("history")):

@@ -135,7 +135,7 @@ def demo_command(e, request):
         args = [action, str(value)]
     elif action == "chat" and isinstance(value, str):
         args = ["chat", value]
-    elif action == "renew" and value == "delegate-all":
+    elif action == "renew" and isinstance(value, str) and re.fullmatch("[0-9a-f]{32}", value):
         args = ["refresh", "--delegate-all"]
     elif action in ("refresh-info", "refresh-status") and value is None:
         args = [action]
@@ -153,6 +153,10 @@ def demo_command(e, request):
     e.db.execute("CREATE TABLE IF NOT EXISTS demo_actions (nonce TEXT PRIMARY KEY)")
     if not e.db.execute("INSERT OR IGNORE INTO demo_actions VALUES (?)", (nonce,)).rowcount:
         raise ValueError("Already submitted. Check activity")
+    if action == "refresh-info":
+        return e.renewal.preview(browser=True)
+    if action == "renew":
+        return e.renewal.start(ticket=value)
     return command(e, args)
 
 

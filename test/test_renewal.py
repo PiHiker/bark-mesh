@@ -81,6 +81,19 @@ class RenewalTests(unittest.TestCase):
             self.assertIsNone(proof(old,bad,[move]))
         self.assertIsNone(proof(old|{"other":(450,50)},new,[move]))
 
+    def test_browser_review_cannot_change_scope(self):
+        ticket = self.job.preview(browser=True)["ticket"]
+        self.outputs.append(self.coin("extra", 600))
+        with self.assertRaises(ValueError):
+            self.job.start(ticket)
+        ticket = self.job.preview(browser=True)["ticket"]
+        self.time += 301
+        with self.assertRaises(ValueError):
+            self.job.start(ticket)
+        self.assertFalse(self.submissions)
+        self.assertEqual(self.job.start(self.job.preview(browser=True)["ticket"])["state"], "pending")
+        self.assertEqual(self.submissions, [{"vtxos":["extra","old"]}])
+
     def test_explicit_consent_and_pending_operation(self):
         with self.assertRaises(ValueError):
             command(self.e, ["refresh"])
