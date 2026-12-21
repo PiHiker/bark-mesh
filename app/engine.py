@@ -1,9 +1,11 @@
 """Single-writer state machine. Only the station loop calls these methods."""
+import json
 import secrets
 import sqlite3
 import time
 from protocol import START, NAMES, chat_frame, frame, parse, proof
-from routes import wire_prefix
+from bark import signet_destination
+from routes import network, wire_prefix
 
 
 class Engine:
@@ -23,6 +25,9 @@ class Engine:
                     INSERT OR IGNORE INTO payment_timing VALUES (NEW.id,NEW.updated);
                 END;
             CREATE TABLE IF NOT EXISTS request_notices (id TEXT PRIMARY KEY);
+            CREATE TABLE IF NOT EXISTS external_ark (
+                id TEXT PRIMARY KEY, role TEXT, address TEXT, sats INTEGER, state TEXT,
+                prior TEXT, movement INTEGER, updated INTEGER, UNIQUE(role,movement));
             CREATE TRIGGER IF NOT EXISTS queue_request_notice AFTER UPDATE OF state ON payments
                 WHEN NEW.kind='request' AND NEW.role='pay' AND NEW.state='sent' AND OLD.state!='sent'
                 BEGIN
@@ -35,6 +40,8 @@ class Engine:
                 id TEXT PRIMARY KEY, at INTEGER, direction TEXT, body TEXT);
         """)
         self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
+        self.db.execute("UPDATE external_ark SET state='uncertain' WHERE state='sending'")
+        self.external_review = None
         self.wallet, self.radio, self.clock = wallet, radio, clock
         self.gateway = gateway
         self.recovering = set()
@@ -74,8 +81,97 @@ class Engine:
         return self.wallet.balance() - reserved
 
     def check_spending(self):
+        if self.external_pending():
+            raise ValueError("Check the previous external payment before spending")
         if hasattr(self, "renewal"):
             self.renewal.check_spending()
+
+    def external_pending(self):
+        return bool(self.db.execute("""SELECT 1 FROM external_ark WHERE role='pay'
+            AND state IN ('sending','submitted','uncertain')""").fetchone())
+
+    def external_activity(self):
+        return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated FROM
+            external_ark ORDER BY updated DESC,rowid DESC LIMIT 12""")]
+
+    def require_signet(self):
+        if network() != "signet" or not self.radio.ready():
+            raise ValueError("External transfers need Signet and a connected radio")
+        self.wallet.check_network()
+
+    def receive_address(self):
+        self.require_signet()
+        address = self.wallet.address()
+        if not signet_destination(address) or self.wallet.external_history(address, True):
+            raise ValueError("A fresh Signet address is required")
+        self.db.execute("""INSERT INTO external_ark VALUES
+            (?,'receive',?,NULL,'waiting','[]',NULL,?)""",
+            (secrets.token_hex(16),address,self.now()))
+        return {"address":address}
+
+    def review_destination(self, address, amount):
+        self.external_review = None
+        if not signet_destination(address) or type(amount) is not int or not 1 <= amount <= 500:
+            raise ValueError("Use a Signet tark1 address and 1–500 sats")
+        self.require_signet()
+        self.wallet.check(address)
+        if self.available() < amount:
+            raise ValueError("Insufficient available balance")
+        token = secrets.token_hex(16)
+        self.external_review = dict(ticket=token,address=address,sats=amount,expires=self.now()+300)
+        return dict(self.external_review)
+
+    def send_external(self, token, limit=500):
+        review, self.external_review = self.external_review, None
+        if (not review or token != review["ticket"] or review["sats"] > limit
+                or self.now() >= review["expires"]):
+            raise ValueError("Review the Signet address and amount again")
+        self.require_signet()
+        address, amount = review["address"], review["sats"]
+        if self.available() < amount:
+            raise ValueError("Insufficient available balance")
+        prior = self.wallet.external_history(address, False)
+        if any(status == "pending" for status, _ in prior.values()):
+            raise ValueError("Check the pending payment to this address")
+        if self.now() >= review["expires"] or not self.radio.ready():
+            raise ValueError("Review expired or radio unavailable")
+        self.db.execute("""INSERT INTO external_ark VALUES
+            (?,'pay',?,?,'sending',?,NULL,?)""",
+            (token,address,amount,json.dumps(list(prior)),self.now()))
+        try:
+            movement = self.wallet.send(address, amount)
+            if type(movement) is not int or movement <= 0 or movement in prior:
+                raise ValueError("Unexpected wallet movement")
+            self.db.execute("""UPDATE external_ark SET movement=?,state='submitted',updated=?
+                WHERE id=?""", (movement,self.now(),token))
+        except Exception:
+            self.db.execute("UPDATE external_ark SET state='uncertain' WHERE id=?", (token,))
+            self.record("Check external payment history")
+            return {"state":"uncertain"}
+        self.check_external()
+        return {"state":self.db.execute("SELECT state FROM external_ark WHERE id=?",(token,)).fetchone()[0]}
+
+    def check_external(self, sync=False):
+        self.require_signet()
+        if sync:
+            self.wallet.sync()
+        for row in self.db.execute("""SELECT * FROM external_ark
+                WHERE state IN ('waiting','submitted','uncertain')""").fetchall():
+            incoming = row["role"] == "receive"
+            if incoming and not sync:
+                continue
+            history = self.wallet.external_history(row["address"], incoming)
+            prior = set(json.loads(row["prior"]))
+            matches = [(i,sats) for i,(status,sats) in history.items()
+                       if i not in prior and status=="successful" and
+                       (incoming or row["sats"]==sats) and row["movement"] in (None,i)]
+            if len(matches) != 1:
+                continue
+            ident, amount = matches[0]
+            self.db.execute("""UPDATE external_ark SET sats=?,movement=?,state=?,updated=?
+                WHERE id=?""", (amount,ident,"received" if incoming else "sent",self.now(),row["id"]))
+            self.record("External credit verified" if incoming else "External debit verified")
+        return self.external_activity()
 
     def remember(self, ident, direction, body):
         self.db.execute("INSERT OR IGNORE INTO messages VALUES (?,?,?,?)",

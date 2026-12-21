@@ -34,6 +34,79 @@ class Pair(unittest.TestCase):
         self.addCleanup(e.db.close)
         return e
 
+    def test_external_payment_review_one_debit_and_reusable_destination(self):
+        e=self.a
+        address="tark1"+"q"*126
+        history={7:("successful",11)}
+        e.wallet.external_history.side_effect=lambda addr,incoming: dict(history)
+        def send(addr,sats):
+            self.assertEqual((addr,sats),(address,11))
+            history[12]=("successful",11)
+            return 12
+        e.wallet.send.side_effect=send
+        review=command(e,["review-send",address,"11"])
+        self.assertEqual(review["address"],address)
+        e.wallet.send.assert_not_called()
+        self.assertEqual(command(e,["confirm-send",review["ticket"]])["state"],"sent")
+        with self.assertRaises(ValueError):
+            command(e,["confirm-send",review["ticket"]])
+        self.assertEqual(e.wallet.send.call_count,1)
+        self.assertFalse(e.radio.outbox)
+        with patch.dict(os.environ,SIDE="a"):
+            public=json.dumps(snapshot(e,589))
+        self.assertNotIn(address,public)
+        self.assertNotIn(review["ticket"],public)
+
+    def test_external_uncertain_restart_reconciles_without_repaying(self):
+        e=self.a
+        address="tark1"+"p"*126
+        old={5:("successful",11)}
+        e.wallet.external_history.return_value=old
+        e.wallet.send.side_effect=TimeoutError
+        review=e.review_destination(address,11)
+        self.assertEqual(e.send_external(review["ticket"])["state"],"uncertain")
+        again=self.node("a")
+        again.wallet.external_history.return_value=old
+        self.assertEqual(again.check_external()[0]["state"],"uncertain")
+        with self.assertRaisesRegex(ValueError,"external payment"):
+            again.available()
+        again.wallet.external_history.return_value={**old,6:("successful",11)}
+        self.assertEqual(again.check_external()[0]["state"],"sent")
+        self.assertFalse(again.external_pending())
+        again.wallet.send.assert_not_called()
+
+    def test_external_address_credit_only_after_matching_history(self):
+        e=self.a
+        e.wallet.external_history.side_effect=[{}, {}, {4:("pending",500)}, {4:("successful",500)}]
+        addr=command(e,["receive-address"])["address"]
+        self.assertTrue(addr.startswith("tark1"))
+        for expected in ["waiting","waiting","received"]:
+            result=command(e,["check-external"])
+            self.assertEqual(result[0]["state"],expected)
+        self.assertEqual(result[0]["sats"],500)
+        self.assertFalse(e.radio.outbox)
+
+    def test_external_signet_limits_review_and_replay(self):
+        e=self.a
+        addr="tark1"+"p"*126
+        e.wallet.external_history.return_value={}
+        for bad in ("ark1"+"p"*125,"TARK1"+"p"*125,addr+"?amount=1","https://"+addr):
+            with self.assertRaises(ValueError): e.review_destination(bad,5)
+        def demo(kind,value,n):
+            return demo_command(e,dict(network="signet",action=kind,value=value,nonce=str(n)*32))
+        for amount in (0,True,-7,101,"22"):
+            with self.assertRaises(ValueError): demo("review-send",dict(address=addr,sats=amount),1)
+        large=e.review_destination(addr,500)
+        with self.assertRaises(ValueError): demo("confirm-send",large["ticket"],2)
+        review=demo("review-send",dict(address=addr,sats=9),3)
+        self.t+=300
+        with self.assertRaises(ValueError):demo("confirm-send",review["ticket"],4)
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            with self.assertRaises(ValueError): command(e,["receive-address"])
+            with self.assertRaises(ValueError): command(e,["check-external"])
+            with self.assertRaises(ValueError): command(e,["review-send",addr,"5"])
+        e.wallet.send.assert_not_called()
+
     def deliver(self, sender, recipient):
         packet = sender.radio.outbox.pop(0)
         recipient.receive(packet)

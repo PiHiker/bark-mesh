@@ -139,6 +139,8 @@ class Renewal:
     def start(self, ticket=None):
         if self.active():
             raise ValueError("A refresh is already tracked. Check its status")
+        if self.e.external_pending():
+            raise ValueError("Check the previous external payment before refreshing")
         if not self.e.radio.ready() or self.e.unresolved() or self.db.execute(
                 "SELECT 1 FROM payments WHERE state='offered' AND expires>?", (self.e.now(),)).fetchone():
             raise ValueError("Finish open payments and reconnect before refreshing")

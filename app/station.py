@@ -57,7 +57,7 @@ def snapshot(e, balance, full=False):
     return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
                 renewal=e.renewal.report() if hasattr(e, "renewal") else {"state":"idle"},
                 profile=os.getenv("LINK_MODE", "direct"), network=network(), egress=egress(),
-                payments=transfers, events=events)
+                payments=transfers, events=events, external=e.external_activity() if network()=="signet" else [])
 
 
 def export(e, balance):
@@ -89,6 +89,14 @@ def command(e, args):
             return {"id": e.chat(message)}
         case ["sync"]:
             e.sync()
+        case ["receive-address"]:
+            return e.receive_address()
+        case ["review-send", address, amount] if re.fullmatch("[1-9][0-9]{0,2}", amount):
+            return e.review_destination(address, int(amount))
+        case ["confirm-send", ticket]:
+            return e.send_external(ticket)
+        case ["check-external"]:
+            return e.check_external(sync=True)
         case ["refresh-info"]:
             return e.renewal.preview()
         case ["refresh", "--delegate-all"]:
@@ -118,7 +126,7 @@ def failure(e, operation, exc):
 
 
 def demo_command(e, request):
-    """The browser bridge can only target this station's pinned peer."""
+    """The unlocked operator can review an external destination on Signet only."""
     if not isinstance(request, dict):
         raise ValueError("Invalid demo command")
     request = dict(request)
@@ -141,6 +149,14 @@ def demo_command(e, request):
         args = ["refresh", "--delegate-all"]
     elif action in ("refresh-info", "refresh-status") and value is None:
         args = [action]
+    elif network()=="signet" and action in ("receive-address","check-external") and value is None:
+        args = [action]
+    elif (network()=="signet" and action=="review-send" and isinstance(value,dict)
+          and set(value)=={"address","sats"} and isinstance(value["address"],str)
+          and type(value["sats"]) is int and 1 <= value["sats"] <= 100):
+        args = [action, value["address"], str(value["sats"])]
+    elif network()=="signet" and action=="confirm-send" and isinstance(value,str):
+        args = [action, value]
     elif action in ("approve", "pickup", "check-receipt", "resend-request") and isinstance(value, str):
         row = e.get(value)
         if not row or row["sats"] > 100:
@@ -164,6 +180,8 @@ def demo_command(e, request):
         return e.renewal.preview(browser=True)
     if action == "renew":
         return e.renewal.start(ticket=value)
+    if action == "confirm-send":
+        return e.send_external(value, limit=100)
     return command(e, args)
 
 
