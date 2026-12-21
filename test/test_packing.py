@@ -667,6 +667,30 @@ class PackingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.decode(delta,b)
 
+    def test_every_order_of_two_to_four_recent_outputs_fits_one_packet(self):
+        from itertools import permutations, product
+        from vtxocache import Mailbox, Outputs
+        r = self.relay
+        rng = Random(238)
+        cases = 0
+        for length, count in product((180,320,640,1280,2400,3584),(2,3,4)):
+            parts = [rng.randbytes(length) for _ in range(count)]
+            batch = Mailbox()
+            for i, part in enumerate(parts):
+                batch.messages.add(checkpoint=i+5).arkoor.vtxos.append(part)
+            a,b = r.RecentRegistrations(),r.RecentRegistrations()
+            mail = batch.SerializeToString()
+            op,wire = r.encode_reply(r.READ,mail,b)
+            self.assertEqual(r.decode_reply(r.READ,op,wire,a),mail)
+            for order in permutations(parts):
+                body = Outputs(vtxos=order).SerializeToString()
+                wire = r.compact_rpc(r.encode(self.reg,body,self.meta,a))
+                self.assertEqual(len(wire),34+count)
+                self.assertEqual(r.fragments(len(wire)),1)
+                self.assertEqual(r.decode(wire,b)[:2], (self.reg,body))
+                cases += 1
+        self.assertEqual(cases,192)
+
     def test_indexed_outputs_are_exact_ordered_bounded_and_session_local(self):
         from vtxocache import Mailbox, Outputs
         r = self.relay
