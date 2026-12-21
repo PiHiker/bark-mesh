@@ -1,0 +1,38 @@
+name: Setup help
+description: Describe a problem starting the preview, tests or a Signet pair.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Reproduce with simulated data where possible. Read SECURITY.md for private reporting.
+        Omit codes, wallet details, device identifiers, network addresses, logs and screenshots.
+  - type: dropdown
+    id: stage
+    attributes:
+      label: Which step needs help?
+      options:
+        - Offline preview
+        - Local tests or dependencies
+        - Signet setup
+        - Upgrade
+    validations:
+      required: true
+  - type: input
+    id: tools
+    attributes:
+      label: Platform and relevant tool versions
+      description: Give only the OS family and relevant versions. Leave out machine names and paths.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use the setup guide section and commands with invented values.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed results
+      description: Describe the error in your own words with any sensitive details removed.
+    validations:
+      required: true

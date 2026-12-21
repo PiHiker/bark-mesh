@@ -344,4 +344,4 @@ python3 -m pip install --target output/relay-libs --only-binary=:all: --require-
 
 `./bm test` runs the offline suite, prints the compression measurements and validates all four Compose combinations. The separate `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information, the chain tip, a block header and fee estimates without opening a wallet.
 
-[MIT license](LICENSE)
+[Contributing](CONTRIBUTING.md) · [Security and privacy](SECURITY.md) · [MIT license](LICENSE)
