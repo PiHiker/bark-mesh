@@ -227,6 +227,69 @@ class RelayTest(unittest.TestCase):
             for i in (0, 2, 3):
                 self.assertGreaterEqual(counts[i], relay.fragments(len(response)))
 
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_renewal_across_a_new_tls_session(self):
+        """Simulate Bark and Ark around the real journal and radio relay."""
+        from unittest.mock import patch, Mock
+        from bark import Bark
+        from engine import Engine
+        from renewal import Renewal
+        import arkrelay as relay
+        import grpc
+
+        calls = []
+        def rpc(method):
+            def answer(payload, **kwargs):
+                calls.append(method)
+                return b"simulated"
+            return answer
+
+        with patch.object(grpc, "secure_channel") as upstream, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
+            a, _, paired = self.managed_pair(relay.attach)
+            server, chain = relay.start(a, 17881, 17882)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            with grpc.insecure_channel("127.0.0.1:17881") as client:
+                def request(method):
+                    meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
+                    return client.unary_unary(relay.ARK+method)(b"fixture", metadata=meta, timeout=5)
+
+                finished = False
+                def simulated_bark(path, body=None):
+                    nonlocal finished
+                    if path == "wallet/refresh/delegated/vtxos":
+                        self.assertEqual(body, {"vtxos":["old"]})
+                        request("SubmitRoundParticipation")
+                        raise TimeoutError("Lost local reply after submission")
+                    if path == "wallet/rounds":
+                        for method in ("RoundParticipationStatus", "RequestLeafVtxoCosign",
+                                       "RequestForfeitNonces", "ForfeitVtxos"):
+                            self.assertEqual(request(method), b"simulated")
+                        finished = True
+                        return []
+                    movement = dict(status="successful", subsystem=dict(name="bark.round", kind="refresh"),
+                                    input_vtxos=["old"], output_vtxos=["new"])
+                    return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":100},
+                            "wallet/vtxos":[dict(id="new" if finished else "old", amount_sat=500,
+                                                 expiry_height=600 if finished else 160,
+                                                 state={"type":"spendable"})],
+                            "history":[movement] if finished else []}[path]
+
+                wallet = Bark()
+                wallet.call = Mock(side_effect=simulated_bark)
+                engine = Engine(":memory:", wallet, a)
+                self.addCleanup(engine.db.close)
+                job = Renewal(engine)
+                self.assertEqual(job.start()["state"], "review")
+                a.current.close()
+                paired(1)
+                self.assertEqual(job.poll()["state"], "renewed")
+                self.assertEqual(job.report()["new_expiry"], 600)
+                self.assertEqual(calls.count(relay.ARK+"SubmitRoundParticipation"), 1)
+
     def test_wrong_peer_fails_closed(self):
         self.pair(wrong=True)
         self.assertTrue(self.a.stopped.wait(4))
