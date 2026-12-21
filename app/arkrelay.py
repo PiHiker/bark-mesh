@@ -361,6 +361,11 @@ def gateway(link):
                 op, response = FAILURE, bytes([err.code().value[0]])
             except (OSError, ValueError, http.client.HTTPException):
                 op, response = FAILURE, bytes([grpc.StatusCode.UNAVAILABLE.value[0]])
+            except Exception as error:
+                # Keep the next request serviceable. Never log an RPC body or
+                # replay a failed submission, even if the upstream result is lost.
+                print("Gateway request error", type(error).__name__)
+                op, response = FAILURE, bytes([grpc.StatusCode.UNAVAILABLE.value[0]])
             print("Ark gateway", name, "error" if op == FAILURE else "ok", len(data), len(response))
             try:
                 link.write(op, ident, response)
@@ -482,7 +487,13 @@ class LocalChain(BaseHTTPRequestHandler):
 
 def attach(link):
     if link.side == "b":
-        threading.Thread(target=gateway, args=(link,), daemon=True).start()
+        def serve():
+            try:
+                gateway(link)
+            except Exception as error:
+                print("Gateway unavailable", type(error).__name__)
+                link.close()
+        threading.Thread(target=serve, daemon=True).start()
 
 
 class SessionArk(grpc.GenericRpcHandler):

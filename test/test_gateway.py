@@ -430,3 +430,21 @@ class RelayTest(unittest.TestCase):
                     conn.close()
                 source.assert_called_with(path)
                 self.assertEqual(sum(f[15] == 0 for f in self.b.radio.frames[start:]), count)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_gateway_survives_unexpected_request_failure_without_replay(self):
+        import grpc
+        import arkrelay as relay
+        from unittest.mock import patch
+        with patch.object(grpc, "secure_channel") as channel, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
+            rpc.side_effect = [RuntimeError("internal-only"), b"ok"]
+            a, b, _ = self.managed_pair(relay.attach)
+            meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+            error = a.current.call(relay.encode(relay.ROUND_METHODS[1], b"once", meta), timeout=3)
+            self.assertEqual(error, (relay.FAILURE, bytes([grpc.StatusCode.UNAVAILABLE.value[0]])))
+            result = a.current.call(relay.encode(relay.ROUND_STATUS, b"check", meta), timeout=3)
+            self.assertEqual(result, (relay.RESULT,b"ok"))
+            self.assertEqual([c.args[0] for c in rpc.call_args_list], [b"once",b"check"])
+            self.assertEqual(b.reconnects, 0)
