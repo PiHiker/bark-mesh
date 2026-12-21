@@ -16,7 +16,13 @@ The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, 
 
 ## Lab results
 
-**All 14 Medium Fast Signet payments verified in under a minute.** Across two physical radios, the median was **37 seconds**. In the latest four tests, A → B took 45 and 55 seconds. B → A took 25 and 19 seconds. Timing starts when the sender creates an offer on an already paired link and ends when both wallets verify the payment. The dashboard uses a later start, when the payer submits to Bark. See [both timers and the Long Fast comparison](CHANGELOG.md#payment-timing-over-two-radios). These short-range results do not establish a range or latency guarantee.
+**All 14 Medium Fast payments verified in under a minute.** Across two physical radios the median was **37 seconds**, compared with **112.5 seconds** for four Long Fast payments. The radios were close together. Different output histories, radio settings and retries also affect the comparison.
+
+[![Offer to verification times for all 18 Signet transfers. The four Long Fast runs took 99 to 120 seconds. The 14 Medium Fast runs took 16 to 55 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
+
+Each bar starts when the sender creates an offer on an already paired link. It ends when both stations have verified the transfer. The dashboard timer starts later, at submission to Bark. [All 18 measurements and retries](docs/results/payments.csv) · [Timing method](CHANGELOG.md#payment-timing-over-two-radios)
+
+**Pairing took 30 transmissions with zero retries.** With a four-packet window, A paired in 27.0 seconds and B in 25.3 seconds. [Compare the two pairing sessions](CHANGELOG.md#pairing-with-wider-windows).
 
 **Funded Signet tests.** Across two physical radios, a mesh-only wallet collected incoming funds, verified an outgoing Ark debit and completed an approved delegated renewal. Bark found spendable replacements with an earliest expiry **108 blocks later**. [Read the Signet observations and timing limits](CHANGELOG.md#funded-signet-tests).
 
@@ -264,9 +270,11 @@ BarkMesh packs messages **before encryption**. On the default link a 154-byte pa
 | B has lost the previous round reply | v3 can send an independent raw DEFLATE stream even when A supplied a digest. Selected Ark lookup and cosigning replies can also use fresh streams. Compression must save at least one data fragment. |
 | Bark needs a transaction confirmation | B packs binary identifiers separately from the JSON structure. It can bundle the current chain height and block ID with the reply, saving two radio round trips. |
 
-On the latest two Signet receipts, shared output history reduced the gateway’s mailbox replies from **4,920 to 443 bytes** and **5,378 to 449 bytes** compared with ordinary encoding. Each reply fit an estimated three data packets. [See the measurements and limits](CHANGELOG.md#payment-timing-over-two-radios).
+**Shared history saved 89.3% to 91.7% of mailbox reply bytes** on four Signet receipts. The gateway encoded each reply twice and sent the smaller payload. A verified the reconstructed reply. Payments without matching history may see no savings.
 
-The two TLS helpers negotiate mailbox compression automatically in gateway mode. A cache miss, a reconnect or an older peer keeps the ordinary reply path. A hint never replaces verification. A checks the full SHA-256 digests of the selected registration and the reconstructed mailbox reply before handing the reply to Bark. Only canonical payment outputs enter the dictionary. Mailbox credentials, checkpoints and notices stay out.
+[![Mailbox replies for four transfers to A. Payloads of 4,004 to 5,378 bytes fell to 427 to 449 bytes, an estimated three data packets each.](docs/results/mailbox.svg)](docs/results/mailbox.svg)
+
+[Reply sizes in bytes](docs/results/mailbox.csv) · [Packet estimates and limits](CHANGELOG.md#payment-timing-over-two-radios) · [Regenerate the charts](CHANGELOG.md#reproduce-the-charts)
 
 A few bytes can decide whether a message needs another packet. When the last packet would carry 64 bytes or less, BarkMesh can try a second DEFLATE setting for registrations and mailbox deltas. It keeps the alternate stream only when it saves a whole packet. [Reproduce the size comparison](CHANGELOG.md#checking-packet-boundaries).
 

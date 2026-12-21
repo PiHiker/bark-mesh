@@ -4,7 +4,7 @@
 
 **BarkMesh v3 reduces the number of radio packets needed to relay Ark requests and replies.** In a two-radio test, a repetitive round status reply took two data packets instead of 17. A registration combining two known outputs needed one instead of five.
 
-[Radio comparison](#two-radio-compression-comparison) · [Funded Signet tests](#funded-signet-tests) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results) · [Upgrade notes](#upgrade-notes)
+[Payment times](#payment-timing-over-two-radios) · [Radio comparison](#two-radio-compression-comparison) · [Funded Signet tests](#funded-signet-tests) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results) · [Upgrade notes](#upgrade-notes)
 
 **Upgrade both stations together.** The new transaction query asks the gateway to bundle fresh chain reads. Older gateways cannot answer it. Finish pending operations and keep existing pairing files, journals and wallet data intact.
 
@@ -42,9 +42,13 @@ Ten trials per setting produced the same counts. A separate reconnect test dropp
 
 **Physical radio check.** In the first paired report after restarting both stations, each had sent 15 packets and received 15, for 30 transmissions total. Neither retried. A paired in 27.0 seconds and B in 25.3 seconds, compared with 34.0 and 32.5 seconds in the prior session. These times are separate from the payment measurements.
 
+[![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
+
 ### Payment timing over two radios
 
 **Four new Signet peer payments verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
+
+[![All 18 Signet payment times in trial order. Four Long Fast payments took a median of 112.5 seconds and 14 Medium Fast payments took a median of 37 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
 
 | Transfer | Offer to verification | Submission to verification | Retries across both radios |
 | --- | ---: | ---: | ---: |
@@ -55,6 +59,8 @@ Ten trials per setting produced the same counts. A separate reconnect test dropp
 
 Median time from offer creation was 35 seconds, up from 21.5 seconds in the previous four tests. All 14 Medium Fast payments to date verified within a minute, with a median of 37 seconds. The first registration on the repeat A → B transfer fit in 34 bytes. Its observation window also included three radio retries. Background traffic can contribute to those counts.
 
+[![Four mailbox replies shrank by 89.3 to 91.7 percent with shared registration history.](docs/results/mailbox.svg)](docs/results/mailbox.svg)
+
 | Return to A | Original reply | Ordinary encoding | Sent with shared history | Reply bytes saved | Estimated data packets |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | First | 5,955 B | 4,920 B | 443 B | 91.0% | 26 → 3 |
@@ -63,6 +69,16 @@ Median time from offer creation was 35 seconds, up from 21.5 seconds in the prev
 | Previous session, repeat | 5,391 B | 4,462 B | 438 B | 90.2% | 24 → 3 |
 
 B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. These figures measure the total benefit of shared history. The live counters cannot isolate the additional DEFLATE setting. Payments without shared history may see no reduction.
+
+#### Reproduce the charts
+
+The charts use [payment timings](docs/results/payments.csv), [mailbox sizes](docs/results/mailbox.csv) and [pairing observations](docs/results/pairing.csv). Run numbers refer to payment order across sessions. In the payment CSV, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
+
+Run the [chart generator](docs/results/charts.py) from the repository root with Python 3. It uses only the standard library and works offline.
+
+```sh
+python3 docs/results/charts.py
+```
 
 #### Earlier timing trials
 
