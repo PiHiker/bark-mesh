@@ -340,13 +340,21 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(a.events.get(timeout=2)[0], "BM1|after-second")
 
     def test_delayed_handshake_does_not_replace_active_authenticated_session(self):
-        a, b, paired = self.managed_pair(lambda link: None)
+        sessions = []
+        a, b, paired = self.managed_pair(sessions.append)
         first = a.current.radio.frames[0]
         a.current.close()
         paired(1)
         current = b.current
         # Simulate loss of B's retired list at process restart.
-        current.retired = ()
+        b.retired.clear()
+        # A partial handshake may be repeated during an idle period. It
+        # must never gain an RPC worker or interrupt authenticated traffic.
+        original = len(sessions)
+        for _ in range(3):
+            current.radio.events.put((first, -10, 8, 1))
+            time.sleep(.09)
+        self.assertTrue(current.ready())
         for message in ("BM1|still-here", "BM1|still-connected"):
             for _ in range(2):
                 current.radio.events.put((first, -10, 8, 1))
@@ -355,6 +363,39 @@ class RelayTest(unittest.TestCase):
             time.sleep(.11)
         self.assertIs(b.current, current)
         self.assertTrue(current.ready())
+        self.assertEqual(len(sessions), original)
+        # An incomplete candidate must release its slot for a real reconnect.
+        a.current.close()
+        paired(2)
+        self.assertEqual(len(sessions), original+2)
+
+    def test_failed_candidate_leaves_the_authenticated_peer_available(self):
+        sessions = []
+        a, b, _ = self.managed_pair(sessions.append)
+        live = b.current
+        other = self.root / "unpaired"
+        other.mkdir()
+        subprocess.run([BINARY, "provision", other], check=True)
+        # This client knows B's test certificate, but B does not trust the client.
+        (other/"a"/"peer.pem").write_bytes((self.root/"b"/"cert.pem").read_bytes())
+        radio = Serial()
+        radio.peer = live.radio
+        # Route the candidate replies to the other disposable client.
+        deliver = live.radio.send
+        def route(packet):
+            if packet[3:11] == live.nonce:
+                deliver(packet)
+            else:
+                radio.events.put((packet, -10, 8, 1))
+        live.radio.send = route
+        candidate = MeshLink(radio, "a", other/"a", BINARY, .08)
+        self.addCleanup(candidate.close)
+        self.assertTrue(candidate.stopped.wait(4))
+        self.assertFalse(candidate.ready())
+        self.assertIs(b.current, live)
+        self.assertEqual(len(sessions), 2)
+        a.send("BM1|authenticated")
+        self.assertEqual(b.events.get(timeout=2)[0], "BM1|authenticated")
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway/requirements.txt to test RPCs")
     def test_rpc_allowlist(self):

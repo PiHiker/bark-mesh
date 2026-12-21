@@ -22,6 +22,16 @@ UNCHANGED = 6
 SINGLE = CHUNK - MESSAGE.size - 22
 
 
+def client_hello(packet):
+    """A routing hint only. Authentication is always the TLS helper's job."""
+    if not HEADER.size+6 <= len(packet) <= 200:
+        return False
+    magic, _, seq, op = HEADER.unpack_from(packet)
+    prefix = packet[HEADER.size:HEADER.size+6]
+    return (magic == b"PQ2" and seq == op == 0 and prefix[5] == 1
+            and prefix[:3] in (b"\x16\x03\x01", b"\x16\x03\x03"))
+
+
 def exact(sock, n):
     data = bytearray()
     while len(data) < n:
@@ -36,8 +46,9 @@ class MeshLink:
     """One TLS session. Every replacement has fresh state and its own RPCs."""
 
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
-                 ack_seconds=10, retired=(), relay=True):
+                 ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None):
         self.radio, self.side = radio, side
+        self.inbox = radio.events if inbox is None else inbox
         self.relay = relay
         self.network_flag = (128 if network() == "mainnet" else 0) | (0 if relay else 64)
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
@@ -45,11 +56,12 @@ class MeshLink:
         self.retired = retired
         self.events, self.calls = queue.Queue(32), queue.Queue(4)
         self.waiters = {}
-        self.call_lock, self.send_lock, self.tx_lock = (threading.Lock() for _ in range(3))
+        self.call_lock, self.send_lock = threading.Lock(), threading.Lock()
+        self.tx_lock = tx_lock if tx_lock is not None else threading.Lock()
         self.connected, self.stopped, self.ack = (threading.Event() for _ in range(3))
         self.next_rx = self.next_tx = self.retries = 0
         self.ack_seconds = ack_seconds
-        self.last_authenticated = self.started = time.monotonic()
+        self.started = time.monotonic()
         self.signal = None, None
         self.setup_seconds = None
         self.flight = self.stage = None
@@ -110,10 +122,9 @@ class MeshLink:
             self.stats["tx_packets"] += 1
 
     def _listen(self):
-        proposed = None
         while not self.stopped.is_set():
             try:
-                packet, rssi, snr, _ = self.radio.events.get(timeout=.25)
+                packet, rssi, snr, _ = self.inbox.get(timeout=.25)
             except queue.Empty:
                 continue
             if not HEADER.size <= len(packet) <= 200:
@@ -121,27 +132,9 @@ class MeshLink:
             magic, nonce, seq, op = HEADER.unpack_from(packet)
             if magic != b"PQ2" or op not in (0, 1) or (op == 0) != (len(packet) > HEADER.size):
                 continue
-            if self.side == "b" and nonce != self.nonce:
-                # Only the pinned radio's first TLS ClientHello fragment may
-                # signal a new session. Never carry data or RPCs across it.
-                chunk = packet[HEADER.size:]
-                if (op or seq or nonce in self.retired or len(chunk) < 6
-                        or chunk[:3] not in (b"\x16\x03\x01", b"\x16\x03\x03") or chunk[5] != 1):
+            if self.side == "b" and self.nonce is None:
+                if nonce in self.retired or not client_hello(packet):
                     continue
-                if self.nonce is not None:
-                    if self.connected.is_set():
-                        # A first fragment is not authenticated by TLS. Require
-                        # a retry spaced like a radio timeout during a quiet
-                        # interval. A single late fragment cannot end the session.
-                        now = time.monotonic()
-                        if (proposed is None or proposed[0] != nonce
-                                or self.last_authenticated >= proposed[1]
-                                or now-proposed[1] > 3*self.ack_seconds):
-                            proposed = (nonce, now)
-                            continue
-                        if now-proposed[1] < self.ack_seconds/2:
-                            continue
-                    return  # A will retry this unacknowledged fragment.
                 self.nonce = nonce
             if nonce != self.nonce:
                 continue
@@ -201,7 +194,6 @@ class MeshLink:
         if exact(self.app, 1) != b"\x01":
             raise ConnectionError("TLS was not established")
         self.setup_seconds = round(time.monotonic()-self.started, 1)
-        self.last_authenticated = time.monotonic()
         self.connected.set()
         while not self.stopped.is_set():
             op, ident, size = MESSAGE.unpack(exact(self.app, MESSAGE.size))
@@ -211,7 +203,6 @@ class MeshLink:
             if size > LIMIT:
                 raise ValueError("Frame too large")
             body = exact(self.app, size)
-            self.last_authenticated = time.monotonic()
             if op == CHAT and ident == 0 and body.startswith((wire_prefix()+"|").encode()) and size <= 200:
                 self.events.put_nowait((body.decode("ascii"), *self.signal, int(time.time())))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
@@ -269,14 +260,78 @@ class ReconnectingLink:
         self.stopped = threading.Event()
         self.reconnects = 0
         self.retired = deque(maxlen=32)
-        self.current = MeshLink(radio, side, **options)
+        self.tx_lock = threading.Lock()
+        self.current = self._new(radio, options)
         self.on_session(self.current)
         self.worker = threading.Thread(target=self._watch, args=(radio, delay, options), daemon=True)
         self.worker.start()
 
+    def _new(self, radio, options):
+        inbox = queue.Queue(32) if self.side == "b" else None
+        return MeshLink(radio, self.side, inbox=inbox, tx_lock=self.tx_lock,
+                        retired=tuple(self.retired), **options)
+
+    def _serve_b(self, radio, options):
+        """One serial reader. At most one private handshake alongside the live session."""
+        pending = proposed = progress = None
+        deadline = 0
+        while not self.stopped.is_set() and not self.current.stopped.is_set():
+            live = self.current
+            if pending is not None:
+                if pending.connected.is_set() and not pending.stopped.is_set():
+                    # The helper verified the pinned client. Only now can this
+                    # session replace the old one or have a gateway attached.
+                    if live.nonce is not None:
+                        self.retired.append(live.nonce)
+                    self.current, pending = pending, None
+                    self.reconnects += 1
+                    live.close()
+                    if self.stopped.is_set():
+                        self.current.close()
+                        return
+                    self.on_session(self.current)
+                    continue
+                position = (pending.next_rx, pending.next_tx)
+                if position != progress:
+                    progress, deadline = position, time.monotonic()+3*pending.ack_seconds
+                if pending.stopped.is_set() or time.monotonic() >= deadline:
+                    pending.close()
+                    pending = None
+            try:
+                event = radio.events.get(timeout=.025 if pending else .2)
+            except queue.Empty:
+                continue
+            packet = event[0]
+            if not HEADER.size <= len(packet) <= 200:
+                continue
+            nonce = HEADER.unpack_from(packet)[1]
+            target = live
+            if live.nonce is not None and nonce != live.nonce:
+                if pending is None:
+                    if nonce in self.retired or not client_hello(packet):
+                        continue
+                    try:
+                        pending = self._new(radio, options)
+                    except OSError:
+                        continue
+                    proposed, progress = nonce, None
+                if nonce != proposed:
+                    continue
+                target = pending
+            try:
+                target.inbox.put_nowait(event)
+            except queue.Full:
+                pass  # The sender retries unacknowledged radio fragments.
+        if pending is not None:
+            pending.close()
+        if self.stopped.is_set():
+            self.current.close()
+
     def _watch(self, radio, delay, options):
         backoff = delay
         while not self.stopped.is_set():
+            if self.side == "b":
+                self._serve_b(radio, options)
             old = self.current
             old.stopped.wait()
             old.listener.join()
@@ -287,7 +342,7 @@ class ReconnectingLink:
             while not self.stopped.wait(backoff):
                 backoff = min(120, backoff*2)
                 try:
-                    link = MeshLink(radio, self.side, retired=tuple(self.retired), **options)
+                    link = self._new(radio, options)
                 except OSError as exc:
                     print("Pairing unavailable", type(exc).__name__)
                     continue
