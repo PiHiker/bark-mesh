@@ -875,8 +875,9 @@ class LocalArk(grpc.GenericRpcHandler):
         self.registrations = {}
         self.last_status = None
         self.guard = threading.Lock()
+        self.exchange = threading.Lock()
 
-    def register_once(self, request):
+    def register_once(self, request, submit):
         """Only concurrent byte-identical registration RPCs can share an answer."""
         with self.guard:
             active = self.registrations.get(request)
@@ -886,7 +887,7 @@ class LocalArk(grpc.GenericRpcHandler):
             print("Ark registration already in flight")
             return active.result(timeout=490)
         try:
-            reply = self.link.call(request, stage="register")
+            reply = submit()
             owner.set_result(reply)
             return reply
         except Exception as exc:
@@ -901,14 +902,16 @@ class LocalArk(grpc.GenericRpcHandler):
         if method not in METHOD_CODE:
             return None
 
-        def dispatch(payload, context):
+        def exchange(payload, metadata):
             name = method.split("/")[-1]
-            try:
-                request = encode(method, payload, dict(context.invocation_metadata()), self.recent)
+            # Serialize cache selection through reply processing. A queued RPC
+            # must not choose a dictionary that a preceding reply can evict.
+            with self.exchange:
+                request = encode(method, payload, metadata, self.recent)
                 raw_size = len(payload)+META.size+request[2]
                 request = compact_rpc(request)
                 if len(request) > LIMIT:
-                    context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Radio size limit")
+                    return grpc.StatusCode.RESOURCE_EXHAUSTED
                 # Avoid spending airtime on repeated daemon version and info checks.
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):
                     cached = self.cache.get(method)
@@ -924,11 +927,9 @@ class LocalArk(grpc.GenericRpcHandler):
                          ARK+"RequestArkoorCosign": "cosign"}.get(method, "ark")
                 if method in ROUND_METHODS:
                     stage = "renew"
-                op, result = (self.register_once(request) if method in REGISTRATIONS
-                              else self.link.call(request, stage=stage))
+                op, result = self.link.call(request, stage="register" if method in REGISTRATIONS else stage)
                 if op == FAILURE:
-                    code = STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
-                    context.abort(code, "Ark upstream error")
+                    return STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
                 wire_size = len(result)
                 if method == ROUND_STATUS:
                     result = restore_status(op, result, prior)
@@ -940,6 +941,18 @@ class LocalArk(grpc.GenericRpcHandler):
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):
                     self.cache[method] = (request, time.monotonic()+600, result)
                 print("Ark reply", name, "raw", len(result), "wire", wire_size)
+                return result
+
+        def dispatch(payload, context):
+            metadata = dict(context.invocation_metadata())
+            try:
+                if method in REGISTRATIONS:
+                    key = (method,payload,metadata.get("x-user-agent"),metadata.get("pver"))
+                    result = self.register_once(key,lambda: exchange(payload,metadata))
+                else:
+                    result = exchange(payload,metadata)
+                if isinstance(result,grpc.StatusCode):
+                    context.abort(result, "Ark upstream error")
                 return result
             except (OSError, ValueError):
                 context.abort(grpc.StatusCode.UNAVAILABLE, "Radio unavailable")

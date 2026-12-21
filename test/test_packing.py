@@ -743,6 +743,42 @@ class PackingTests(unittest.TestCase):
             self.assertEqual(r.encode_reply(r.READ, reply, recent), (r.RESULT, reply))
         self.assertEqual(len(recent.incoming.entries), 4)
 
+    def test_queued_registration_can_use_inflight_mailbox_reply(self):
+        r = self.relay
+        link, ctx = Mock(), Mock()
+        ctx.invocation_metadata.return_value = tuple(self.meta.items())
+        handler = r.LocalArk(link)
+        mail, output = self.mailbox(Random(201).randbytes(820))
+        peer = r.RecentRegistrations()
+        read = handler.service(Mock(method=r.READ)).unary_unary
+        register = handler.service(Mock(method=self.reg)).unary_unary
+        started, release, queued = Event(), Event(), Event()
+        def forward(request, stage):
+            if stage=="mailbox":
+                started.set()
+                self.assertTrue(release.wait(3))
+                return r.encode_reply(r.READ,mail,peer)
+            self.assertEqual(stage,"register")
+            self.assertEqual(r.decode(request,peer)[1],output)
+            self.assertEqual(len(request),34)
+            return r.RESULT,b""
+        link.call.side_effect = forward
+        original = handler.register_once
+        def queue(key,submit):
+            queued.set()
+            return original(key,submit)
+        handler.register_once = queue
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(read,b"read",ctx)
+            self.assertTrue(started.wait(1))
+            second = pool.submit(register,output,ctx)
+            self.assertTrue(queued.wait(1))
+            release.set()
+            self.assertEqual(first.result(),mail)
+            self.assertEqual(second.result(),b"")
+        self.assertEqual(link.call.call_count,2)
+        ctx.abort.assert_not_called()
+
     def test_concurrent_registration(self):
         link = Mock()
         started, done = Event(), Event()
@@ -755,10 +791,13 @@ class PackingTests(unittest.TestCase):
 
         link.call.side_effect = forward
         handler = self.relay.LocalArk(link)
+        ctx = Mock()
+        ctx.invocation_metadata.return_value = tuple(self.meta.items())
+        register = handler.service(Mock(method=self.reg)).unary_unary
         with ThreadPoolExecutor(2) as pool:
-            first = pool.submit(handler.register_once, b"registration")
+            first = pool.submit(register,b"registration",ctx)
             self.assertTrue(started.wait(1))
-            shared = handler.registrations[b"registration"]
+            shared, = handler.registrations.values()
             original = shared.result
 
             def release(**opts):
@@ -766,9 +805,9 @@ class PackingTests(unittest.TestCase):
                 return original(**opts)
 
             shared.result = release
-            second = pool.submit(handler.register_once, b"registration")
+            second = pool.submit(register,b"registration",ctx)
             self.assertEqual(first.result(), second.result())
         self.assertEqual(link.call.call_count, 1)
         self.assertFalse(handler.registrations)
-        handler.register_once(b"registration")
+        register(b"registration",ctx)
         self.assertEqual(link.call.call_count, 2)
