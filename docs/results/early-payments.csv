@@ -1,0 +1,5 @@
+stage,preset,direction,approx_seconds,measurement
+Original gateway,Long Fast,A to B,,Interrupted and recovered
+Original gateway,Long Fast,B to A,270,Approximate return time
+Early compression,Long Fast,A to B,200,Offer to both station reports
+Early compression,Long Fast,B to A,240,Offer to both station reports
