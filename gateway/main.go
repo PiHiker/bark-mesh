@@ -74,6 +74,9 @@ func config(dir string) (*tls.Config, error) {
 	protocols := []string{"barkmesh/2"}
 	if os.Getenv("BARKMESH_PROTOCOL") == "3" {
 		protocols = []string{"barkmesh/3", "barkmesh/2"}
+		if os.Getenv("BARKMESH_PIGGYBACK") == "1" {
+			protocols = append([]string{"barkmesh/3p"}, protocols...)
+		}
 	}
 	identity, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "identity.pem"))
 	if err != nil {
@@ -118,7 +121,8 @@ func run(side, dir string, wire, app net.Conn) error {
 	}
 	st := conn.ConnectionState()
 	if st.CurveID != tls.X25519MLKEM768 ||
-		(st.NegotiatedProtocol != "barkmesh/2" && st.NegotiatedProtocol != "barkmesh/3") ||
+		(st.NegotiatedProtocol != "barkmesh/2" && st.NegotiatedProtocol != "barkmesh/3" &&
+			st.NegotiatedProtocol != "barkmesh/3p") ||
 		len(st.VerifiedChains) == 0 || st.Version != tls.VersionTLS13 {
 		return errors.New("wrong TLS parameters")
 	}
@@ -141,6 +145,8 @@ func run(side, dir string, wire, app net.Conn) error {
 	ready := byte(1)
 	if st.NegotiatedProtocol == "barkmesh/3" {
 		ready = 3
+	} else if st.NegotiatedProtocol == "barkmesh/3p" {
+		ready = 0x83
 	}
 	if _, err = app.Write([]byte{ready}); err != nil {
 		return err

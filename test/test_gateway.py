@@ -90,7 +90,7 @@ class RelayTest(unittest.TestCase):
         self.root = Path(temp.name)
         subprocess.run([BINARY, "provision", self.root], check=True)
 
-    def pair(self, wrong=False, relay=True, window=1):
+    def pair(self, wrong=False, relay=True, window=1, piggyback=""):
         first, second = Serial(), Serial()
         first.peer, second.peer = second, first
         root = self.root
@@ -98,10 +98,95 @@ class RelayTest(unittest.TestCase):
             root = self.root / "other"
             root.mkdir()
             subprocess.run([BINARY, "provision", root], check=True)
-        self.b = MeshLink(second, "b", root / "b", BINARY, .08, relay=relay, window=window)
+        self.b = MeshLink(second, "b", root / "b", BINARY, .08, relay=relay, window=window,
+                          piggyback="b" in piggyback)
         self.addCleanup(self.b.close)
-        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay, window=window)
+        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay, window=window,
+                          piggyback="a" in piggyback)
         self.addCleanup(self.a.close)
+
+    def receipt_pair(self, sides="ab"):
+        self.pair(window=4, piggyback=sides)
+        for link in (self.a,self.b):
+            self.assertTrue(link.connected.wait(5))
+            self.assertEqual(link.protocol, 3)
+            self.assertEqual(link.piggyback, sides == "ab")
+            link.ack_seconds = .6
+        self.drain_acks()
+        return len(self.a.radio.frames), len(self.b.radio.frames)
+
+    def test_piggyback_requires_both_peers(self):
+        for sides in ("a","b"):
+            a, b = self.receipt_pair(sides)
+            self.a.write(CALL,1,b"request")
+            self.assertEqual(self.b.calls.get(timeout=2), (1,b"request"))
+            self.drain_acks()
+            self.assertEqual(len(self.a.radio.frames)-a,1)
+            self.assertEqual(len(self.b.radio.frames)-b,1)
+            self.assertEqual(len(self.b.radio.frames[-1]),HEADER.size)
+            self.a.close()
+            self.b.close()
+
+    def test_piggyback_turns_and_idle_flush(self):
+        from meshlink import PIGGYBACK, RESULT
+        a, b = self.receipt_pair()
+        for i, size in enumerate((25,300,600),1):
+            self.a.waiters[i] = queue.Queue(1)
+            self.a.write(CALL,i,b"x"*size)
+            self.assertEqual(self.b.calls.get(timeout=2), (i,b"x"*size))
+            self.b.write(RESULT,i,b"y"*size)
+            self.assertEqual(self.a.waiters[i].get(timeout=2),(RESULT,b"y"*size))
+        self.drain_acks()
+        frames = self.a.radio.frames[a:]+self.b.radio.frames[b:]
+        # 1, 2 and 4 fragments per direction. Only the last idle receipt
+        # still needs a dedicated packet, down from six without combining.
+        self.assertEqual(len(frames),15)
+        self.assertEqual(sum(len(p)==HEADER.size for p in frames),1)
+        self.assertEqual(sum(bool(p[15]&PIGGYBACK) for p in frames),5)
+        self.assertEqual(sum(x.report()["bundled_acks"] for x in (self.a,self.b)),5)
+
+    def test_lost_combined_reply_and_duplicate_never_repeat_the_call(self):
+        from meshlink import PIGGYBACK, RESULT
+        self.receipt_pair()
+        lost = []
+        send = self.b.radio.send
+        def drop(packet):
+            if packet[15]&PIGGYBACK and not lost:
+                lost.append(packet)
+                return
+            send(packet)
+        self.b.radio.send = drop
+        self.a.waiters[7] = queue.Queue(1)
+        self.a.write(CALL,7,b"once")
+        self.assertEqual(self.b.calls.get(timeout=2),(7,b"once"))
+        self.b.write(RESULT,7,b"result")
+        self.assertEqual(self.a.waiters[7].get(timeout=3),(RESULT,b"result"))
+        self.drain_acks()
+        self.assertEqual(len(lost),1)
+        send(lost[0])
+        self.a.write(CALL,8,b"next")
+        self.assertEqual(self.b.calls.get(timeout=2),(8,b"next"))
+        self.drain_acks()
+        self.assertTrue(self.b.calls.empty() and self.a.waiters[7].empty())
+
+    def test_piggyback_sequence_limit_and_unrelated_ack(self):
+        from meshlink import PIGGYBACK
+        a, b = self.receipt_pair()
+        self.a.next_tx = self.b.next_rx = 65535
+        self.a.write(CALL,8,b"last")
+        self.assertEqual(self.b.calls.get(timeout=2),(8,b"last"))
+        self.b.send("BM1|reply")
+        self.assertEqual(self.a.events.get(timeout=2)[0],"BM1|reply")
+        self.drain_acks()
+        self.assertTrue(self.b.radio.frames[b][15]&PIGGYBACK)
+        self.assertEqual(self.a.next_tx,65536)
+        self.a.ack.clear()
+        self.a._complete_ack(0)
+        self.assertFalse(self.a.ack.is_set())
+        self.a.write(CALL,9,b"after")
+        self.assertEqual(self.b.calls.get(timeout=2),(9,b"after"))
+        self.drain_acks()
+        self.assertEqual(HEADER.unpack(self.b.radio.frames[-1])[2:],(65536,1))
 
     def test_tls_negotiates_current_protocol_and_legacy_fallback(self):
         from unittest.mock import patch

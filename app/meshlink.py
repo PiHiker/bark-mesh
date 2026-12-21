@@ -29,6 +29,9 @@ SINGLE = CHUNK - MESSAGE.size - 22
 # Window data carries (count - 1, index) in the low four bits. An ACK
 # carries (count - 1) above a four-bit receipt mask and names the base seq.
 WINDOW_DATA, ACK_REQUEST, WINDOW_ACK = 0x10, 0x20, 0x40
+# Negotiated by both TLS helpers. Only a data fragment can carry a complete
+# receipt for the other direction. The TLS byte stream itself is unchanged.
+PIGGYBACK = 0x80
 
 
 def ack_window(value):
@@ -86,8 +89,12 @@ class MeshLink:
 
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
                  ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None, window=1,
-                 events=None):
+                 events=None, piggyback=False):
         self.window = ack_window(window)
+        self.offer_piggyback = piggyback
+        self.piggyback = False
+        self.pending_ack = None
+        self.bundled_acks = 0
         self.incoming_window = self.last_window = self.outgoing_window = None
         self.radio, self.side = radio, side
         self.inbox = radio.events if inbox is None else inbox
@@ -118,7 +125,8 @@ class MeshLink:
             fds = (wire.fileno(), app.fileno())
             self.child = subprocess.Popen([binary, side, str(directory), *map(str, fds)],
                                           pass_fds=fds, stdin=subprocess.DEVNULL,
-                                          env=dict(os.environ, BARKMESH_PROTOCOL="3"))
+                                          env=dict(os.environ, BARKMESH_PROTOCOL="3",
+                                                   BARKMESH_PIGGYBACK="1" if piggyback else "0"))
         self.listener = threading.Thread(target=self._run, args=(self._listen,), daemon=True)
         self.listener.start()
         for fn in (self._transmit, self._decode):
@@ -172,6 +180,7 @@ class MeshLink:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     ack_window=self.window, frame_bytes=FRAME_BYTES, protocol=self.protocol,
+                    piggyback=self.piggyback, bundled_acks=self.bundled_acks,
                     oversized_frames=getattr(self.radio, "oversized_frames", 0),
                     peer_busy=self.peer_busy, queued_events=self.events.qsize(),
                     rssi=rssi, snr=snr,
@@ -181,16 +190,63 @@ class MeshLink:
                     role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")
 
     def _emit(self, seq, op, chunk=b""):
-        packet = HEADER.pack(b"PQ2", self.nonce, seq, op) + chunk
         with self.tx_lock:
-            self.radio.send(packet)
-            self.stats["tx_bytes"] += len(packet)
-            self.stats["tx_packets"] += 1
+            if chunk and self.pending_ack and seq <= 0xffff:
+                # Encode two absolute sequence numbers. Never wrap or infer
+                # acknowledgement from unrelated traffic or TLS contents.
+                seq = (seq << 16) | self.pending_ack[2]
+                op |= PIGGYBACK
+                self.pending_ack = None
+                self.bundled_acks += 1
+            elif not chunk and self.pending_ack and self.pending_ack[:2] == (seq, op):
+                self.pending_ack = None
+            self._send_packet(seq, op, chunk)
+
+    def _send_packet(self, seq, op, chunk=b""):
+        packet = HEADER.pack(b"PQ2", self.nonce, seq, op) + chunk
+        self.radio.send(packet)
+        self.stats["tx_bytes"] += len(packet)
+        self.stats["tx_packets"] += 1
+
+    def _receipt(self, base, op, last, size):
+        # A short final fragment is a chance to combine a reply with the
+        # receipt. Never hold up the next window of a long message.
+        if (self.piggyback and size < CHUNK and last <= 0xffff
+                and self.next_tx <= 0xffff):
+            with self.tx_lock:
+                delay = min(.8, self.ack_seconds / 4)
+                self.pending_ack = (base, op, last, time.monotonic()+delay)
+        else:
+            self._emit(base, op)
+
+    def _ack_timeout(self):
+        if not self.piggyback:
+            return .25
+        with self.tx_lock:
+            if self.pending_ack:
+                base, op, _, deadline = self.pending_ack
+                left = deadline - time.monotonic()
+                if left > 0:
+                    return min(.25, left)
+                self.pending_ack = None
+                self._send_packet(base, op)
+        return .25
+
+    def _complete_ack(self, last):
+        current = self.outgoing_window
+        if current is None:
+            if last == self.next_tx:
+                self.ack.set()
+        elif last == current[0] + current[1] - 1:
+            try:
+                current[2].put_nowait((1 << current[1]) - 1)
+            except queue.Full:
+                pass  # Same probe recovery as a dropped window ACK.
 
     def _listen(self):
         while not self.stopped.is_set():
             try:
-                packet, rssi, snr, _ = self.inbox.get(timeout=.25)
+                packet, rssi, snr, _ = self.inbox.get(timeout=self._ack_timeout())
             except queue.Empty:
                 continue
             if not HEADER.size <= len(packet) <= FRAME_BYTES:
@@ -207,11 +263,17 @@ class MeshLink:
             self.stats["rx_packets"] += 1
             self.stats["rx_bytes"] += len(packet)
             chunk = packet[HEADER.size:]
+            last = None
+            if op & PIGGYBACK:
+                op &= ~PIGGYBACK
+                if not self.piggyback or not chunk or op == 1:
+                    continue
+                seq, last = seq >> 16, seq & 0xffff
             if op > 1:
                 # The larger profile supports pairs during the TLS handshake.
                 # Only the TLS wire sees reassembled bytes before authentication.
                 if self.connected.is_set() or FRAME_BYTES == 208:
-                    self._receive_window(seq, op, chunk, (rssi, snr))
+                    self._receive_window(seq, op, chunk, (rssi, snr), last)
                 continue
             if (op == 0) != bool(chunk):
                 continue
@@ -220,14 +282,17 @@ class MeshLink:
                     self.ack.set()
                 continue
             if seq == self.next_rx and self.incoming_window is None:
+                if last is not None:
+                    self._complete_ack(last)
                 self.signal = (rssi, snr)
                 self.wire.sendall(chunk)
                 self.last_window = None
                 self.next_rx += 1
-            if seq == self.next_rx - 1 and self.last_window is None:
+                self._receipt(seq, 1, seq, len(chunk))
+            elif seq == self.next_rx - 1 and self.last_window is None:
                 self._emit(seq, 1)
 
-    def _receive_window(self, seq, op, chunk, signal):
+    def _receive_window(self, seq, op, chunk, signal, last=None):
         if op & 0xc0 == WINDOW_ACK:
             current = self.outgoing_window
             count, bits = ((op >> 4) & 3) + 1, op & 15
@@ -258,6 +323,8 @@ class MeshLink:
             return
         if parts[index] is not None and parts[index] != chunk:
             raise ValueError("Conflicting radio fragment")
+        if last is not None:
+            self._complete_ack(last)
         parts[index] = chunk
         bits = sum(1 << i for i, part in enumerate(parts) if part is not None)
         if bits == full:
@@ -266,7 +333,8 @@ class MeshLink:
             self.next_rx += count
             self.incoming_window = None
             self.last_window = base, count
-        if bits == full or op & ACK_REQUEST:
+            self._receipt(base, ack | full, base+count-1, len(parts[-1]))
+        elif op & ACK_REQUEST:
             self._emit(base, ack | bits)
 
     def _transmit(self):
@@ -381,9 +449,10 @@ class MeshLink:
 
     def _decode(self):
         ready = exact(self.app, 1)
-        if ready not in (b"\x01", b"\x03"):
+        if ready not in (b"\x01", b"\x03") and not (self.offer_piggyback and ready == b"\x83"):
             raise ConnectionError("TLS was not established")
-        self.protocol = 3 if ready == b"\x03" else 2
+        self.piggyback = ready == b"\x83"
+        self.protocol = 2 if ready == b"\x01" else 3
         self.setup_seconds = round(time.monotonic()-self.started, 1)
         self.connected.set()
         if self.protocol == 3:
