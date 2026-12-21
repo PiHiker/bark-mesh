@@ -450,6 +450,19 @@ class Pair(unittest.TestCase):
         e.chat("hello")
         e.radio.send.assert_called_once()
 
+    def test_preflight_write_failure_rolls_back_before_wallet_call(self):
+        import sqlite3
+        e = self.a
+        ident = e.start("send", 11)
+        e.db.execute("""CREATE TRIGGER fail_preflight BEFORE INSERT ON peer_preflight
+            BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END""")
+        with self.assertRaises(sqlite3.IntegrityError):
+            e.pay(e.get(ident), e.wallet.address())
+        self.assertEqual(e.get(ident)["state"], "offered")
+        self.assertFalse(e.db.in_transaction)
+        self.assertFalse(e.db.execute("SELECT * FROM payment_timing").fetchone())
+        e.wallet.send.assert_not_called()
+
     def test_timeout_after_submission_does_not_repay(self):
         a, b = self.a, self.b
         ref = a.start("send", 30)

@@ -39,7 +39,7 @@ class RecoveryTests(unittest.TestCase):
         self.sync = Mock()
         self.reopen()
         self.e.add(REF, "send", "pay", 17, self.now+900, ADDR, "uncertain")
-        self.e.db.execute("UPDATE payments SET fresh=1 WHERE id=?", (REF,))
+        self.e.db.execute("INSERT INTO peer_preflight VALUES (?)", (REF,))
         self.now += 60
 
     def reopen(self):
@@ -89,8 +89,11 @@ class RecoveryTests(unittest.TestCase):
         self.radio.send.assert_called_once()
 
     def test_legacy_unbound_payment_cannot_claim_history(self):
-        self.e.db.execute("ALTER TABLE payments DROP COLUMN fresh")
+        self.e.db.execute("DROP TABLE peer_preflight")
         self.reopen()
+        # The previous station uses positional inserts, including on rollback.
+        self.e.db.execute("INSERT INTO payments VALUES (?,?,?,?,?,?,?,NULL,?)",
+                         ("b"*32, "gift", "receive", 2, self.now+60, "", "available", self.now))
         for status in ("pending", "successful"):
             self.history = [movement(status=status)]
             self.now += 60

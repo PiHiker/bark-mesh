@@ -19,6 +19,7 @@ class Engine:
             CREATE UNIQUE INDEX IF NOT EXISTS destinations ON payments(address)
                 WHERE address != '';
             CREATE TABLE IF NOT EXISTS payment_timing (id TEXT PRIMARY KEY, started INTEGER);
+            CREATE TABLE IF NOT EXISTS peer_preflight (id TEXT PRIMARY KEY);
             CREATE TRIGGER IF NOT EXISTS time_submission AFTER UPDATE OF state ON payments
                 WHEN NEW.state='sending' AND NEW.role='pay'
                 BEGIN
@@ -39,10 +40,6 @@ class Engine:
             CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY, at INTEGER, direction TEXT, body TEXT);
         """)
-        # A legacy unbound send has no evidence that the destination was
-        # unused before submission. Never infer this from current history.
-        if "fresh" not in {r["name"] for r in self.db.execute("PRAGMA table_info(payments)")}:
-            self.db.execute("ALTER TABLE payments ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0")
         self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
         self.db.execute("UPDATE external_ark SET state='uncertain' WHERE state='sending'")
         self.external_review = None
@@ -113,8 +110,12 @@ class Engine:
             LIMIT 1""", (movement, peer, movement, external)).fetchone())
 
     def can_bind_peer(self, p, movement):
-        return ((p["movement"] == movement or (p["movement"] is None and p["fresh"]))
-                and self.debit_available(movement, peer=p["id"]))
+        if not self.debit_available(movement, peer=p["id"]):
+            return False
+        if p["movement"] is not None:
+            return p["movement"] == movement
+        # An older journal cannot prove freshness for an unbound send.
+        return bool(self.db.execute("SELECT 1 FROM peer_preflight WHERE id=?", (p["id"],)).fetchone())
 
     def external_activity(self):
         return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated FROM
@@ -333,12 +334,16 @@ class Engine:
         self.wallet.require_unused(address)
         if self.now() >= p["expires"] or not (self.radio.ready() or self.gateway and delivered):
             raise ValueError("Expired or disconnected")
-        # SQLite autocommit makes the reservation durable before calling Barkd.
-        changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?,fresh=1
-            WHERE id=? AND state=? AND expires>?""",
-            (address, self.now(), ident, p["state"], self.now()))
-        if changed.rowcount != 1:
-            raise ValueError("Already consumed")
+        # Keep the original payments layout readable by previous builds.
+        # Commit the reservation and its preflight evidence together before Barkd.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?
+                WHERE id=? AND state=? AND expires>?""",
+                (address, self.now(), ident, p["state"], self.now()))
+            if changed.rowcount != 1:
+                raise ValueError("Already consumed")
+            self.db.execute("INSERT INTO peer_preflight VALUES (?)", (ident,))
         self.publish_sending()
         try:
             movement = self.wallet.send(address, p["sats"])
