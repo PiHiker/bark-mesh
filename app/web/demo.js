@@ -64,6 +64,10 @@ function render() {
   const network=networkState(data,online);
   showNetwork(network,$("link"),data);
   $("chain").disabled=busy;
+  $("renew").disabled=busy;
+  const renewal=data[side].renewal?.state;
+  $("renew").textContent=renewal==="renewed"?"Renewed ✓":
+    ["pending","submitting","review"].includes(renewal)?"Check renewal":"Renew funds";
   const hybrid=network.hybrid;
   let ready=network.connected, updating=false;
   for (const k of ["a","b"]) {
@@ -135,9 +139,12 @@ function openDialog(action, payment=null) {
   pending=payment;
   const pair=mode==="pair", peer=label(other(side));
   const amount=["gift","send","request"].includes(mode);
-  const titles={pair:"Unlock demo",send:"Send to "+peer,request:"Request from "+peer,gift:"Gift to "+peer,
+  const titles={pair:"Unlock dashboard",send:"Send to "+peer,request:"Request from "+peer,gift:"Gift to "+peer,
+    renew:"Renew "+label(side)+" funds",status:"Renewal · "+label(side),
     pickup:"Pick up gift",approve:"Pay "+peer+"?"};
   const hints={pair:"Enter the one-use code from ./bm demo or the preview terminal. This browser controls both stations for one hour.",
+    renew:renewalDetails(payment),
+    status:renewalDetails(payment),
     send:"Pay from "+label(side)+" over Ark. Choose 1–100 Signet sats.",
     request:"Ask the other station to approve a payment to you. Choose 1–100 Signet sats.",
     gift:"The other station has 15 minutes to pick it up. Choose 1–100 Signet sats.",
@@ -145,7 +152,7 @@ function openDialog(action, payment=null) {
     approve:"Send "+sats(payment?.sats)+" from "+label(side)+" to "+peer+" on Signet."};
   $("title").textContent=titles[mode];
   $("hint").textContent=hints[mode].replaceAll("Signet",currency());
-  $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve"].includes(mode);
+  $("consent").hidden=data.network!=="mainnet" || !["send","gift","approve","renew"].includes(mode);
   $("understand").required=!$("consent").hidden;
   $("understand").checked=false;
   $("consent").lastChild.textContent=data.preview?" Confirm simulated Mainnet action.":" I confirm this Mainnet action uses real bitcoin.";
@@ -157,6 +164,7 @@ function openDialog(action, payment=null) {
   $("entry").required=pair||amount;
   $("quick").hidden=!amount;
   $("submit").textContent={pair:"Unlock",send:"Send sats",gift:"Drop gift",request:"Request sats",
+    renew:"Delegate renewal",status:"Close",
     approve:"Approve payment",pickup:"Pick up"}[mode];
   $("dialog").showModal();
   (pair||amount ? $("entry"):$("submit")).focus();
@@ -169,8 +177,16 @@ async function submit(action,value) {
   try {
     if(action==="pair") await post("pair",{code:value});
     else if(action==="lock") await post("lock",{});
-    else await post("action",{side,action,value,nonce:nonce(),network:data.network,
-      confirm:!$("consent").hidden && $("understand").checked?"MAINNET":null});
+    else {
+      const result=await post("action",{side,action,value,nonce:nonce(),network:data.network,
+        confirm:!$("consent").hidden && $("understand").checked?"MAINNET":null});
+      if(action==="renew") {
+        $("dialog").close();
+        await refresh();
+        tell(renewalDetails(result));
+        return;
+      }
+    }
     if(action==="chat") {
       $("body").value=drafts[side]="";
       $("body").focus();
@@ -189,6 +205,32 @@ async function submit(action,value) {
     render();
   }
 }
+function renewalDetails(info) {
+  if(!info) return "";
+  if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
+    info.new_expiry+" (previous earliest expiry "+info.expiry+").";
+  if(info.state==="empty") return "No spendable outputs to renew.";
+  if(info.state==="review") return "Result uncertain. Check the wallet before taking any further action.";
+  if(info.state!=="ready") return "Waiting for an Ark round. Checks continue every five minutes while connected.";
+  return info.count+" spendable output"+(info.count===1?"":"s")+" · "+sats(info.sats)+". Earliest expiry at block "+
+    info.expiry+" ("+(info.expiry-info.tip)+" blocks left). Authorize the Ark server to complete the round for all these outputs. Fees may reduce your balance. Keep the gateway available for follow-up checks.";
+}
+$("renew").onclick=async()=>{
+  if(!data?.unlocked) return openDialog("pair");
+  if(busy || !online) return;
+  const last=data[side].renewal;
+  const tracking=["pending","submitting","review"].includes(last?.state);
+  busy=true;
+  render();
+  let info;
+  try {
+    info=await post("action",{side,network:data.network,action:tracking?"refresh-status":"refresh-info",
+      value:null,nonce:nonce()});
+    await refresh();
+  } catch(e) {tell(e.message);}
+  finally {busy=false;render();}
+  if(info) openDialog(info.state==="ready"?"renew":"status",info);
+};
 for(const k of ["a","b"]) $(k).onclick=()=>switchTo(k);
 for(const op of ["send","request","gift"]) $(op).onclick=()=>openDialog(op);
 $("lock").onclick=()=>data?.unlocked?submit("lock"):openDialog("pair");
@@ -199,6 +241,8 @@ $("confirm").onsubmit=e=>{
   e.preventDefault();
   const text=$("entry").value;
   if(mode==="pair") return submit(mode,text);
+  if(mode==="status") return $("dialog").close();
+  if(mode==="renew") return submit(mode,pending.ticket);
   if(pending) return submit(mode,pending.id);
   if(!/^[1-9]\d{0,2}$/.test(text) || +text>100) {
     $("error").textContent="Choose 1–100 "+currency()+" sats.";

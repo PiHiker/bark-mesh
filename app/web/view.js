@@ -22,11 +22,17 @@ function station(side, network) {
   const sum = state => s?.payments.filter(p=>p.state===state).reduce((n,p)=>n+p.sats,0);
   const relay = s?.transport;
   const role = network[side];
+  const renewal=s?.renewal;
+  const renewed=renewal?.state==="renewed" && Number.isSafeInteger(renewal.new_expiry);
+  const renewalText=renewed?"Renewed · expires at block "+renewal.new_expiry:
+    renewal?.state==="review"?"Review renewal":renewal?.state==="pending"?"Awaiting renewal":
+    renewal?.state==="submitting"?"Checking submission":"No renewal tracked";
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}
     <span class="dot ${alive ? "ok":""}" title="${alive?"Current report":"Stale report"}"></span></div>
     <h2>${esc(name)}</h2><div class="amount">${num(alive?s?.balance:null)} <small>sats</small></div>
     <div class="detail" title="Recent BarkMesh transfers in sats, excluding faucet funding">Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
+    <div class="detail">${renewalText}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
     <div class="detail">${relay ? num(relay.tx_packets)+" TX · "+num(relay.rx_packets)+" RX · "+num(relay.retries)+(relay.retries===1?" retry":" retries") :
       (s?.paired ? "Peer paired" : "Waiting for peer")}</div>`;
