@@ -124,7 +124,7 @@ function showNetwork(state, status, data) {
     " Both upstream services use TLS.";
   const summary=walletMode+". Station A, "+state.a+". Station B, "+state.b+". "+mode+".";
   map.dataset.mesh=connected?"up":"down";
-  map.dataset.flow=flow;
+  map.dataset.flow=route==="left" && flow?(flow==="forward"?"reverse":"forward"):flow;
   map.dataset.route=route;
   map.setAttribute("aria-label",summary+" Expand route");
   if (map.dataset.graphic!==graphic+walletMode) {
@@ -139,7 +139,7 @@ function showNetwork(state, status, data) {
     map.onclick=()=>panel.showModal();
   }
   find("expandedRoute").dataset.mesh=map.dataset.mesh;
-  find("expandedRoute").dataset.flow=flow;
+  find("expandedRoute").dataset.flow=map.dataset.flow;
   find("linkHealth").textContent=connected?["a","b"].map(k=>stationHealth(k,data[k].transport))
     .filter(Boolean).join("  /  "):"";
   status.classList.toggle("ok", connected);
