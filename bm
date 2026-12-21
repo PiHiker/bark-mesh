@@ -1,6 +1,28 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+if [ "${1:-}" = test ]; then
+    # Run the fixtures with their own temporary state, independent of the host profile.
+    export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="app:output/relay-libs:test"
+    export MESH_TLS="${MESH_TLS:-$PWD/output/mesh-tls}" BM_NETWORK=signet BM_EGRESS=tor
+    unset SIGNET_PUBLIC_PROBE TOR_SOCKS PREVIEW_PROGRESS LINK_MODE
+    if [ ! -x "$MESH_TLS" ]; then
+        echo "Build output/mesh-tls first. See the README test instructions." >&2
+        exit 1
+    fi
+    python3 -c 'import grpc, google.protobuf'
+    python3 -m unittest discover -s test
+    node --test test/network.test.js
+    python3 test/measure.py
+    for chain in signet mainnet; do
+        set -- -f compose.yaml
+        if [ "$chain" = mainnet ]; then set -- "$@" -f compose.mainnet.yaml; fi
+        docker compose --env-file .env.example "$@" config -q
+        docker compose --env-file .env.example "$@" -f compose.gateway.yaml config -q
+    done
+    echo "All four Compose profiles validated"
+    exit
+fi
 chain=signet
 profile=direct
 if [ -f .bm-network ]; then read -r chain profile < .bm-network; fi
@@ -35,7 +57,7 @@ case "${1:-}" in
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | doctor | compose | demo | verify | a|b status|sync|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend [args...]" >&2
+    *) echo "Usage: $0 network | doctor | compose | demo | verify | test | a|b status|sync|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend [args...]" >&2
        exit 2 ;;
 esac
 shift
