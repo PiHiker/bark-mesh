@@ -66,6 +66,19 @@ class PackingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.encode(r.ARK+name, b"", self.meta)
 
+    def test_conditional_status_only_uses_spare_bytes(self):
+        r = self.relay
+        last = bytes(1024)
+        for size, used in ((100, True), (121, False), (r.LIMIT-14, False)):
+            raw = bytes(size)
+            req = r.encode(r.ROUND_STATUS, raw, self.meta)
+            wire, prior = r.conditional_status(req, last)
+            self.assertEqual(prior is not None, used)
+            self.assertEqual(r.fragments(len(wire)), r.fragments(len(req)))
+            self.assertEqual(r.decode_call(wire,None)[:2], (r.ROUND_STATUS, raw))
+        with self.assertRaises(ValueError):
+            r.decode_call(bytes([r.CONDITIONAL_STATUS])+bytes(33), None)
+
     def test_read_header_fallback(self):
         r = self.relay
         for method, size, meta in (

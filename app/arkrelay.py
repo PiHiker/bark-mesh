@@ -12,7 +12,7 @@ import zlib
 
 import grpc
 
-from meshlink import RESULT, FAILURE, PACKED_RESULT, LIMIT, CHUNK, MESSAGE, ReconnectingLink
+from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, LIMIT, CHUNK, MESSAGE, ReconnectingLink
 from vtxocache import IncomingOutputs, output_list
 from routes import checked_host, network
 
@@ -31,6 +31,7 @@ ROUND_STATUS = ARK + "RoundParticipationStatus"
 METHOD_BY_CODE = dict(enumerate(METHODS, 1))
 METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
 METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
+CONDITIONAL_STATUS = 28
 CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
                    rb"tx/[0-9a-f]{64}/(?:raw|status|outspend/[0-9]{1,6})|block/[0-9a-f]{64}/header)")
 STATUS = {code.value[0]: code for code in grpc.StatusCode}
@@ -261,6 +262,26 @@ def decode(data, recent=None):
     return method, payload, metadata
 
 
+def conditional_status(request, previous):
+    # The signed query is always delivered. A digest can use spare space in
+    # the request without costing a fragment. No new data enters the cache.
+    if (previous is not None and fragments(len(previous)) > 1
+            and len(request)+32 <= LIMIT and fragments(len(request)+32) == fragments(len(request))):
+        return bytes([CONDITIONAL_STATUS])+hashlib.sha256(previous).digest()+request[1:], previous
+    return request, None
+
+
+def decode_call(data, recent):
+    digest = None
+    if data[:1] == bytes([CONDITIONAL_STATUS]):
+        if not 32+META.size <= len(data) <= LIMIT:
+            raise ValueError("Invalid conditional status")
+        digest = data[1:33]
+        data = bytes([METHOD_CODE[ROUND_STATUS]]) + data[33:]
+    method, payload, metadata = decode(data, recent)
+    return method, payload, metadata, digest
+
+
 def chain_get(path):
     if not CHAIN.fullmatch(path):
         raise ValueError("Unsupported chain request")
@@ -292,12 +313,15 @@ def gateway(link):
                 if data.startswith(b"\x00"):
                     response = chain_get(data[1:])
                 else:
-                    method, payload, metadata = decode(data, recent)
+                    method, payload, metadata, digest = decode_call(data, recent)
                     name = method.split("/")[-1]
                     response = channel.unary_unary(method)(payload, metadata=metadata, timeout=30)
                     if method in REGISTRATIONS:
                         recent.remember(payload)
-                    op, response = encode_reply(method, response, recent)
+                    if digest is not None and hashlib.sha256(response).digest() == digest:
+                        op, response = UNCHANGED, b""
+                    else:
+                        op, response = encode_reply(method, response, recent)
             except grpc.RpcError as err:
                 op, response = FAILURE, bytes([err.code().value[0]])
             except (OSError, ValueError, http.client.HTTPException):
@@ -323,6 +347,7 @@ class LocalArk(grpc.GenericRpcHandler):
         self.cache = {}
         self.recent = RecentRegistrations()
         self.registrations = {}
+        self.last_status = None
         self.guard = threading.Lock()
 
     def register_once(self, request):
@@ -362,6 +387,11 @@ class LocalArk(grpc.GenericRpcHandler):
                     if cached and cached[0] == request and cached[1] > time.monotonic():
                         return cached[2]
                 raw_size = len(payload)+META.size+request[2]
+                prior = None
+                if method == ROUND_STATUS:
+                    cached = self.last_status
+                    if cached and cached[0] > time.monotonic():
+                        request, prior = conditional_status(request, cached[1])
                 if method == READ:
                     request = compact_read(request)
                 print("Signet client", name, "raw", raw_size, "wire", len(request))
@@ -375,7 +405,14 @@ class LocalArk(grpc.GenericRpcHandler):
                     code = STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
                     context.abort(code, "Signet upstream error")
                 wire_size = len(result)
-                result = decode_reply(method, op, result, self.recent)
+                if op == UNCHANGED:
+                    if method != ROUND_STATUS or prior is None or result:
+                        raise ValueError("Unexpected status reference")
+                    result = prior
+                else:
+                    result = decode_reply(method, op, result, self.recent)
+                if method == ROUND_STATUS:
+                    self.last_status = (time.monotonic()+900, result)
                 if method in REGISTRATIONS:
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):

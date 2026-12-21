@@ -175,6 +175,44 @@ class RelayTest(unittest.TestCase):
                 self.assertLess(hot, cold)
             self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
 
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_status_always_polls_and_reduces_repeated_radio_reply(self):
+        from unittest.mock import patch
+        import arkrelay as relay
+        import grpc
+        response = bytes(range(256))*12
+        answers = [response, response, response[:-1]+b"z", response]
+        with patch.object(grpc, "secure_channel") as channel, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
+            rpc.side_effect = answers
+            a, b, paired = self.managed_pair(relay.attach)
+            server, chain = relay.start(a, 17871, 17872)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
+            def packets():
+                return sum(f[15] == 0 for f in b.current.radio.frames)
+            counts = []
+            with grpc.insecure_channel("127.0.0.1:17871") as c:
+                for i, expected in enumerate(answers):
+                    if i == 3:
+                        a.current.close()
+                        paired(1)
+                    start = packets()
+                    query = bytes(99) + bytes([i])
+                    result = c.unary_unary(relay.ROUND_STATUS)(query, metadata=meta, timeout=5)
+                    self.assertEqual(result, expected)
+                    self.assertEqual(rpc.call_args.args[0], query)
+                    counts.append(packets()-start)
+            self.assertEqual(rpc.call_count, 4)
+            print("Synthetic round response data packets", counts)
+            # The TLS helper may split a cold response across multiple records.
+            self.assertEqual(counts[1], 1)
+            for i in (0, 2, 3):
+                self.assertGreaterEqual(counts[i], relay.fragments(len(response)))
+
     def test_wrong_peer_fails_closed(self):
         self.pair(wrong=True)
         self.assertTrue(self.a.stopped.wait(4))
