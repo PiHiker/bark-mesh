@@ -30,6 +30,8 @@ ROUND_METHODS = tuple(ARK + m for m in (
     "NextRoundTime", "SubmitRoundParticipation", "RoundParticipationStatus",
     "RequestLeafVtxoCosign", "RequestForfeitNonces", "ForfeitVtxos"))
 ROUND_STATUS = ARK + "RoundParticipationStatus"
+FRESH_REPLIES = frozenset(ARK + m for m in (
+    "GetVtxo", "GetVtxosByIds", "RequestArkoorCosign", "RequestLeafVtxoCosign", "RequestForfeitNonces"))
 METHOD_BY_CODE = dict(enumerate(METHODS, 1))
 METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
 METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
@@ -251,24 +253,33 @@ def unpack_fresh(data, maximum):
     return inflate(data, maximum)
 
 
-def encode_reply(method, raw, recent):
+def encode_reply(method, raw, recent, *, protocol=2):
     if len(raw) > LIMIT:
         raise ValueError("Oversize response")
     if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
         packed = pack_fresh(raw)
         if fragments(len(packed)) < fragments(len(raw)):
             return PACKED_RESULT, packed
+    if protocol == 3 and method in FRESH_REPLIES and fragments(len(raw)) > 1:
+        # One independent stream per response. No dictionaries or retention.
+        packed = pack_fresh(raw)
+        if fragments(len(packed)) < fragments(len(raw)):
+            return FRESH_RESULT, packed
     return RESULT, raw
 
 
-def decode_reply(method, op, data, recent):
+def decode_reply(method, op, data, recent, *, protocol=2):
+    if len(data) > LIMIT:
+        raise ValueError("Oversize reply")
+    if protocol == 3 and op == FRESH_RESULT and method in FRESH_REPLIES:
+        return unpack_fresh(data, LIMIT)
     if op == PACKED_RESULT:
         if method != READ:
             raise ValueError("Unexpected compressed reply")
         data = unpack_fresh(data, LIMIT)
         if not recent.incoming.remember(data, allow_mixed=False):
             raise ValueError("Unexpected mailbox message")
-    elif op != RESULT or len(data) > LIMIT:
+    elif op != RESULT:
         raise ValueError("Bad RPC reply")
     elif method == READ and len(data) >= CHUNK:
         recent.incoming.remember(data)
@@ -909,7 +920,7 @@ def gateway(link):
                         op, response = status_reply(full, digest, last_status, protocol=link.protocol)
                         last_status = time.monotonic()+900, full
                     else:
-                        op, response = encode_reply(method, response, recent)
+                        op, response = encode_reply(method, response, recent, protocol=link.protocol)
             except TransactionTooLarge:
                 op, response = FAILURE, TX_SIZE_ERROR
             except grpc.RpcError as err:
@@ -997,7 +1008,7 @@ class LocalArk(grpc.GenericRpcHandler):
                     result = restore_status(op, result, prior, protocol=self.link.protocol)
                     self.last_status = (time.monotonic()+900, result)
                 else:
-                    result = decode_reply(method, op, result, self.recent)
+                    result = decode_reply(method, op, result, self.recent, protocol=self.link.protocol)
                 if method in REGISTRATIONS:
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):

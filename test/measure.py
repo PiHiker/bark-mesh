@@ -47,6 +47,11 @@ def examples():
 
     recent = rpc.RecentRegistrations()
     previous, new = PackingTests.related_outputs()
+    output_reply = previous+new
+    lookup = rpc.ARK+"GetVtxosByIds"
+    op, body = rpc.encode_reply(lookup,output_reply,recent,protocol=3)
+    assert rpc.decode_reply(lookup,op,body,recent,protocol=3)==output_reply
+    yield "Two outputs with shared history",len(output_reply),len(body)
     recent.remember(previous)
     packed = rpc.compact_rpc(rpc.encode(method, new, meta, recent))
     assert rpc.decode(packed, recent)[1] == new

@@ -542,6 +542,28 @@ class PackingTests(unittest.TestCase):
                 r.chain_get(path)
             response.read.assert_called_with(r.LIMIT-1)
 
+    def test_v3_ark_replies_use_independent_streams_only_for_a_fragment_win(self):
+        r = self.relay
+        recent = r.RecentRegistrations()
+        raw = b"".join(self.related_outputs())
+        for method in r.FRESH_REPLIES:
+            op, data = r.encode_reply(method, raw, recent, protocol=3)
+            self.assertEqual(op, r.FRESH_RESULT)
+            self.assertLess(r.fragments(len(data)), r.fragments(len(raw)))
+            self.assertEqual(r.decode_reply(method,op,data,recent,protocol=3), raw)
+            with self.assertRaises(ValueError):
+                r.decode_reply(method,op,data,recent,protocol=2)
+            self.assertEqual(r.encode_reply(method,raw,recent,protocol=2),(r.RESULT,raw))
+            for plain in (bytes(150), Random(88).randbytes(2048)):
+                self.assertEqual(r.encode_reply(method,plain,recent,protocol=3),(r.RESULT,plain))
+            for bad in (data[:-1],data+b"x",r.pack_fresh(bytes(r.LIMIT+1)),bytes(r.LIMIT+1)):
+                with self.assertRaises(ValueError):
+                    r.decode_reply(method,op,bad,recent,protocol=3)
+        for method in (r.POST, r.READ, r.ARK+"Handshake", r.REGISTRATIONS[0]):
+            with self.assertRaises(ValueError):
+                r.decode_reply(method,op,data,recent,protocol=3)
+        self.assertFalse(recent.entries or recent.incoming.entries)
+
     def test_fresh_streams_cross_a_fragment_boundary(self):
         r = self.relay
         part = Random(2).randbytes(125)
