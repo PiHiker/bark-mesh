@@ -528,6 +528,31 @@ class PackingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.decode(delta, b)
 
+    @staticmethod
+    def boundary_outputs():
+        from vtxocache import Outputs
+        rng = Random(775)
+        source = rng.randbytes(2600)
+        tail = rng.randbytes(560)[:406]
+        return [Outputs(vtxos=[raw]).SerializeToString() for raw in (source,source+tail)]
+
+    def test_raw_delta_crosses_a_packet_boundary(self):
+        r = self.relay
+        a,b = r.RecentRegistrations(),r.RecentRegistrations()
+        before,after = self.boundary_outputs()
+        a.remember(before)
+        b.remember(before)
+        baseline = len(a.delta(after))+14
+        data = r.encode(self.reg,after,self.meta,a)
+        self.assertEqual((r.fragments(baseline),r.fragments(len(data))),(4,3))
+        self.assertEqual(data[46],0)
+        self.assertEqual(r.decode(data,b)[1],after)
+        for bad in (data[:-1],data+b"extra",data[:14]+bytes(32)+data[46:]):
+            with self.assertRaises(ValueError):
+                r.decode(bad,b)
+        with self.assertRaises(ValueError):
+            r.decode(data,r.RecentRegistrations())
+
     def test_delta_rejects_confusion_corruption_and_large_expansion(self):
         import hashlib
         from vtxocache import Outputs

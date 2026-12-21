@@ -147,14 +147,16 @@ class RecentRegistrations:
         if len(encoded) <= 32:
             raise ValueError("Truncated registration commitment")
         sources = reversed(self.sources().items())
-        # The zlib stream selects its preset dictionary. Its checksum is only
-        # a hint. Require the full commitment before forwarding any bytes.
+        # A zero prefix selects raw DEFLATE. Verify the full commitment
+        # before forwarding any bytes, even if inflation succeeded.
+        compact = encoded[32] == 0
+        stream = encoded[33:] if compact else encoded[32:]
         for key, (created, source) in sources:
             if (time.monotonic()-created > 600 or hashlib.sha256(source).digest() != key
                     or not output_list(source)):
                 continue
             try:
-                raw = inflate(encoded[32:], maximum, source)
+                raw = inflate(stream, maximum, source, raw=compact)
             except ValueError:
                 continue
             if (delta_commitment(method, key, hashlib.sha256(raw).digest()) == encoded[:32]
@@ -263,7 +265,17 @@ def encode(method, payload, metadata, recent=None):
                 flag, best = REFERENCE, reference
             else:
                 delta = recent.delta(payload)
-                if delta and fragments(len(delta)+overhead-32) < min(
+                # A zlib preset stream includes two header bytes, the four
+                # byte dictionary ID and a four byte trailer. When these are
+                # the difference between N and N+1 fragments, keep the full
+                # commitment and mark just the inner DEFLATE stream.
+                if delta and fragments(len(delta)+overhead-41) < min(
+                        fragments(len(delta)+overhead-32), fragments(len(best)+overhead)):
+                    key, digest = HASHES.unpack_from(delta)
+                    index = next(code for code, name in COMPACT_DELTA.items() if name == method)
+                    flag = DELTA
+                    best = delta_commitment(method,key,digest)+bytes(1)+delta[HASHES.size+6:-4]
+                elif delta and fragments(len(delta)+overhead-32) < min(
                         fragments(len(delta)+overhead), fragments(len(best)+overhead)):
                     key, digest = HASHES.unpack_from(delta)
                     index = next(code for code, name in COMPACT_DELTA.items() if name == method)

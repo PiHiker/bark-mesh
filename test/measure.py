@@ -59,6 +59,13 @@ def examples():
     assert rpc.decode(packed,incoming)[1] == reorder
     yield "Reordered payment outputs", len(rpc.encode(method,reorder,meta)), len(packed)
 
+    before, after = PackingTests.boundary_outputs()
+    history = rpc.RecentRegistrations()
+    history.remember(before)
+    packed = rpc.encode(method,after,meta,history)
+    assert rpc.decode(packed,history)[1]==after
+    yield "Raw registration delta", len(history.delta(after))+14, len(packed)
+
     previous = Random(14).randbytes(3036)
     changed = previous[:-1]+bytes([previous[-1]^1])
     op, packed = rpc.status_reply(changed,rpc.status_digest(previous),(float("inf"),previous))
