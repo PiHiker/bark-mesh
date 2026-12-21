@@ -626,6 +626,58 @@ class PackingTests(unittest.TestCase):
         record.arkoor.vtxos.append(payload)
         return mailbox.SerializeToString(), record.arkoor.SerializeToString()
 
+    def test_mixed_selectors_round_trip_and_reject_stale_or_changed_context(self):
+        from itertools import permutations
+        from vtxocache import Outputs
+        r = self.relay
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        parts = [Random(i).randbytes(640) for i in range(8)]
+        for cache in (a, b):
+            for item in parts[:4]:
+                cache.incoming.remember(self.mailbox(item)[0])
+            for item in parts[4:]:
+                cache.remember(Outputs(vtxos=[item]).SerializeToString())
+        for method in r.REGISTRATIONS:
+            for left, right in permutations(range(8), 2):
+                if left < 4 and right < 4:
+                    continue
+                raw = Outputs(vtxos=[parts[left],parts[right]]).SerializeToString()
+                wire = r.compact_rpc(r.encode(method,raw,self.meta,a,protocol=3))
+                self.assertEqual(len(wire),36)
+                self.assertEqual(wire[0], r.METHOD_CODE[method] | r.MIXED_REFERENCE)
+                self.assertEqual(r.decode_call(wire,b,protocol=3)[:2],(method,raw))
+                with self.assertRaises(ValueError):
+                    r.decode(wire,b,protocol=2)
+        raw = Outputs(vtxos=[parts[0],parts[4]]).SerializeToString()
+        wire = r.compact_rpc(r.encode(self.reg,raw,self.meta,a,protocol=3))
+        legacy = r.compact_rpc(r.encode(self.reg,raw,self.meta,a,protocol=2))
+        self.assertEqual(r.decode(legacy,b)[1],raw)
+        self.assertGreater(r.fragments(len(legacy)),1)
+        for bad in (wire[:-2], wire[:-1]+wire[-2:-1], wire[:-2]+wire[-2:][::-1],
+                    wire[:2]+bytes(32)+wire[-2:],
+                    bytes([r.METHOD_CODE[r.POST]|r.MIXED_REFERENCE])+wire[1:]):
+            with self.assertRaises(ValueError):
+                r.decode(bad,b,protocol=3)
+        with patch("arkrelay.time.monotonic",return_value=10**12):
+            with self.assertRaises(ValueError):
+                r.decode(wire,b,protocol=3)
+        b.remember(Outputs(vtxos=[b"new"]).SerializeToString())
+        with self.assertRaises(ValueError):
+            r.decode(wire,b,protocol=3)
+
+    def test_mixed_form_keeps_all_original_mailbox_indices(self):
+        from vtxocache import Mailbox, Outputs
+        r = self.relay
+        cache = r.RecentRegistrations()
+        parts = [Random(i).randbytes(220) for i in range(64)]
+        mail = Mailbox()
+        mail.messages.add(checkpoint=1).arkoor.vtxos.extend(parts)
+        self.assertTrue(cache.incoming.remember(mail.SerializeToString()))
+        raw = Outputs(vtxos=[parts[63],parts[32]]).SerializeToString()
+        wire = r.encode(self.reg,raw,self.meta,cache,protocol=3)
+        self.assertEqual(wire[-2:],bytes([63,32]))
+        self.assertEqual(r.decode(wire,cache,protocol=2)[1],raw)
+
     def test_receive_then_register_with_exact_reference(self):
         r = self.relay
         a, b = r.RecentRegistrations(), r.RecentRegistrations()

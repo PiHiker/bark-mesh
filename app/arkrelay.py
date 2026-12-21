@@ -57,6 +57,7 @@ REGISTRATIONS = (ARK+"RegisterVtxoTransactions", ARK+"RegisterVtxos")
 PACKED = 128
 REFERENCE = 64
 DELTA = 32
+MIXED_REFERENCE = REFERENCE | DELTA
 HASHES = struct.Struct("!32s32s")
 # Two reserved method codes, valid only with the DELTA flag.
 COMPACT_DELTA = {29: REGISTRATIONS[0], 30: REGISTRATIONS[1]}
@@ -126,6 +127,10 @@ class RecentRegistrations:
             if key not in registrations or item[0] > registrations[key][0]:
                 registrations[key] = item
         return registrations
+
+    def registered_slots(self):
+        with self.lock:
+            return tuple(reversed(self.entries.values()))
 
     def delta(self, payload):
         """Only canonical output lists can seed this per-message encoder."""
@@ -270,7 +275,7 @@ def decode_reply(method, op, data, recent):
     return data
 
 
-def encode(method, payload, metadata, recent=None):
+def encode(method, payload, metadata, recent=None, *, protocol=2):
     agent = metadata.get("x-user-agent", "").encode("ascii")
     version = int(metadata.get("pver", 0))
     if method not in METHOD_CODE or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
@@ -288,8 +293,13 @@ def encode(method, payload, metadata, recent=None):
         if fragments(len(packed)+overhead) < fragments(len(best)+overhead):
             flag, best = PACKED, packed
         if recent is not None and fragments(len(best)+overhead) > 1:
+            # Preserve the mailbox-only encoding, including indices 32–63.
+            form = REFERENCE
+            if not reference and protocol == 3:
+                reference = recent.incoming.reference(payload, recent.registered_slots())
+                form = MIXED_REFERENCE
             if reference:
-                flag, best = REFERENCE, reference
+                flag, best = form, reference
             else:
                 delta = recent.delta(payload)
                 # A zlib preset stream includes two header bytes, the four
@@ -319,7 +329,7 @@ def encode(method, payload, metadata, recent=None):
     return META.pack(index, version, len(agent)) + agent + payload
 
 
-def decode(data, recent=None):
+def decode(data, recent=None, *, protocol=2):
     if data and data[0] in READ_HEADERS:
         data = READ_HEADERS[data[0]] + data[1:]
     elif len(data) >= 2 and data[1] in PUBLIC_HEADERS:
@@ -347,6 +357,10 @@ def decode(data, recent=None):
             raise ValueError("Unexpected registration delta")
         payload = (recent.restore_compact(method,payload,maximum) if compact
                    else recent.restore_delta(payload,maximum))
+    elif flag == MIXED_REFERENCE and protocol == 3:
+        if method not in REGISTRATIONS or recent is None:
+            raise ValueError("Unexpected mixed output reference")
+        payload = recent.incoming.expand(payload, maximum, recent.registered_slots())
     elif flag == REFERENCE:
         if recent is None:
             raise ValueError("Unexpected reference")
@@ -423,14 +437,14 @@ def conditional_status(request, previous):
     return request, None
 
 
-def decode_call(data, recent):
+def decode_call(data, recent, *, protocol=2):
     digest = None
     if data[:1] == bytes([CONDITIONAL_STATUS]):
         if not 32+2 <= len(data) <= LIMIT:
             raise ValueError("Invalid conditional status")
         digest = data[1:33]
         data = bytes([METHOD_CODE[ROUND_STATUS]]) + data[33:]
-    method, payload, metadata = decode(data, recent)
+    method, payload, metadata = decode(data, recent, protocol=protocol)
     return method, payload, metadata, digest
 
 
@@ -885,7 +899,7 @@ def gateway(link):
                 if data.startswith(b"\x00"):
                     op, response = relay_chain(link, data[1:])
                 else:
-                    method, payload, metadata, digest = decode_call(data, recent)
+                    method, payload, metadata, digest = decode_call(data, recent, protocol=link.protocol)
                     name = method.split("/")[-1]
                     response = channel.unary_unary(method)(payload, metadata=metadata, timeout=30)
                     if method in REGISTRATIONS:
@@ -955,7 +969,7 @@ class LocalArk(grpc.GenericRpcHandler):
             # Serialize cache selection through reply processing. A queued RPC
             # must not choose a dictionary that a preceding reply can evict.
             with self.exchange:
-                request = encode(method, payload, metadata, self.recent)
+                request = encode(method, payload, metadata, self.recent, protocol=self.link.protocol)
                 raw_size = len(payload)+META.size+request[2]
                 request = compact_rpc(request)
                 if len(request) > LIMIT:

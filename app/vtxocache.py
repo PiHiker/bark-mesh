@@ -82,22 +82,25 @@ class IncomingOutputs:
         # compression only to a batch made entirely of known payments.
         return len(payments) == len(batch.messages)
 
-    def _outputs(self, lifetime):
-        # Two bits select one of four recent mailbox entries, six select a
-        # VTXO within it. Never renumber slots when an entry expires.
+    def _outputs(self, lifetime, registered=None):
+        # The original form keeps all 64 indices. The mixed form uses the
+        # high bit to select registrations. Expiry never renumbers a slot.
         with self.lock:
             slots = list(reversed(self.entries.values()))
         now = time.monotonic()
-        for slot, (at, cached) in enumerate(slots):
-            if now-at <= lifetime:
-                for index, part in enumerate(Outputs.FromString(cached).vtxos[:64]):
-                    yield (slot << 6) | index, part
+        bits = 6 if registered is None else 5
+        for base, entries in ((0, slots), (128, registered or ())):
+            for slot, (at, cached) in enumerate(entries):
+                if now-at > lifetime or (base and not output_list(cached)):
+                    continue
+                for index, part in enumerate(Outputs.FromString(cached).vtxos[:1 << bits]):
+                    yield base | (slot << bits) | index, part
 
-    def reference(self, payload):
+    def reference(self, payload, registered=None):
         key = hashlib.sha256(payload).digest()
         with self.lock:
             at, cached = self.entries.get(key, (0, None))
-        if cached == payload and time.monotonic()-at <= 300:
+        if registered is None and cached == payload and time.monotonic()-at <= 300:
             return key
         if not output_list(payload):
             return None
@@ -105,16 +108,16 @@ class IncomingOutputs:
         if not 1 <= len(parts) <= 16 or len(set(parts)) != len(parts):
             return None
         selected = {}
-        for index, part in self._outputs(300):
+        for index, part in self._outputs(300, registered):
             selected.setdefault(part,index)
         if any(part not in selected for part in parts):
             return None
         return key+bytes(selected[part] for part in parts)
 
-    def expand(self, key, maximum):
+    def expand(self, key, maximum, registered=None):
         if 32 < len(key) <= 48:
             digest, order = key[:32], key[32:]
-            sources = dict(self._outputs(600))
+            sources = dict(self._outputs(600, registered))
             if len(set(order)) != len(order) or not all(i in sources for i in order):
                 raise ValueError("Missing incoming output")
             parts = [sources[i] for i in order]
@@ -124,7 +127,7 @@ class IncomingOutputs:
             if len(payload)>maximum or hashlib.sha256(payload).digest()!=digest:
                 raise ValueError("Mismatched incoming output selection")
             return payload
-        if len(key) != 32:
+        if registered is not None or len(key) != 32:
             raise ValueError("Bad incoming reference size")
         with self.lock:
             at, payload = self.entries.get(key, (0, None))

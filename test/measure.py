@@ -63,6 +63,13 @@ def examples():
     packed = rpc.compact_rpc(rpc.encode(method,reorder,meta,incoming))
     assert rpc.decode(packed,incoming)[1] == reorder
     yield "Reordered payment outputs", len(rpc.encode(method,reorder,meta)), len(packed)
+    change = Random(33).randbytes(640)
+    incoming.remember(Outputs(vtxos=[change]).SerializeToString())
+    mixed = Outputs(vtxos=[items[0],change]).SerializeToString()
+    legacy = rpc.compact_rpc(rpc.encode(method,mixed,meta,incoming))
+    packed = rpc.compact_rpc(rpc.encode(method,mixed,meta,incoming,protocol=3))
+    assert rpc.decode(packed,incoming,protocol=3)[1] == mixed
+    yield "Mailbox output with registered change", len(legacy), len(packed)
 
     before, after = PackingTests.boundary_outputs()
     history = rpc.RecentRegistrations()
