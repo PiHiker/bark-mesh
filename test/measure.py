@@ -156,7 +156,82 @@ def tip_exchange():
     return [n for q in replies for n in (len(q)+1,len(replies[q]))], wires
 
 
+def output_samples():
+    """Synthetic output lists with shared prefixes, middles or multiple outputs."""
+    from vtxocache import Outputs
+    rng = Random(775)
+    def wrap(*items):
+        return Outputs(vtxos=items).SerializeToString()
+    source, tail = rng.randbytes(2600), rng.randbytes(960)
+    for end in range(1,961):
+        yield wrap(source), wrap(source+tail[:end])
+    for end in range(1,481):
+        shared = rng.randbytes(2100+end)
+        previous = wrap(rng.randbytes(90)+shared+rng.randbytes(220))
+        yield previous, wrap(rng.randbytes(120)+shared+rng.randbytes(end))
+        yield None, wrap(shared+rng.randbytes(end),shared)
+
+
+def output_sweep():
+    """Compare only the DEFLATE settings. Both paths use the full codec."""
+    import zlib
+    from contextlib import redirect_stdout
+    from io import StringIO
+    from vtxocache import Mailbox
+
+    def baseline(data, overhead, source=None):
+        options = {} if source is None else {"zdict": source}
+        encoder = zlib.compressobj(level=9, **options)
+        return encoder.compress(data)+encoder.flush()
+
+    meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+    method = rpc.REGISTRATIONS[0]
+    query = rpc.encode(rpc.READ, bytes(128), meta, protocol=3, compact=True)
+
+    def sizes(previous, payload):
+        a, b = rpc.RecentRegistrations(), rpc.RecentRegistrations()
+        if previous:
+            a.remember(previous)
+            b.remember(previous)
+        data = rpc.encode(method, payload, meta, a, protocol=3, compact=True)
+        assert rpc.decode(data,b,protocol=3)[:2] == (method,payload)
+        lengths = [len(data)]
+        if previous:
+            request, local = rpc.conditional_mailbox(query,a)
+            original, remote = rpc.open_mailbox_request(request,b)
+            assert original == query and local and remote
+            box = Mailbox()
+            box.messages.add(checkpoint=42).arkoor.ParseFromString(payload)
+            mail = box.SerializeToString()
+            op, body = rpc.encode_reply(rpc.READ,mail,b,protocol=3,mailbox_sources=remote)
+            assert rpc.decode_reply(rpc.READ,op,body,a,protocol=3,mailbox_sources=local) == mail
+            lengths.append(len(body))
+        return lengths
+
+    print("Frame bytes | Message | Cases | Fewer fragments | More fragments | Net fragments saved")
+    for width in (200,208):
+        totals = [[0]*4 for _ in range(2)]
+        with patch.object(rpc,"CHUNK",width-16), redirect_stdout(StringIO()):
+            for previous,payload in output_samples():
+                with patch.object(rpc,"pack_outputs",baseline):
+                    ordinary = sizes(previous,payload)
+                candidate = sizes(previous,payload)
+                for row, before, after in zip(totals, ordinary, candidate):
+                    gain = rpc.fragments(before)-rpc.fragments(after)
+                    row[0] += 1
+                    row[1] += gain > 0
+                    row[2] += gain < 0
+                    row[3] += gain
+        for label, row in zip(("Registration","Mailbox reply"), totals):
+            print(width, label, *row, sep=" | ")
+            assert row[2] == 0
+
+
 if __name__ == "__main__":
+    import sys
+    if sys.argv[1:] == ["--output-sweep"]:
+        output_sweep()
+        raise SystemExit
     print("Message | Before (B) | After (B) | Minimum data fragments")
     original, packed = tip_exchange()
     print(f"Learned height and block ID | {sum(original)} | {sum(packed)} | "
