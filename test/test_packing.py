@@ -215,6 +215,46 @@ class PackingTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         r.unpack_chain(path,op,payload,raw,link=link)
 
+    def test_bundled_confirmations_use_fresh_reads_and_verify_on_a(self):
+        from types import SimpleNamespace
+        r = self.relay
+        path, body = funding_fixture(True)
+        first = r.HTTP_OK+funding_fixture()[1]
+        final = r.HTTP_OK+body
+        block = bytes.fromhex(json.loads(body)["status"]["block_hash"])
+        a,b = SimpleNamespace(), SimpleNamespace()
+        facts = [r.HTTP_OK+b"101",r.HTTP_OK+block.hex().encode()]
+        with patch.object(r,"chain_get",side_effect=[first]+[final,*facts]*2) as upstream:
+            def exchange(expected):
+                query, base = r.chain_query(a,path,bundle=True)
+                wire = r.relay_chain(b,query[1:])
+                stub = Mock()
+                reply = r.unpack_chain(path,*wire,base,link=stub)
+                self.assertEqual(reply,expected)
+                stub.call.assert_not_called()
+                r.remember_tx(a,path,reply)
+                return wire
+            exchange(first)
+            changed = exchange(final)
+            same = exchange(final)
+            self.assertEqual([c.args[0] for c in upstream.call_args_list],
+                [path]+[path,b"/blocks/tip/height",b"/block-height/100"]*2)
+            self.assertEqual(r.fragments(len(changed[1])),1)
+            self.assertEqual(len(same[1]),38)
+        for op, data, prev in [(r.UNCHANGED,b"",final),(r.RESULT,final,None),
+                               (r.PACKED_RESULT,changed[1][38:],first)]:
+            for tip,h in [(99,block),(10**8,block),(101,bytes(32))]:
+                bad = b"C"+r.CONFIRM.pack(op,tip,h)+data
+                with self.assertRaises(ValueError):
+                    r.unpack_chain(path,r.PACKED_RESULT,bad,prev)
+        for bad in [b"C", changed[1]+b"x",changed[1][38:],same[1]+b"x",
+                    b"C"+r.CONFIRM.pack(r.RESULT,101,block)+first]:
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path,r.PACKED_RESULT,bad,first)
+        for missing in [[final,b"\x01\x94"],[final,facts[0],b"\x01\x94"]]:
+            with patch.object(r,"chain_get",side_effect=missing),self.assertRaises(ValueError):
+                r.relay_chain(b,r.chain_query(a,path,bundle=True)[0][1:])
+
     def test_funding_query_cold_changed_unchanged_and_session_loss(self):
         from types import SimpleNamespace
         r = self.relay

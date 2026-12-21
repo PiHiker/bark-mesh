@@ -464,17 +464,19 @@ def remember_tx(link, path, response):
         link.last_tx = path, time.monotonic()+900, response
 
 
-def chain_query(link, path):
+def chain_query(link, path, *, bundle=False):
     if not TX_INFO.fullmatch(path):
         return b"\x00"+path, None
     previous = tx_reference(link, path)
     digest = hashlib.sha256(previous).digest() if previous else b""
-    return b"\x00\x01"+bytes.fromhex(path[4:].decode("ascii"))+digest, previous
+    tag = b"\x00\x02" if bundle else b"\x00\x01"
+    return tag+bytes.fromhex(path[4:].decode("ascii"))+digest, previous
 
 
 def relay_chain(link, query):
     previous = None
-    if query.startswith(b"\x01"):
+    bundle = query.startswith(b"\x02")
+    if bundle or query.startswith(b"\x01"):
         if len(query) not in (33,65):
             raise ValueError("Invalid transaction query")
         path = b"/tx/"+query[1:33].hex().encode("ascii")
@@ -485,6 +487,11 @@ def relay_chain(link, query):
         path = query
     response = chain_get(path)  # Every check goes upstream, even on a match.
     result = pack_chain(path, response, previous)
+    if bundle and response.startswith(HTTP_OK):
+        status = transaction_info(path, response[2:])["status"]
+        if status["confirmed"] and len(result[1])+CONFIRM.size+1 <= LIMIT:
+            tip, block = confirmation_data(status, chain_get)
+            result = bundle_confirmation(result, response, previous, tip, block)
     remember_tx(link, path, response)
     return result
 
@@ -516,20 +523,52 @@ def transaction_info(path, body):
     return tx
 
 
-def check_confirmation(link, status):
-    """Check consistency with fresh chain reads. The gateway remains trusted."""
-    if not status["confirmed"]:
-        return
+CONFIRM = struct.Struct("!BI32s")
+
+
+def confirmation_data(status, fetch):
+    """Fetch both fresh public chain facts, even for an unchanged transaction."""
     def read(path):
-        response = unpack_chain(path, *link.call(b"\x00"+path))
+        response = fetch(path)
         if not response.startswith(HTTP_OK):
             raise ValueError("Missing chain confirmation data")
         return response[2:].strip()
     height = status["block_height"]
     tip = read(b"/blocks/tip/height")
-    if not re.fullmatch(rb"[1-9][0-9]{0,7}", tip) or height > int(tip):
+    if not re.fullmatch(rb"[1-9][0-9]{0,7}", tip):
+        raise ValueError("Invalid chain height")
+    block = read(b"/block-height/"+str(height).encode())
+    if not re.fullmatch(rb"[0-9a-f]{64}", block):
+        raise ValueError("Invalid block hash")
+    return int(tip), bytes.fromhex(block.decode("ascii"))
+
+
+def bundle_confirmation(result, response, previous, tip, block):
+    op, data = result
+    if previous and op != UNCHANGED:
+        # The block hash must travel separately for A's comparison. Reuse that
+        # public value in a fresh dictionary to avoid sending it twice.
+        source = previous[2:]+TX_FIELDS+block.hex().encode("ascii")
+        encoder = zlib.compressobj(level=9, wbits=-15, zdict=source)
+        body = response[2:]
+        delta = b"d"+hashlib.sha256(body).digest()+encoder.compress(body)+encoder.flush()
+        if len(delta) < len(data):
+            op, data = PACKED_RESULT, delta
+    return PACKED_RESULT, b"C"+CONFIRM.pack(op,tip,block)+data
+
+
+def check_confirmation(link, status, facts=None):
+    """Check consistency on A. The gateway remains trusted for chain data."""
+    if not status["confirmed"]:
+        if facts is not None:
+            raise ValueError("Unexpected confirmation")
+        return
+    if facts is None:
+        facts = confirmation_data(status, lambda p: unpack_chain(p, *link.call(b"\x00"+p)))
+    tip, block = facts
+    if not status["block_height"] <= tip < 10**8:
         raise ValueError("Funding confirmation above the reported tip")
-    if read(b"/block-height/"+str(height).encode()) != status["block_hash"].encode():
+    if block.hex() != status["block_hash"]:
         raise ValueError("Funding confirmation does not match block at height")
 
 
@@ -576,6 +615,15 @@ def pack_chain(path, response, previous=None):
 def unpack_chain(path, op, response, previous=None, *, link=None):
     if len(response) > LIMIT or not CHAIN.fullmatch(path):
         raise ValueError("Invalid chain reply")
+    facts = None
+    if TX_INFO.fullmatch(path) and op == PACKED_RESULT and response.startswith(b"C"):
+        if len(response) < 1+CONFIRM.size:
+            raise ValueError("Truncated confirmation")
+        op, tip, block = CONFIRM.unpack_from(response,1)
+        facts = tip, block
+        response = response[1+CONFIRM.size:]
+        if op == RESULT and not response.startswith(HTTP_OK):
+            raise ValueError("Unexpected confirmation status")
     # PACKED_RESULT implies HTTP 200 for chain reads. All other statuses stay literal.
     if op == UNCHANGED:
         if not TX_INFO.fullmatch(path) or previous is None or response:
@@ -588,10 +636,14 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
             response = HTTP_OK + inflate(response[1:], TX_JSON_LIMIT, TX_FIELDS)
         elif TX_INFO.fullmatch(path) and response.startswith(b"H"):
             response = HTTP_OK + join_tx(path, response[1:])
-        elif TX_INFO.fullmatch(path) and response.startswith(b"D"):
+        elif TX_INFO.fullmatch(path) and response.startswith((b"D",b"d")):
             if previous is None or len(response) <= 33:
                 raise ValueError("Missing transaction history")
-            body = inflate(response[33:], TX_JSON_LIMIT, previous[2:]+TX_FIELDS)
+            compact = response.startswith(b"d")
+            if compact and not facts:
+                raise ValueError("Missing confirmation data")
+            source = previous[2:]+TX_FIELDS+(facts[1].hex().encode("ascii") if compact else b"")
+            body = inflate(response[33:], TX_JSON_LIMIT, source, raw=compact)
             if hashlib.sha256(body).digest() != response[1:33]:
                 raise ValueError("Transaction reconstruction failed")
             response = HTTP_OK + body
@@ -606,8 +658,8 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
         if len(response) > TX_JSON_LIMIT+2:
             raise TransactionTooLarge("Transaction exceeds the JSON limit")
         tx = transaction_info(path, response[2:])
-        if link is not None:
-            check_confirmation(link, tx["status"])
+        if link is not None or facts is not None:
+            check_confirmation(link, tx["status"], facts)
     if path.endswith(b"/header") and response.startswith(HTTP_OK):
         if not re.fullmatch(rb"[0-9a-fA-F]{160}", response[2:]):
             raise ValueError("Invalid Bitcoin header")
@@ -756,7 +808,7 @@ class LocalChain(BaseHTTPRequestHandler):
             link = self.server.link
             if isinstance(link, ReconnectingLink):
                 link = link.current
-            query, previous = chain_query(link, path)
+            query, previous = chain_query(link, path, bundle=True)
             reply = link.call(query)
             if TX_INFO.fullmatch(path) and reply == (FAILURE, TX_SIZE_ERROR):
                 # Signal the station even when Bark wraps the failed lookup

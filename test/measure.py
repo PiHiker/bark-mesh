@@ -75,6 +75,12 @@ def examples():
         op, packed = rpc.pack_chain(path, body, prior)
         assert rpc.unpack_chain(path, op, packed, prior) == body
         yield name, len(body), len(packed)
+    block = bytes.fromhex(json.loads(confirmed[2:])["status"]["block_hash"])
+    for name, prior in (("Bundled confirmation", initial), ("Bundled unchanged", confirmed)):
+        plain = rpc.pack_chain(path, confirmed, prior)
+        wire = rpc.bundle_confirmation(plain, confirmed, prior, 101, block)
+        assert rpc.unpack_chain(path, *wire, prior) == confirmed
+        yield name, len(confirmed), len(wire[1])
 
 
 if __name__ == "__main__":

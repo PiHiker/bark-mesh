@@ -446,9 +446,8 @@ class RelayTest(unittest.TestCase):
                         start = len(frames)
                         status = read(funding_path)["status"]
                         packets = [p for p in frames[start:] if len(p) > HEADER.size]
-                        # The confirmed update takes one packet, plus a fresh
-                        # height and block ID reply checked on Station A.
-                        self.assertEqual(len(packets), 3)
+                        # The fresh height and block ID share the confirmed reply.
+                        self.assertEqual(len(packets), 1 if status["confirmed"] else 3)
                         self.assertEqual(any(p[15] & WINDOW_DATA for p in packets),
                                          window == 4 and not status["confirmed"])
                         if not status["confirmed"]:
