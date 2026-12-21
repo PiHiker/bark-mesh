@@ -252,6 +252,27 @@ class PackingTests(unittest.TestCase):
                     r.relay_chain(None,bad)
             upstream.assert_not_called()
 
+    def test_interleaved_tip_reads_tolerate_one_miss_then_back_off(self):
+        r = self.relay
+        a = Mock()
+        reads = r.TipReads()
+        path = r.BLOCK_AT+b"123"
+        tip, block = r.HTTP_OK+b"123", r.HTTP_OK+b"ab"*32
+        a.call.side_effect=lambda req:r.relay_chain(None,req[1:])
+        with patch.object(r,"chain_get",side_effect=[tip]+[tip,block]*4+[tip]) as source:
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertIsNone(reads.read(a,path))
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip) # Isolated tip check.
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertIsNone(reads.read(a,b"/fee-estimates"))
+            self.assertIsNone(reads.read(a,r.BLOCK_AT+b"122"))
+            self.assertEqual(reads.read(a,path),block)
+            self.assertIsNone(reads.read(a,path))
+            for _ in range(3):
+                self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertEqual(source.call_count,10)
+            self.assertEqual(a.call.call_args.args[0],b"\x00"+r.short_path(r.TIP_HEIGHT))
+
     def test_tip_pair_is_one_use_exact_and_fresh(self):
         r = self.relay
         a = Mock()

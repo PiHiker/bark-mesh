@@ -568,17 +568,22 @@ class TipReads:
     def __init__(self):
         self.lock = threading.Lock()
         self.next_block = self.prefer = None
+        self.misses = 0
 
     def read(self, link, path):
         # A follow-up gets a one-use handoff, never a cached chain tip.
         with self.lock:
-            next_block, self.next_block = self.next_block, None
+            next_block = self.next_block
             paired = self.prefer is link
             if path == TIP_HEIGHT:
-                self.prefer = None
+                # Tolerate one isolated tip read, then stop fetching unused IDs.
+                if paired and self.misses >= 2:
+                    self.prefer, paired = None, False
+                self.misses = self.misses+1 if paired else 0
+                self.next_block = None
             elif (next_block and next_block[0] is link and path == next_block[1]
                   and time.monotonic() < next_block[2] and link.ready()):
-                self.prefer = link
+                self.prefer, self.misses, self.next_block = link, 0, None
                 return next_block[3]
         if path != TIP_HEIGHT:
             return None
