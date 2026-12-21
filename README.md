@@ -57,7 +57,9 @@ Both stations verified all four 11-sat transfers and their balances reconciled. 
 
 ### Compression on the bench
 
-**Four payments waiting in the inbox.** With matching registration history, a synthetic batch crossed a simulated radio link in **6 reply packets instead of 49** using the real hybrid TLS helper. A single receipt in the same test shrank from 335 to 285 bytes and still took two packets. [See all four batch sizes](CHANGELOG.md#compact-mailbox-replies).
+**Four messages in one mailbox reply.** Two physical Meshtastic radios exchanged the same synthetic batch twice. With matching history, compact encoding cut the reply from **49 data packets to 6**. Station A verified every byte in **9.77 seconds**, down from **73.38 seconds**. These times cover one mailbox read. [See the radio measurements](CHANGELOG.md#compact-replies-over-two-radios).
+
+Savings depend on what the stations already know. In the [offline comparison of four batch sizes](CHANGELOG.md#compact-mailbox-replies), a single receipt shrank from 335 to 285 bytes and still took two packets.
 
 **ArkFaucet to A.** In a separate test on physical radios, A verified a 500-sat Signet credit in **33 seconds**. Its registration fit in 34 bytes. This run used the earlier software, before the new compression tests. [Timing and renewal checks](CHANGELOG.md#arkfaucet-to-station-a).
 

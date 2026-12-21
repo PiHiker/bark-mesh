@@ -10,6 +10,8 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ### Afternoon
 
+- **Radio measurements.** A [four-message mailbox reply](#compact-replies-over-two-radios) took **6 data packets instead of 49** on two physical radios. A separate registration request went from two packets to one. Both comparisons used synthetic data.
+- **Gateway diagram.** The [off-grid cabin](docs/gateway-route.svg) shows where Station A signs locally and how Station B provides Internet access.
 - **Faucet receipt.** [Station A received 500 Signet sats in 33 seconds](#arkfaucet-to-station-a) through two physical radios. The existing build registered the output in 34 bytes. A later check found all five current outputs in one scheduled round.
 - **Mailbox compression.** Added [compact replies for one to four payments](#compact-mailbox-replies). In a synthetic four-payment batch with matching history, the real hybrid TLS helper sent **6 reply packets instead of 49** over simulated radios.
 - **DEFLATE.** Splitting blocks around repeated data saved [745 packets across 10,560 synthetic messages](#checking-packet-boundaries). The encoder keeps the original stream on a packet-count tie.
@@ -222,6 +224,21 @@ These synthetic messages each share 2,100 bytes with a different recent registra
 ```sh
 PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --mailbox-sweep
 ```
+
+### Compact replies over two radios
+
+**The compact reply used 88% fewer data packets.** Two physical Meshtastic radios on the bench exchanged the four-message sample above in a single hybrid TLS session. Each read sent the same 161-byte request. Station A reconstructed the full reply byte for byte with each encoding. The test used synthetic data with matching history, no wallets and no upstream connection.
+
+| Exchange in test order | Request data packets | Reply data packets | Total transmissions | Round trip |
+| --- | ---: | ---: | ---: | ---: |
+| Registration, previous (203 B) | 2 | 1 | 4 | 2.74 s |
+| Registration, split DEFLATE (160 B) | 1 | 1 | 3 | 2.30 s |
+| Mailbox, compact (1,059 B) | 1 | 6 | 10 | 9.77 s |
+| Mailbox, previous (9,286 B) | 1 | 49 | 64 | 73.38 s |
+
+Both radios used Medium Fast, 208-byte frames, a four-packet window and combined acknowledgements. Total transmissions include standalone acknowledgements. Neither radio retried a packet. Round trips start when A sends the request and stop when A verifies the response. Payment processing and pairing are outside this measurement.
+
+In the first session the test stopped waiting for the previous mailbox encoding after 55 seconds. We increased the test timeout and repeated all four exchanges. The table shows that complete run. The [registration comparison](#checking-packet-boundaries) used the same output in both requests.
 
 ### Two-radio compression comparison
 
