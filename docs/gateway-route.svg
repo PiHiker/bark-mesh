@@ -1,54 +1,123 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="720" height="928" viewBox="0 0 720 928" role="img" aria-labelledby="title description">
-  <title id="title">BarkMesh gateway mode</title>
-  <desc id="description">Station A signs locally. Its only upstream link is a paired Meshtastic radio. Station B forwards selected requests through Tor by default and returns the replies by radio.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="924" viewBox="0 0 600 616" role="img" aria-labelledby="title description">
+  <title id="title">BarkMesh radio links in Gateway mode and Mesh mode</title>
+  <desc id="description">In Gateway mode, A signs locally and has no Internet route. B relays its requests to Ark and Esplora. In Mesh mode both wallets reach those services independently. Both use hybrid TLS 1.3 over Meshtastic. The default Internet route uses Tor.</desc>
   <defs>
-    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#102d36"/><stop offset="1" stop-color="#08131d"/></linearGradient>
-    <pattern id="grid" width="26" height="26" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#558690" opacity=".26"/></pattern>
     <style>
-      text{font-family:system-ui,sans-serif;fill:#f3f9fc;font-size:22px}
-      .cap{font-size:17px;font-weight:700;letter-spacing:2.5px;fill:#7ce5c3}
-      .h{font-size:30px;font-weight:700}
-      .note{fill:#bdd1db;font-size:20px}
-      .edge{fill:none;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
-      .box{fill:#10222e;stroke-width:1.6}
-      .label{font-size:20px;fill:#a8d0df;font-weight:600}
+      text {font:500 20px system-ui,sans-serif;fill:#c8dde7;text-anchor:middle}
+      .heading {font-size:28px;font-weight:750;fill:#f6fcff}
+      .station {font-size:20px;font-weight:700}
+      .mint {fill:#87f3d3}
+      .blue {fill:#97d8ff}
+      .link {font-size:19px;font-weight:600;fill:#eef8fb}
+      .line {fill:none;stroke-linecap:round;stroke-linejoin:round}
     </style>
-    <g id="arrows" class="edge" stroke="#76dfc2">
-      <path d="M0 0v64m-7-57 7-7 7 7M-7 57l7 7 7-7"/>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#102333"/><stop offset=".65" stop-color="#123746"/><stop offset="1" stop-color="#1b505a"/>
+    </linearGradient>
+    <linearGradient id="case" x2=".25" y2="1">
+      <stop stop-color="#587088"/><stop offset="1" stop-color="#223849"/>
+    </linearGradient>
+    <linearGradient id="leather" x2="0" y2="1">
+      <stop stop-color="#50ddbd"/><stop offset="1" stop-color="#138578"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".3" y2="1">
+      <stop stop-color="#ffe998"/><stop offset="1" stop-color="#f79a2e"/>
+    </linearGradient>
+    <g id="fir" fill="#09232e">
+      <path d="M0 0l-6 13h3l-6 10h4l-7 11h10v6h4v-6h10L5 23h4L3 13h3z"/>
+    </g>
+    <g id="ridge">
+      <path d="M0 133l40-37 16 11 33-30 38 36 14-10 54 56H0z" fill="#235162"/>
+      <path d="M65 99l24-22 22 21-17-8-5 5-5-6zM26 109l14-13 15 12-16-5z" fill="#7aa7b2"/>
+      <path d="M0 113l30 19 26-10 56 33 49-28 42 44H0z" fill="#123b49"/>
+      <path d="M0 157q36-22 110 0t105 28H0z" fill="#09232e"/>
+      <use xlink:href="#fir" x="15" y="121"/><use xlink:href="#fir" x="33" y="114"/>
+      <use xlink:href="#fir" x="155" y="130"/><use xlink:href="#fir" x="169" y="144"/>
+      <g fill="#92dfda">
+        <circle cx="24" cy="80" r="1.6"/><circle cx="52" cy="58" r="1.2"/>
+        <circle cx="120" cy="40" r="1.3"/><circle cx="157" cy="84" r="1.5"/>
+        <path d="M87 37l1.5 4.5L93 43l-4.5 1.5L87 49l-1.5-4.5L81 43l4.5-1.5z"/>
+      </g>
+    </g>
+    <g id="scene">
+      <rect width="572" height="246" rx="18" fill="url(#sky)"/>
+      <use xlink:href="#ridge"/><use xlink:href="#ridge" transform="translate(572) scale(-1 1)"/>
+      <path d="M0 181q80-16 154 0t132 0 132 0 154 0v47q0 18-18 18H18q-18 0-18-18z" fill="#0a202c"/>
+      <rect width="572" height="246" rx="18" fill="none" stroke="#345465"/>
+    </g>
+    <g id="radio">
+      <g class="line" stroke-width="3.2" stroke="currentColor">
+        <path d="M-9-8q-8 8 0 16m18-16q8 8 0 16M-15-14q-13 14 0 28m30-28q13 14 0 28"/>
+      </g>
+      <circle r="4.3" fill="currentColor"/>
+    </g>
+    <g id="wallet">
+      <ellipse cx="89" cy="176" rx="62" ry="8" fill="#071a24"/>
+      <use xlink:href="#radio" x="119" y="74" color="#86ebd6"/>
+      <path d="M119 83v25" class="line" stroke="#bad0dc" stroke-width="6"/>
+      <rect x="87" y="94" width="13" height="12" rx="2" fill="#8baabc"/>
+      <rect x="79" y="101" width="55" height="72" rx="9" fill="url(#case)" stroke="#accadc" stroke-width="2.5"/>
+      <rect x="86" y="110" width="41" height="22" rx="4" fill="#091e2a"/>
+      <path d="M94 124v-4m7 4v-7m7 7v-10m7 10v-13" stroke="#6df2d0" stroke-width="4"/>
+      <path d="M106 144h18m-18 7h18m-18 7h18" stroke="#071e2c" stroke-width="3" stroke-linecap="round"/>
+      <rect x="36" y="125" width="62" height="49" rx="7" fill="#12423f" stroke="#70ddbd" stroke-width="2"/>
+      <circle cx="60" cy="121" r="22" fill="url(#gold)" stroke="#ffe0a0" stroke-width="2"/>
+      <path d="M54 109v23m-4-21h12c10 0 10 10 0 10h-7 8c11 0 11 10 0 10H50m8-25v5m6-5v5m-6 20v5m6-5v5" class="line" stroke="#91450f" stroke-width="3.5"/>
+      <rect x="36" y="135" width="66" height="40" rx="7" fill="url(#leather)" stroke="#92f5d6" stroke-width="2"/>
+      <path d="M43 143h48m-48 25h48" stroke="#12746c" stroke-width="1.7" stroke-dasharray="4 3"/>
+      <rect x="79" y="147" width="26" height="16" rx="5" fill="#114b50" stroke="#95efd7" stroke-width="1.7"/>
+      <circle cx="87" cy="155" r="3" fill="#ffdc8e"/>
+    </g>
+    <g id="gateway">
+      <ellipse cx="89" cy="176" rx="65" ry="8" fill="#071a24"/>
+      <use xlink:href="#radio" transform="translate(71 84) scale(1.4)" color="#9cddff"/>
+      <path d="M47 164l24-72 22 72m-35-33 28 21H51l29-34H62l22 17H57" class="line" stroke="#c0e6fa" stroke-width="3.5"/>
+      <path d="M100 117v40m38-44v40" stroke="#8eb8d6" stroke-width="5" stroke-linecap="round"/>
+      <path d="M65 152l14-16h58l10 16" fill="#79abcd" stroke="#b7dcf0" stroke-width="2" stroke-linejoin="round"/>
+      <rect x="63" y="149" width="86" height="26" rx="6" fill="url(#case)" stroke="#aad6ef" stroke-width="2.5"/>
+      <circle cx="76" cy="162" r="3.2" fill="#81ffd6"/><circle cx="87" cy="162" r="3.2" fill="#81ffd6"/>
+      <path d="M107 162h30" stroke="#0b2335" stroke-width="6" stroke-linecap="round"/>
+      <path d="M111 162h21" stroke="#96dafe" stroke-width="2" stroke-dasharray="3 3"/>
+    </g>
+    <g id="air">
+      <path d="M173 116h76m74 0h76" stroke="#7edacb" stroke-dasharray="6 6" stroke-width="2.5"/>
+      <path d="M179 110l-7 6 7 6m214-12 7 6-7 6" stroke="#7edacb" class="line" stroke-width="3"/>
+      <use xlink:href="#radio" x="286" y="116" color="#7edacb"/>
+      <text x="286" y="90" class="link">Meshtastic</text>
     </g>
   </defs>
-  <rect width="720" height="928" rx="28" fill="url(#sky)"/>
-  <rect width="720" height="928" rx="28" fill="url(#grid)"/>
-  <text x="44" y="50" class="cap">BARKMESH   /   GATEWAY MODE</text>
-  <text x="44" y="100" class="h" style="font-size:36px">One wallet, one radio link</text>
-  <rect x="38" y="136" width="644" height="144" rx="22" class="box" stroke="#499d8c"/>
-  <circle cx="108" cy="208" r="40" fill="#193e3c"/>
-  <text x="108" y="219" text-anchor="middle" class="h" style="fill:#78e6be">A</text>
-  <text x="176" y="182" class="h">Mesh-only wallet</text>
-  <text x="176" y="220">Bark signs on Station A.</text>
-  <text x="176" y="253" class="note">No Internet route or proxy socket.</text>
-  <use href="#arrows" x="108" y="299"/>
-  <text x="176" y="325" class="label">Meshtastic · hybrid TLS 1.3</text>
-  <text x="176" y="355" class="note">Requests and replies travel by radio.</text>
-  <rect x="38" y="382" width="644" height="144" rx="22" class="box" stroke="#548bb6"/>
-  <circle cx="108" cy="454" r="40" fill="#203e58"/>
-  <text x="108" y="465" text-anchor="middle" class="h" style="fill:#a2d4ff">B</text>
-  <text x="176" y="428" class="h">Radio gateway</text>
-  <text x="176" y="466">B forwards allowed calls.</text>
-  <text x="176" y="499" class="note">It never needs A’s signing keys.</text>
-  <use href="#arrows" x="108" y="545"/>
-  <text x="176" y="571" class="label">Tor by default · TLS to each service</text>
-  <text x="176" y="601" class="note">Direct Internet requires explicit opt-in.</text>
-  <rect x="38" y="628" width="644" height="204" rx="22" class="box" stroke="#556779"/>
-  <g class="edge" stroke="#eec27a">
-    <circle cx="108" cy="686" r="24"/><ellipse cx="108" cy="686" rx="10" ry="24"/>
-    <path d="M84 686h48M89 672h38M89 700h38"/>
-    <path d="m108 755 25 13-25 13-25-13zM83 780l25 13 25-13M83 792l25 13 25-13"/>
+  <rect width="600" height="616" rx="22" fill="#081723"/>
+  <path d="M24 39l12-21 8 14 5-8 9 15H24z" stroke="#83ebcb" class="line" stroke-width="3"/>
+  <text x="69" y="38" class="heading" style="text-anchor:start;font-size:24px">BarkMesh</text>
+  <g transform="translate(316 29)" stroke="#87f3d3" class="line" stroke-width="2.6">
+    <rect x="-10" y="-2" width="20" height="14" rx="3"/><path d="M-6-2v-5a6 6 0 0 1 12 0v5M0 4v3"/>
   </g>
-  <text x="176" y="680" class="h">Ark server</text>
-  <text x="176" y="713" class="note">Cosigning, mailbox and delegated rounds</text>
-  <path d="M70 733h580" stroke="#344855"/>
-  <text x="176" y="775" class="h">Bitcoin chain data</text>
-  <text x="176" y="808" class="note">Read-only Esplora requests</text>
-  <text x="360" y="887" class="label" text-anchor="middle">A receipt comes from Bark’s wallet history.</text>
+  <text x="578" y="36" style="text-anchor:end;font-size:19px">Hybrid TLS 1.3 required</text>
+  <g transform="translate(14 58)">
+    <use xlink:href="#scene"/>
+    <text x="286" y="32" class="heading">Gateway mode</text>
+    <text x="286" y="58">Only B has Internet access.</text>
+    <use xlink:href="#wallet"/><use xlink:href="#gateway" x="394"/>
+    <use xlink:href="#air"/>
+    <text x="286" y="155" class="link">Wallet requests</text>
+    <text x="286" y="178" class="link">and replies</text>
+    <text x="89" y="209" class="station mint">A · Wallet</text>
+    <text x="89" y="233">Mesh only</text>
+    <text x="483" y="209" class="station blue">B · Gateway</text>
+    <text x="483" y="233">Mesh + Tor</text>
+  </g>
+  <g transform="translate(14 316)">
+    <use xlink:href="#scene"/>
+    <text x="286" y="32" class="heading">Mesh mode</text>
+    <text x="286" y="58">Each wallet connects to Ark.</text>
+    <use xlink:href="#wallet"/><use xlink:href="#wallet" x="394"/>
+    <use xlink:href="#air"/>
+    <text x="286" y="155" class="link">Chat, offers and</text>
+    <text x="286" y="178" class="link">payment notices</text>
+    <text x="89" y="209" class="station mint">A · Wallet</text>
+    <text x="89" y="233">Mesh + Tor</text>
+    <text x="483" y="209" class="station blue">B · Wallet</text>
+    <text x="483" y="233">Mesh + Tor</text>
+  </g>
+  <text x="300" y="596">Tor is the default route to Ark and Esplora.</text>
 </svg>
