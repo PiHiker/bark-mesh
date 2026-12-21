@@ -18,6 +18,7 @@ test("the reported roles select the uplink", () => {
   d.egress="tor";
   assert.equal(state({...d,egress:"direct"},true).b,"Mesh + Internet");
   const first=state(d,true);
+  assert.equal(first.walletMode,"Gateway mode");
   assert.equal(first.a,"Mesh only");
   assert.equal(first.b,"Mesh + Tor");
   assert.equal(first.route,"right");
@@ -38,6 +39,7 @@ test("stale transport or failed browser polls dim the link", () => {
   assert.equal(state(d,true).mode,"Pairing radios…");
   d.b=null;
   assert.equal(state(d,true).route,"unknown");
+  assert.equal(state(d,true).walletMode,"Route unknown");
   assert.equal(state(d,true).b,"Route unknown");
   d.a=null;
   assert.equal(state(d,true).connected,false);
@@ -54,6 +56,7 @@ test("both uplinks require an explicit direct profile", () => {
   d.a.transport=d.b.transport={role:"direct",at:500,status:"hybrid"};
   const direct=state(d,true);
   assert.equal(direct.route,"direct");
+  assert.equal(direct.walletMode,"Mesh mode");
   assert.equal(direct.a,"Mesh + Tor");
   assert.equal(direct.b,direct.a);
   assert.equal(direct.hybrid,true);

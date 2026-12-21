@@ -1,6 +1,9 @@
 .scenery{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:22px 16px;gap:16px;background:linear-gradient(#0c1a23e0,#0c1a2399),url(/ridge.svg) center bottom/cover no-repeat}
 .map{width:100%;max-width:345px;text-align:left}
 .routeStack{display:grid;align-content:center;width:100%;text-align:left;color:var(--ink)}
+.walletMode{font-size:17px;margin-bottom:10px;color:var(--ink)}
+#linkHealth{color:var(--mint);font-variant-numeric:tabular-nums}
+#linkHealth:empty{display:none}
 .hop{display:flex;gap:15px;align-items:center;--accent:var(--mint);min-height:58px}
 .hop.second{--accent:#94cdff}.hop.proxy{--accent:#cfb3ff}.hop.services{--accent:#ffcd81}
 .hop i{border:1px solid var(--accent);display:grid;place-items:center;flex:none;background:#132733;border-radius:16px;width:52px;height:52px;color:var(--accent)}
