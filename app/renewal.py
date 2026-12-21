@@ -267,6 +267,8 @@ class Renewal:
         else:
             state = "review"
         self.store(state, before, summary)
+        if state != row["state"] or state not in ACTIVE:
+            self.wallet.report_due = 0
         return self.report()
 
     def tick(self):
@@ -276,6 +278,8 @@ class Renewal:
         row = self.row()
         if not row or row["state"] not in ACTIVE or self.e.now() < row["due"]:
             return False
-        self.retry = self.e.now()+300
-        self.poll()
+        try:
+            self.poll()
+        finally:
+            self.retry = self.e.now()+300
         return True

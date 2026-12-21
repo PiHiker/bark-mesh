@@ -54,7 +54,9 @@ def snapshot(e, balance, full=False):
             p["state"] = "expired"
         transfers.append(p)
     events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
+    pending = getattr(e.wallet, "pending_round", None)
     return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
+                pending_round=pending if type(pending) is int and pending >= 0 else None,
                 renewal=e.renewal.report() if hasattr(e, "renewal") else {"state":"idle"},
                 profile=os.getenv("LINK_MODE", "direct"), network=network(), egress=egress(),
                 payments=transfers, events=events, external=e.external_activity() if network()=="signet" else [])
@@ -238,9 +240,8 @@ def run():
     bind_pair(e)
     e.renewal = Renewal(e)
     e.record("Station started")
-    balance = None
-    recovery = Recovery(e, lambda: export(e, balance)) if offline else None
-    refresh_at = export_at = sync_at = notice_at = 0
+    recovery = Recovery(e, lambda: export(e, e.wallet.last_balance)) if offline else None
+    export_at = sync_at = notice_at = 0
     with selectors.DefaultSelector() as listeners:
         for path in (CONTROL, "/report/demo.sock"):
             Path(path).unlink(missing_ok=True)
@@ -259,48 +260,45 @@ def run():
                         e.receive(*event)
                 except Exception as exc:
                     failure(e, "Packet", exc)
-                export_at = refresh_at = 0
+                export_at = 0
             for selected, _ in listeners.select(0.2):
                 client, _ = selected.fileobj.accept()
                 with client:
                     control(e, client, selected.data)
-                export_at = refresh_at = 0
+                export_at = 0
             now = time.monotonic()
             if now >= notice_at:
                 e.flush_notice()
                 notice_at = now + 15
             try:
                 if e.renewal.tick():
-                    export_at = refresh_at = 0
+                    export_at = 0
             except Exception as exc:
                 failure(e, "Renewal check", exc)
                 export_at = 0
             if recovery:
                 try:
                     if recovery.run():
-                        export_at = refresh_at = 0
+                        export_at = e.wallet.report_due = 0
                 except Exception as exc:
                     failure(e, "Recovery", exc)
-                    export_at = refresh_at = 0
-            if now >= sync_at and not offline:
+                    export_at = 0
+            if time.monotonic() >= sync_at and not offline:
                 try:
                     e.sync()
                 except Exception as exc:
                     failure(e, "Sync", exc)
-                sync_at = now + 30
-                refresh_at = 0
-            if now >= refresh_at and (not offline or radio.ready()):
+                sync_at = time.monotonic() + 30
+            if not offline or radio.ready():
                 try:
-                    balance = e.wallet.balance()
+                    if e.wallet.update_report():
+                        export_at = 0
                 except Exception as exc:
-                    balance = None
                     failure(e, "Balance", exc)
-                # The offline wallet may ask Esplora for a chain tip during a
-                # balance refresh. Commands and incoming messages also refresh it.
-                refresh_at = now + (5 if balance is None else 300 if offline else 30)
-                export_at = 0
+                    export_at = 0
+            now = time.monotonic()
             if now >= export_at:
-                export(e, balance)
+                export(e, e.wallet.last_balance)
                 export_at = now + 3
 
 

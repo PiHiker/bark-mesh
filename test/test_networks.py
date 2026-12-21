@@ -9,6 +9,32 @@ from station import bind_pair, demo_command, command
 
 
 class Networks(unittest.TestCase):
+    @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a")
+    @patch("bark.time.monotonic")
+    def test_passive_balance_interval_and_live_spending_checks(self, clock):
+        wallet = Bark()
+        clock.return_value = 110
+        wallet.call = Mock(side_effect=lambda path: {"network":"signet"} if path=="wallet/ark-info"
+                           else {"spendable_sat":0,"pending_in_round_sat":500})
+        self.assertTrue(wallet.update_report())
+        self.assertEqual((wallet.last_balance,wallet.pending_round),(0,500))
+        clock.return_value = 409
+        self.assertFalse(wallet.update_report())
+        self.assertEqual(wallet.call.call_count,2)
+        clock.return_value = 410
+        self.assertTrue(wallet.update_report())
+        self.assertEqual(wallet.balance(),0)
+        self.assertEqual(wallet.call.call_count,6)
+        del wallet.call
+        with patch("bark.http.client.HTTPConnection",side_effect=TimeoutError):
+            with self.assertRaises(TimeoutError):
+                wallet.call("wallet/sync/mailbox",{})
+            with self.assertRaises(TimeoutError):
+                wallet.update_report()
+            self.assertIsNone(wallet.last_balance)
+            self.assertFalse(wallet.update_report())
+            self.assertEqual(wallet.report_due,710)
+
     def test_external_signet_history_preserves_individual_movements(self):
         wallet = Bark()
         address = "tark1"+"q"*165

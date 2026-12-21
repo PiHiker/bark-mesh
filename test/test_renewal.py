@@ -44,6 +44,21 @@ class RenewalTests(unittest.TestCase):
         return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":self.tip},
                 "wallet/vtxos":self.outputs, "history":self.history, "wallet/rounds":self.rounds}[path]
 
+    def test_slow_failed_check_waits_five_minutes_from_completion(self):
+        self.job.start()
+        self.time += 300
+        def slow():
+            self.time += 375
+            raise TimeoutError()
+        self.job.poll = Mock(side_effect=slow)
+        with self.assertRaises(TimeoutError):
+            self.job.tick()
+        self.time += 299
+        self.assertFalse(self.job.tick())
+        self.time += 1
+        with self.assertRaises(TimeoutError):
+            self.job.tick()
+
     def test_dropped_reply_restart_and_verification(self):
         self.lost = True
         self.assertEqual(command(self.e, ["refresh-info"])["expiry"], 450)

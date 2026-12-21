@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 import re
+import time
 from urllib.parse import urlencode
 from routes import network, address_prefix, checked_host
 
@@ -20,8 +21,16 @@ def signet_destination(address):
 
 
 class Bark:
+    # Only the passive dashboard can reuse a balance. A spend always calls
+    # balance() directly and checks the wallet again.
+    last_balance = pending_round = None
+    report_due = 0
+
     def call(self, path, body=None):
-        offline = os.getenv("LINK_MODE") == "hybrid" and os.getenv("SIDE") == "a"
+        if path in ("wallet/send", "wallet/sync", "wallet/sync/mailbox",
+                    "wallet/refresh/delegated/vtxos"):
+            self.report_due = 0
+        offline = self.mesh_only()
         conn = http.client.HTTPConnection("127.0.0.1", 3535, timeout=590 if offline else 18)
         try:
             conn.request("GET" if body is None else "POST", "/api/v1/" + path,
@@ -53,7 +62,28 @@ class Bark:
 
     def balance(self):
         self.check_network()
-        return self.call("wallet/balance")["spendable_sat"]
+        result = self.call("wallet/balance")
+        self.last_balance = result["spendable_sat"]
+        self.pending_round = result.get("pending_in_round_sat")
+        self.report_due = time.monotonic() + (300 if self.mesh_only() else 30)
+        return self.last_balance
+
+    @staticmethod
+    def mesh_only():
+        return os.getenv("LINK_MODE") == "hybrid" and os.getenv("SIDE") == "a"
+
+    def update_report(self):
+        if time.monotonic() < self.report_due:
+            return False
+        try:
+            self.balance()
+        except Exception as exc:
+            self.last_balance = self.pending_round = None
+            # A local socket can take a few seconds to start after pairing.
+            delay = 300 if self.mesh_only() and not isinstance(exc, ConnectionRefusedError) else 5
+            self.report_due = time.monotonic() + delay
+            raise
+        return True
 
     def address(self):
         self.check_network()
