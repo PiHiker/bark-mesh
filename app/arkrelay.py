@@ -230,11 +230,22 @@ def inflate(payload, maximum, source=None, *, raw=False):
     return data
 
 
+def pack_fresh(data):
+    # Zero cannot start a zlib stream. Keep a literal marker for older replies.
+    return b"\x00" + zlib.compress(data, 9, wbits=-15)
+
+
+def unpack_fresh(data, maximum):
+    if data.startswith(b"\x00"):
+        return inflate(data[1:], maximum, raw=True)
+    return inflate(data, maximum)
+
+
 def encode_reply(method, raw, recent):
     if len(raw) > LIMIT:
         raise ValueError("Oversize response")
     if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
-        packed = zlib.compress(raw, 9)
+        packed = pack_fresh(raw)
         if fragments(len(packed)) < fragments(len(raw)):
             return PACKED_RESULT, packed
     return RESULT, raw
@@ -244,7 +255,7 @@ def decode_reply(method, op, data, recent):
     if op == PACKED_RESULT:
         if method != READ:
             raise ValueError("Unexpected compressed reply")
-        data = inflate(data, LIMIT)
+        data = unpack_fresh(data, LIMIT)
         if not recent.incoming.remember(data, allow_mixed=False):
             raise ValueError("Unexpected mailbox message")
     elif op != RESULT or len(data) > LIMIT:
@@ -746,7 +757,7 @@ def pack_chain(path, response, previous=None):
             return PACKED_RESULT, bytes.fromhex(body.decode("ascii"))
         if chain_json(path):
             # Each response gets a fresh dictionary. No shared state or reserialization.
-            packed = zlib.compress(body, 9)
+            packed = pack_fresh(body)
             if fragments(len(packed)) < fragments(len(response)):
                 return PACKED_RESULT, packed
     return RESULT, response
@@ -788,7 +799,7 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
                 raise ValueError("Transaction reconstruction failed")
             response = HTTP_OK + body
         elif chain_json(path):
-            response = HTTP_OK + inflate(response, LIMIT-2)
+            response = HTTP_OK + unpack_fresh(response, LIMIT-2)
         else:
             raise ValueError("Invalid chain encoding")
     elif op != RESULT:

@@ -464,6 +464,26 @@ class PackingTests(unittest.TestCase):
                 r.chain_get(path)
             response.read.assert_called_with(r.LIMIT-1)
 
+    def test_fresh_streams_cross_a_fragment_boundary(self):
+        r = self.relay
+        part = Random(2).randbytes(125)
+        mail, _ = self.mailbox(part+part)
+        rates = json.dumps({str(n):round(1+25/n,3) for n in range(1,30)},separators=(",",":")).encode()
+        for body in (mail,rates):
+            wrapped = zlib.compress(body,9)
+            wire = r.pack_fresh(body)
+            self.assertEqual((r.fragments(len(wrapped)),r.fragments(len(wire))),(2,1))
+            for frame in (wrapped,wire):
+                self.assertEqual(r.unpack_fresh(frame,len(body)),body)
+                for bad in (frame[:-1],frame+b"x",frame+frame):
+                    with self.assertRaises(ValueError):
+                        r.unpack_fresh(bad,len(body))
+                with self.assertRaises(ValueError):
+                    r.unpack_fresh(frame,len(body)-1)
+        op, packed = r.encode_reply(r.READ,mail,r.RecentRegistrations())
+        self.assertEqual(r.fragments(len(packed)),1)
+        self.assertEqual(r.decode_reply(r.READ,op,packed,r.RecentRegistrations()),mail)
+
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay
         tx = b"/tx/" + b"a"*64

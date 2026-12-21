@@ -552,7 +552,7 @@ class RelayTest(unittest.TestCase):
         data = Random(3).randbytes(2500)
         reply, _ = PackingTests.mailbox(data+data[:512])
         op, body = arkrelay.encode_reply(arkrelay.READ, reply, arkrelay.RecentRegistrations())
-        self.assertEqual(len(body), 2575)
+        self.assertEqual(len(body), 2570)
         for width, expected in ((1,15),(2,8),(3,5),(4,4)):
             self.window_pair(width)
             self.a.waiters[3] = queue.Queue(1)
