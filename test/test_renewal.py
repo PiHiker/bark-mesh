@@ -75,6 +75,9 @@ class RenewalTests(unittest.TestCase):
         self.tip = 450
         with self.assertRaisesRegex(ValueError, "unexpired"):
             self.job.start(ticket)
+        expired = self.job.preview(browser=True)
+        self.assertEqual(expired["state"], "expired")
+        self.assertNotIn("ticket", expired)
         self.assertFalse(self.submissions)
         self.outputs = [self.coin("old", 500)]
         self.job.start()

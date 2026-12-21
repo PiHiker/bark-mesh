@@ -272,6 +272,8 @@ function renewalDetails(info) {
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
+  if(info.state==="expired") return "The earliest expiry was block "+info.expiry+
+    ". The reported tip is "+info.tip+". Check the wallet before proceeding.";
   if(info.state==="review") return "Result uncertain. Check the wallet before taking any further action.";
   if(info.state==="rejected") return "Bark rejected this renewal. Review your available funds.";
   if(info.state==="abandoned") return "The operator cleared renewal tracking.";

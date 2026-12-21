@@ -109,11 +109,17 @@ class Renewal:
             return self.report()
         coins, info = self.inspect()
         if browser:
+            self.review = None
+        if not coins:
+            return dict(info, state="empty")
+        if info["expiry"] <= info["tip"]:
+            return dict(info, state="expired")
+        if browser:
             ticket = secrets.token_hex(16)
             self.review = (ticket, coins, self.e.now()+300)
             info["ticket"] = ticket
             info["expires"] = self.review[2]
-        return dict(info, state="ready" if info["count"] else "empty")
+        return dict(info, state="ready")
 
     def start(self, ticket=None):
         if self.active():
