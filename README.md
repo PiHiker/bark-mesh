@@ -1,136 +1,175 @@
 # BarkMesh
 
-**A self-hosted Bitcoin Signet demo for chat, payments and gift pickup over Meshtastic.** Connect two [Bark](https://gitlab.com/ark-bitcoin/bark) wallets by radio. In gateway mode, one station reaches Ark through the other station's Internet connection.
+**Run a Bark wallet over a Meshtastic radio link.** Station A can sign a Bitcoin payment locally, ask an Ark server to cosign, and collect incoming payments without an Internet route of its own. Station B carries selected wallet requests to the Internet and returns the replies by radio.
 
-> Experimental software for disposable Signet funds only. Never import a real wallet. The two stations exchange messages in both directions. Gateway mode still needs an online peer.
+[Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Renew expiring funds](#renew-expiring-funds) · [Compression results](CHANGELOG.md#compression-progress) · [Changelog](CHANGELOG.md)
 
-[Changelog and upgrade notes](CHANGELOG.md) · [MIT license](LICENSE)
+> **Experimental. Start with Signet.** Mainnet uses real bitcoin. The delegated renewal path has simulated test coverage. A complete funded renewal over physical radios still needs verification. Keep an independent recovery and maintenance plan.
 
-## Try it without hardware
+## Gateway mode
 
-With Python 3.13, run this from the project root.
+<p align="center">
+  <img src="docs/gateway-route.svg" width="720" alt="Station A signs locally and talks to Station B over encrypted Meshtastic radio. Station B forwards approved requests over Tor by default to Ark and Esplora. Replies return over the same path.">
+</p>
+
+[Open the full-size diagram](docs/gateway-route.svg)
+
+### What actually travels over the radio?
+
+Imagine Station A is at a cabin with a radio and no Internet connection. A user wants to pay Station B.
+
+1. **Ask for an address.** A sends the offer over Meshtastic. B's wallet returns a fresh Ark address.
+2. **Sign locally.** A's [Bark](https://gitlab.com/ark-bitcoin/bark) wallet prepares the payment. Its Ark and chain clients talk to adapters on loopback.
+3. **Cross the radio link.** BarkMesh packs the allowed requests, encrypts them with hybrid TLS and splits them into acknowledged radio packets. B forwards the requests to fixed upstream services.
+4. **Bring the answer back.** A receives the cosigning and delivery responses through the mesh. The dashboard checks the two wallets' histories for a matching debit and receipt.
+
+The same path can carry mailbox reads, registration of received outputs, selected Bitcoin chain queries and delegated round requests. A two-way link is essential. If B loses Internet access, the stations can still chat while paired. Wallet operations requiring Ark must wait.
+
+### Two wallet modes, one radio security policy
+
+**Hybrid TLS 1.3 is mandatory for all BarkMesh application traffic in both modes.** There is no downgrade to a Meshtastic-only session.
+
+| Wallet mode | Station A | Station B | What crosses the mesh |
+| --- | --- | --- | --- |
+| **Gateway** | Loopback and radio only | Radio and upstream access | Chat, offers, addresses, receipts and A's supported wallet requests and replies |
+| **Direct wallets** | Own upstream access | Own upstream access | Chat, offers, addresses and payment notices |
+
+Both modes check the pinned Meshtastic peer, require PKI-encrypted radio packets and authenticate both TLS endpoints with separate certificates. TLS uses hybrid X25519MLKEM768 key agreement. Certificate authentication uses Ed25519. Bitcoin and Ark signatures remain classical.
+
+The upstream route is a separate choice. **Tor is the default** for public Ark and Esplora endpoints. Both wallet modes can use it. The gateway terminates the radio TLS session and can see relayed requests, so choose a trusted gateway. Signing material stays with the local wallet. The two containers in this demo share a host, whose administrator remains trusted.
+
+## Try the preview
+
+No radios, Docker, wallet files or Internet connection are needed. Use Python 3.13 from the project root.
 
 ```sh
 PYTHONPATH=app PREVIEW_PROGRESS=1 python3 test/preview.py
 ```
 
-Open [the local demo](http://127.0.0.1:18780/), select **Unlock**, and enter the temporary code printed in the terminal. Switch between **A** and **B** to play both sides. The preview uses simulated balances and a sample progress display. Omit `PREVIEW_PROGRESS=1` to start an empty conversation. Stopping the process discards the preview.
+Open [Chat](http://127.0.0.1:18780/) and use the one-time code printed in the terminal. The preview uses simulated balances. Select Signet or Mainnet to switch between independent demo wallets. Select **View route** on a phone or expand the diagram on a larger screen. The [monitor](http://127.0.0.1:18780/monitor) shows both sides.
 
-| Action | What happens |
+| Try it | What to expect |
 | --- | --- |
-| Chat | The other station receives a short message. |
-| Send | The recipient returns a fresh Ark address. The sender's Bark wallet submits the payment. |
-| Request | The recipient supplies an amount and address. The payer must approve. |
-| Gift | The sender offers an amount with an expiry. Pickup returns the recipient's address to the sender, who must still be available and funded. |
+| Chat | Switch from A to B to read the incoming message. |
+| Send | B returns an address. A pays and both histories provide receipts. |
+| Receive | B requests a payment. A reviews and approves it. |
+| Gift | A offers an amount. B chooses **Pick up** before it expires. |
+| Renew funds | Review the amount and earliest expiry before delegating a round. |
 
-A gift is an offer. It does not reserve funds or put a spendable secret on the mesh. If a payment stalls, check both wallets before trying again. Transport acknowledgements measure radio delivery. Only the wallet histories establish payment status.
+A gift is an expiring offer. The sender must still be available and funded at pickup. No bearer secret or pre-funded voucher is broadcast. Leave out `PREVIEW_PROGRESS=1` to rehearse with two independently connected simulated wallets and an empty conversation.
 
-## Gateway mode
+## Run the gateway
 
-```mermaid
-flowchart LR
-    subgraph A["Station A · mesh only"]
-        WA["Bark A"] <-->|loopback| SA["Ark and chain adapters"]
-        SA <--> RA["Radio A"]
-    end
-    RA <-->|"Meshtastic + hybrid TLS"| RB["Radio B"]
-    subgraph B["Station B · mesh and Internet"]
-        RB <--> SB["Gateway"]
-        SB <-->|loopback| WB["Bark B"]
-    end
-    SB <-->|"Allowed RPCs and chain reads"| NET["Signet Ark and chain services"]
-    WB <--> NET
-```
+Use a dedicated Linux host with Bash, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
 
-A's Bark daemon shares its station's loopback-only network namespace. B forwards specific Ark calls and read-only chain requests to fixed services. B can see relayed application data. Each wallet signs locally. The optional overlay uses TLS 1.3 with X25519MLKEM768 key agreement and Ed25519 certificates for mutual authentication. This is hybrid key agreement. Certificate signatures and Bitcoin signatures remain classical.
-
-**Direct mode** runs both wallets online. Meshtastic carries chat, offers, requests, addresses and notices. The gateway profile also carries A's supported wallet traffic. Neither profile implements a complete offline Bitcoin node or automatic VTXO renewal.
-
-## Set up a disposable pair
-
-Use Linux, Bash, Docker Compose v2 with `!reset` support and two PKI-capable Meshtastic radios. Match the radios' regional settings, modem preset and channel configuration. Check local radio rules and keep both devices under your control. The example uses group 20 for serial access. Adjust it in `compose.yaml` to match the device group on your host.
+### 1. Choose the upstream route
 
 ```sh
 umask 077
 cp .env.example .env
-sudo install -d -m 0700 -o 10001 -g 10001 data/{a,b}/{wallet,state,report}
 ```
 
-Set `RADIO_A` and `RADIO_B` in `.env` to the two stable USB device paths. Keep `DASH_IP` on loopback. Start with the direct profile for initial wallet creation. Both daemons have network access during setup.
+Set the two local USB paths in `.env`. Use one of the following upstream policies.
+
+| Setting | Behavior |
+| --- | --- |
+| `BM_EGRESS=tor` | Set `TOR_SOCKS` to a comma-separated list of trusted private IPv4 and port pairs, each in `IP:port` form. Tor resolves the public destination. Failure stops the request if no configured proxy succeeds. |
+| `BM_EGRESS=direct` | Explicitly allow the broker to contact public services and resolve their names directly. This removes Tor privacy. Hybrid radio TLS stays mandatory. |
+
+Use actual Tor SOCKS5 services on a trusted private network. A generic SOCKS proxy does not guarantee a Tor exit. The broker never retries an established application stream on a different proxy. Wallet containers have only loopback interfaces. Fixed local listeners carry the original TLS streams over Unix sockets to the broker. Only the broker receives the proxy list.
+
+### 2. Prepare fresh Signet wallets and transport identities
+
+Start with both wallets using their own upstream connections to initialize the demo. Run `./bm compose` for all Compose operations so the selected network and profile stay consistent.
 
 ```sh
-docker compose build dashboard
-docker compose up -d bark-a bark-b
-docker compose run --rm --no-deps -T station-a identify.py
-docker compose run --rm --no-deps -T station-b identify.py
-```
-
-Read each radio locally. Set `NODE_A` and `PIN_A` to A's node number and public identity fingerprint. Repeat for B. Compose cross-connects the peer pins. Keep the output private. Close other serial applications before running a station.
-
-Create two fresh Signet wallets **once**. Skip creation if the wallets already exist.
-
-```sh
-docker compose run --rm --no-deps -T station-a -c 'from bark import Bark; Bark().create()'
-docker compose run --rm --no-deps -T station-b -c 'from bark import Bark; Bark().create()'
-```
-
-For optional test funding, `fund.py --request-1000-signet` requests test sats from [ArkFaucet](https://arkfaucet.com/) for a fresh, empty wallet. Run it in place of the creation command's `-c` argument and Python expression. This shares a fresh Signet address with the service. Check availability and limits first. Check wallet history if the response is uncertain.
-
-```sh
-docker compose up -d --no-deps station-a station-b dashboard
-./bm a status
-./bm b status
-./bm a probe
-./bm demo
-```
-
-Once the peers are paired, open [the dashboard](http://127.0.0.1:8780/) or [the monitor](http://127.0.0.1:8780/monitor). The one-use code expires after five minutes and opens one browser session for an hour. Anyone with an unlocked session can operate both wallets within the demo's 1–500 sat limit. The monitor exposes balances and activity even when locked. Keep the HTTP service private.
-
-## Switch to the gateway
-
-Finish any outstanding transfers first. Build the gateway and provision a fresh transport pair once. Existing transport directories cause provisioning to stop.
-
-```sh
-docker build -f Dockerfile.gateway -t barkmesh-gateway:trial .
-sudo install -d -m 0700 -o 10001 -g 10001 data/transport
+./bm network signet direct
+sudo install -d -m 0700 -o 10001 -g 10001 data/{a,b}/{wallet,state,report} data/transport
+./bm compose build broker station-a
 docker run --rm --network none --read-only --cap-drop ALL \
   -v "$PWD/data/transport:/pair" --entrypoint /usr/local/bin/mesh-tls \
   barkmesh-gateway:trial provision /pair
-docker compose stop station-a station-b bark-a
-export COMPOSE_FILE=compose.yaml:compose.gateway.yaml
-docker compose config -q
-docker compose up -d --no-build bark-b station-b station-a dashboard
-docker compose up -d --no-build bark-a
+./bm compose up -d --no-build bark-a bark-b
+./bm compose run --rm --no-deps -T station-a identify.py
+./bm compose run --rm --no-deps -T station-b identify.py
+```
+
+Provision once. Never overwrite an existing pair. Enter each radio's own node number and public identity fingerprint in `NODE_A`, `PIN_A`, `NODE_B` and `PIN_B` in `.env`. Compose supplies the opposite pin to each peer. Keep the output private. Close other serial applications.
+
+Create two **new, empty Signet wallets only**. Skip these commands for existing wallets.
+
+```sh
+./bm compose run --rm --no-deps -T station-a -c 'from bark import Bark; Bark().create()'
+./bm compose run --rm --no-deps -T station-b -c 'from bark import Bark; Bark().create()'
+```
+
+Optional Signet funding is available through `fund.py --request-1000-signet` in place of the Python command. This requests funds from [ArkFaucet](https://arkfaucet.com/) and discloses a new test address to the service. Check wallet history after an uncertain result. The faucet is disabled on Mainnet.
+
+### 3. Give A a radio-only route
+
+Finish pending actions before switching. The gateway overlay removes A's upstream listeners, points its Ark and Esplora clients at local adapters, and waits for a fresh authenticated radio link before starting Bark A.
+
+```sh
+./bm compose down
+./bm network signet gateway
+./bm compose up -d --no-build
 ./bm verify
 ./bm demo
 ```
 
-Keep `COMPOSE_FILE` set in each shell while using this mode. Allow time for the handshake. `./bm verify` checks network isolation and the current link report. `./bm a sync` asks Bark to sync through the configured path. Check both histories for a completed payment.
+Open [Chat](http://127.0.0.1:8780/) or the [read-only monitor](http://127.0.0.1:8780/monitor) on the host. The one-time code lasts five minutes and opens a one-hour session controlling both stations. The monitor displays balances and activity while locked. Keep the dashboard on loopback.
 
-## Airtime and recovery
+`./bm verify` checks local isolation, configured routing and link freshness. It cannot confirm a Tor exit or prove a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
 
-A 200-byte application packet leaves 184 bytes after fragment headers. An unpadded TLS record carrying one application frame can fit 153 payload bytes in one fragment. The link retries missing fragments and reconnects after failure. An uncertain payment is reconciled against wallet history. The demo does not automatically repeat a spend.
+### 4. Choose a network
 
-The hybrid profile packs long chat directly as UTF-8 and encodes the address suffix in five-bit symbols, preserving its checksum. Known mailbox read headers can use a one-byte code while leaving the request body intact. Selected registration data can reuse recent outputs from the same session. Run matching versions on both stations. The two peers do not negotiate these encodings separately.
+Signet is the default. The preview selector switches simulated networks immediately. On a deployed station the selector shows the host commands for a controlled switch. The browser cannot restart wallets.
 
-## Privacy
+Run `./bm network` to see the selected configuration. With the stack stopped, `./bm network signet gateway` selects test funds and `./bm network mainnet gateway` selects real bitcoin. The `direct` wallet profile is available for each network and still uses hybrid TLS. Mainnet requires separate initialization under `data/mainnet/`, including fresh transport identities. The software checks the wallet network and address prefix and rejects mismatched radio messages.
 
-Keep `.env`, `data/`, backups, identity output, screenshots, logs and dashboard codes off GitHub. A radio packet can expose [routing metadata](https://github.com/meshtastic/meshtastic/blob/master/docs/about/overview/mesh-alg.mdx) even when the payload is encrypted. Review location broadcasts, NodeInfo and MQTT settings on each radio. Use the synthetic preview for public demos.
+**Do not rely on this experimental build for long-term custody.** Verify the wallet version, server policies, fees, backups and recovery independently. The demo limits browser payments to 100 sats and CLI payments to 500 sats. Mainnet sends, gifts, approvals and renewals require an additional confirmation.
+
+## Renew expiring funds
+
+An Ark output (VTXO) has a deadline. **Checking the mailbox does not extend it.** A refresh replaces expiring outputs through an Ark round.
+
+| Operator command | Effect |
+| --- | --- |
+| `./bm a sync` | Collect incoming mailbox messages. |
+| `./bm a refresh-info` | Inspect spendable outputs, their earliest expiry and the chain height, or show the tracked request. |
+| `./bm a refresh --delegate-all` | Ask Bark to register all reviewed spendable outputs for a delegated round. Fees can reduce the amount. |
+| `./bm a refresh-status` | Check the existing round and verify the replacement outputs against wallet history. |
+
+Use **Renew funds** in Chat to review the current set before approval. The approval expires after five minutes and is invalidated if the outputs change. Delegating lets the Ark server carry the participation through the round. Bark validates the result and finishes the exchange locally. The link must be available for follow-up checks.
+
+BarkMesh saves the request before submitting it and checks pending work periodically. A lost reply leads to reconciliation. **Renewed** requires matching successful refresh history and later-expiring, spendable replacements. Review uncertain results manually. Starting a renewal requires approval. The gateway does not implement interactive round streaming or guarantee completion before expiry. Individual relay messages are limited to 16 KiB.
+
+## What fits in a radio packet?
+
+A 200-byte packet leaves 153 bytes for one application payload after the fragment header, application framing and an unpadded TLS record. A synthetic address request fell from 184 bytes to 107. A mailbox read fell from 166 to 153. Both went from two data packets to one.
+
+A fresh status query still reaches Ark each time. When the reply matches the previous response exactly, the gateway can acknowledge that match in one packet. See the [compression measurements and reproduction commands](CHANGELOG.md#compression-progress) for cold, repeated and changed results.
+
+## Privacy and scope
+
+Keep `.env`, `data/`, backup files, device output, logs, screenshots and unlock codes out of source control. Use the synthetic preview for demonstrations. [Meshtastic packet headers](https://github.com/meshtastic/meshtastic/blob/master/docs/about/overview/mesh-alg.mdx) can expose node numbers. Review the radios' location, NodeInfo and MQTT settings. Tor protects the configured upstream route. It cannot hide radio activity.
+
+BarkMesh is an independent project. Related work includes [LOS Mesh](https://github.com/jvxis/brln-os-light/blob/master/docs/LOS_MESH.md) for Lightning workflows and [Meshtastic Bitcoin Core Bridge](https://github.com/BTCtoolshed/MeshtasticBitcoinCore_Bridge) for transaction broadcast. BarkMesh focuses on carrying a locally signing Bark wallet's two-way Ark operations over radio.
 
 ## Tests
 
-The full offline suite uses Go 1.26, Python 3.13 with Protobuf, Node.js and the pinned Linux x86-64 Python dependencies. The integration tests use temporary certificates and simulated serial queues.
+Use Go 1.26, Python 3.13 with Protobuf, Node.js and the pinned Linux x86-64 wheels. The radio tests use temporary identities and simulated serial queues.
 
 ```sh
 mkdir -p output
 (cd gateway && CGO_ENABLED=0 go build -o ../output/mesh-tls .)
 python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r gateway/requirements.txt
-PYTHONPATH=app:output/relay-libs python3 -m unittest discover -s test -v
+export PYTHONPATH=app:output/relay-libs:test
+python3 -m unittest discover -s test
 node --test test/network.test.js
+python3 test/measure.py
 ```
 
-The optional `SIGNET_PUBLIC_PROBE=yes` test contacts public Signet services. It is off by default.
+The optional `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information and the chain tip without opening a wallet.
 
-## License
-
-[MIT](LICENSE)
+[MIT license](LICENSE)
