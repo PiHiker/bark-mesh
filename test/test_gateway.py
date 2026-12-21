@@ -342,6 +342,8 @@ class RelayTest(unittest.TestCase):
         def esplora(path):
             if path == b"/blocks/tip/height":
                 return relay.HTTP_OK + b"105"
+            if path == b"/block-height/100":
+                return relay.HTTP_OK + json.loads(funding_fixture(True)[1])["status"]["block_hash"].encode()
             self.assertEqual(path, funding_path)
             return relay.HTTP_OK + funding_fixture(confirmed)[1]
 
@@ -383,7 +385,9 @@ class RelayTest(unittest.TestCase):
                         start = len(frames)
                         status = read(funding_path)["status"]
                         packets = sum(frame[15] == 0 for frame in frames[start:])
-                        self.assertEqual(packets, 1 if confirmed else 3)
+                        # The confirmed update takes one packet, plus a fresh
+                        # height and block ID reply checked on Station A.
+                        self.assertEqual(packets, 3)
                         if not status["confirmed"]:
                             return [dict(participation={"inputs":["old"]}, state="awaiting-confirmations",
                                          status={"status":"unconfirmed"})]
@@ -415,7 +419,8 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(job.poll()["state"], "renewed")
                 self.assertEqual(job.report()["new_expiry"], 600)
                 self.assertEqual([c.args[0] for c in chain_reads.call_args_list],
-                                 [b"/blocks/tip/height", funding_path, funding_path, b"/blocks/tip/height"])
+                                 [b"/blocks/tip/height", funding_path, funding_path,
+                                  b"/blocks/tip/height", b"/block-height/100", b"/blocks/tip/height"])
                 self.assertEqual(calls.count(relay.ARK+"SubmitRoundParticipation"), 1)
 
     def test_wrong_peer_fails_closed(self):

@@ -164,6 +164,33 @@ class PackingTests(unittest.TestCase):
         missing = (404).to_bytes(2,"big")+b"missing"
         self.assertEqual(r.unpack_chain(path,r.RESULT,missing),missing)
 
+    def test_confirmations_require_consistent_block_data_on_all_decoding_paths(self):
+        r = self.relay
+        path, body = funding_fixture(True)
+        tx = json.loads(body)
+        raw = r.HTTP_OK+body
+        status = tx["status"]
+        for fields in ({"confirmed":True}, dict(status, block_height=True),
+                       dict(status, block_height=0), dict(status, block_time=-1),
+                       dict(status, block_hash="0"*63), dict(status, confirmed=False)):
+            bad = json.dumps(dict(tx, status=fields)).encode()
+            for op, payload in ((r.RESULT,r.HTTP_OK+bad),(r.PACKED_RESULT,r.pack_tx(bad))):
+                with self.assertRaises(ValueError):
+                    r.unpack_chain(path,op,payload)
+        for op, payload in ((r.RESULT,raw), (r.PACKED_RESULT,r.split_tx(path,body)),
+                            (r.PACKED_RESULT,r.pack_tx(body)), (r.UNCHANGED,b""),
+                            (r.PACKED_RESULT,r.pack_tx(body,raw))):
+            for tip, block in ((b"99",None),(b"-1",None),(b"100",b"0"*64),(b"101",None),
+                               (b"101",status["block_hash"].encode())):
+                link = Mock()
+                link.call.side_effect = [(r.RESULT,r.HTTP_OK+tip),
+                                         (r.RESULT,r.HTTP_OK+block if block else b"\x01\x94")]
+                if block == status["block_hash"].encode():
+                    self.assertEqual(r.unpack_chain(path,op,payload,raw,link=link),raw)
+                else:
+                    with self.assertRaises(ValueError):
+                        r.unpack_chain(path,op,payload,raw,link=link)
+
     def test_funding_query_cold_changed_unchanged_and_session_loss(self):
         from types import SimpleNamespace
         r = self.relay

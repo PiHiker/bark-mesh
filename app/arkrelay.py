@@ -414,7 +414,33 @@ def transaction_info(path, body):
     if (not isinstance(tx, dict) or tx.get("txid") != path[4:].decode("ascii")
             or not isinstance(tx.get("status"), dict) or type(tx["status"].get("confirmed")) is not bool):
         raise ValueError("Invalid transaction identity or status")
+    status = tx["status"]
+    height, block, at = (status.get(k) for k in ("block_height", "block_hash", "block_time"))
+    if status["confirmed"]:
+        if (type(height) is not int or not 0 < height < 10**8
+                or not isinstance(block, str) or not re.fullmatch("[0-9a-f]{64}", block)
+                or type(at) is not int or not 0 < at < 2**64):
+            raise ValueError("Incomplete transaction confirmation")
+    elif any(value is not None for value in (height, block, at)):
+        raise ValueError("Unconfirmed transaction includes block data")
     return tx
+
+
+def check_confirmation(link, status):
+    """Check consistency with fresh chain reads. The gateway remains trusted."""
+    if not status["confirmed"]:
+        return
+    def read(path):
+        response = unpack_chain(path, *link.call(b"\x00"+path))
+        if not response.startswith(HTTP_OK):
+            raise ValueError("Missing chain confirmation data")
+        return response[2:].strip()
+    height = status["block_height"]
+    tip = read(b"/blocks/tip/height")
+    if not re.fullmatch(rb"[1-9][0-9]{0,7}", tip) or height > int(tip):
+        raise ValueError("Funding confirmation above the reported tip")
+    if read(b"/block-height/"+str(height).encode()) != status["block_hash"].encode():
+        raise ValueError("Funding confirmation does not match block at height")
 
 
 def chain_json(path):
@@ -449,7 +475,7 @@ def pack_chain(path, response, previous=None):
     return RESULT, response
 
 
-def unpack_chain(path, op, response, previous=None):
+def unpack_chain(path, op, response, previous=None, *, link=None):
     if len(response) > LIMIT or not CHAIN.fullmatch(path):
         raise ValueError("Invalid chain reply")
     # PACKED_RESULT implies HTTP 200 for chain reads. All other statuses stay literal.
@@ -479,7 +505,9 @@ def unpack_chain(path, op, response, previous=None):
         raise ValueError("Invalid chain encoding")
     # The gateway can choose either representation. Verify both at Station A.
     if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK):
-        transaction_info(path, response[2:])
+        tx = transaction_info(path, response[2:])
+        if link is not None:
+            check_confirmation(link, tx["status"])
     if path.endswith(b"/header") and response.startswith(HTTP_OK):
         if not re.fullmatch(rb"[0-9a-fA-F]{160}", response[2:]):
             raise ValueError("Invalid Bitcoin header")
@@ -627,7 +655,7 @@ class LocalChain(BaseHTTPRequestHandler):
             if isinstance(link, ReconnectingLink):
                 link = link.current
             query, previous = chain_query(link, path)
-            result = unpack_chain(path, *link.call(query), previous)
+            result = unpack_chain(path, *link.call(query), previous, link=link)
             remember_tx(link, path, result)
             if len(result) < 2:
                 raise ValueError("Missing chain response")
