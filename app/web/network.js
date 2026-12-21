@@ -110,30 +110,36 @@ function showNetwork(state, status, data) {
     panel.showModal();
   };
   const node=(symbol,title,desc,accent="")=>`<span class="hop ${accent}"><i>${networkIcon(symbol)}</i>
-    <span><strong>${title}</strong><small>${desc}</small></span></span>`;
-  const path=(copy,radio=false)=>`<span class="path ${radio?"rf":""}">${copy}</span>`;
+    <strong>${title}</strong><small>${desc}</small></span>`;
   const one=route==="left"?"B":"A", two=one==="A"?"B":"A";
   const dual=route==="direct", unknown=route==="unknown";
-  let graphic=node("radio","Station "+one,dual?"Local wallet · "+uplink:unknown?"Route unknown":"Mesh only · local signing")+
-    path(connected?"Encrypted radio link":mode,true)+
-    node(dual?"radio":"router","Station "+two,dual?"Local wallet · "+uplink:unknown?"Route unknown":"Mesh gateway","second");
-  if(!unknown) graphic+=path(dual?"Each station uses its own route":"Wallet requests and replies")+
-    node("lock",uplink,tor?"Remote DNS · no direct fallback":"Tor is disabled","proxy")+
-    path("TLS to both services")+node("globe",chain+" services","Ark server and chain data","services");
+  let graphic=node("radio","Station "+one,dual?"Own route":unknown?"Unknown":"Mesh only","rf")+
+    node(dual?"radio":"router","Station "+two,dual?"Own route":unknown?"Unknown":"Gateway","second");
+  if(!unknown) graphic+=node("lock",tor?"Tor proxy":"Direct",tor?"Remote DNS":"Internet","proxy")+
+    node("globe",chain,"Ark + chain","services");
+  const explanation=unknown?"Waiting for both station reports.":(dual?
+    "Each wallet contacts Ark independently. Chat and payment notices cross the encrypted radio link.":
+    "Station "+one+" signs locally. Station "+two+" relays requests and replies over the encrypted radio link.")+
+    (tor?" The proxy resolves names through Tor with no direct fallback.":" Tor is disabled.")+
+    " Both upstream services use TLS.";
   const summary=walletMode+". Station A, "+state.a+". Station B, "+state.b+". "+mode+".";
   map.dataset.mesh=connected?"up":"down";
   map.dataset.flow=flow;
+  map.dataset.route=route;
   map.setAttribute("aria-label",summary+" Expand route");
-  if (map.dataset.graphic!==graphic) {
-    map.dataset.graphic=graphic;
+  if (map.dataset.graphic!==graphic+walletMode) {
+    map.dataset.graphic=graphic+walletMode;
     map.innerHTML='<span class="routeSummary">'+networkIcon("radio")+' '+walletMode+' ↗</span>'+
-      '<span class="routeStack"><strong class="walletMode">'+walletMode+'</strong>'+graphic+'</span>';
+      '<strong class="walletMode">'+walletMode+' <span aria-hidden="true">↗</span></strong>'+
+      '<span class="routeStack">'+graphic+'</span>';
     const panel=find("expandedRoute") || detailsDialog("expandedRoute","Payment route");
     panel.querySelector("h2").textContent=walletMode;
     panel.querySelector("div").innerHTML='<div class="routeStack">'+graphic+'</div>'+
-      '<p id="linkHealth"></p><p>Both directions carry data. The route shows configuration. A radio acknowledgement does not confirm payment or Tor connectivity.</p>';
+      '<p>'+explanation+'</p><p id="linkHealth"></p><p>Both directions carry data. A radio acknowledgement does not confirm payment or Tor connectivity.</p>';
     map.onclick=()=>panel.showModal();
   }
+  find("expandedRoute").dataset.mesh=map.dataset.mesh;
+  find("expandedRoute").dataset.flow=flow;
   find("linkHealth").textContent=connected?["a","b"].map(k=>stationHealth(k,data[k].transport))
     .filter(Boolean).join("  /  "):"";
   status.classList.toggle("ok", connected);
