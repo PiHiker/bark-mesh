@@ -92,6 +92,8 @@ def command(e, args):
             return e.renewal.preview()
         case ["refresh", "--delegate-all"]:
             return e.renewal.start()
+        case ["refresh", "--abandon"]:
+            return e.renewal.poll(abandon=True)
         case ["refresh-status"]:
             return e.renewal.poll()
         case [("gift" | "send" | "request") as kind, amount, *ttl] if len(ttl) <= 1:

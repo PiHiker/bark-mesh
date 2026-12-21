@@ -211,6 +211,8 @@ function renewalDetails(info) {
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
   if(info.state==="review") return "Result uncertain. Check the wallet before taking any further action.";
+  if(info.state==="rejected") return "Bark rejected this renewal. Review your available funds.";
+  if(info.state==="abandoned") return "The operator cleared renewal tracking.";
   if(info.state!=="ready") return "Waiting for an Ark round. Checks continue every five minutes while connected.";
   return info.count+" spendable output"+(info.count===1?"":"s")+" · "+sats(info.sats)+". Earliest expiry at block "+
     info.expiry+" ("+(info.expiry-info.tip)+" blocks left). Authorize the Ark server to complete the round for all these outputs. Fees may reduce your balance. Keep the gateway available for follow-up checks.";

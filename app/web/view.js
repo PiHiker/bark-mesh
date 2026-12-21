@@ -26,6 +26,7 @@ function station(side, network) {
   const renewed=renewal?.state==="renewed" && Number.isSafeInteger(renewal.new_expiry);
   const renewalText=renewed?"Renewed · expires at block "+renewal.new_expiry:
     renewal?.state==="review"?"Review renewal":renewal?.state==="pending"?"Awaiting renewal":
+    renewal?.state==="rejected"?"Renewal rejected":renewal?.state==="abandoned"?"Renewal tracking cleared":
     renewal?.state==="submitting"?"Checking submission":"No renewal tracked";
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}

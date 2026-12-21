@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock
 
-from bark import Bark
+from bark import Bark, BarkError
 from engine import Engine
 from renewal import Renewal, proof
 from station import command
@@ -105,3 +105,59 @@ class RenewalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.job.start()
         self.assertFalse(self.submissions)
+
+    def test_rejected_request_and_uncertain_server_error_are_distinct(self):
+        def respond(path, body=None):
+            if body is not None:
+                raise BarkError("Barkd rejected or lost request", code)
+            return self.rest(path)
+        self.e.wallet.call.side_effect = respond
+        code = 400
+        self.assertEqual(self.job.start()["state"], "rejected")
+        self.assertFalse(self.job.active())
+        code = 500
+        self.assertEqual(self.job.start()["state"], "review")
+        self.assertTrue(self.job.active())
+
+    def test_failed_round_can_be_cleared_only_by_operator(self):
+        self.job.start()
+        self.round.update(state="failed", status={"status":"failed"})
+        self.assertEqual(self.job.poll()["state"], "review")
+        self.e.db.close()
+        self.open()
+        self.assertEqual(command(self.e, ["refresh","--abandon"])["state"], "abandoned")
+        self.assertFalse(self.job.active())
+        self.assertEqual(len(self.submissions), 1)
+        self.time += 901
+        self.assertFalse(self.job.tick())
+        self.assertEqual(self.job.preview()["state"], "ready")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_clearing_review_rechecks_the_wallet_and_fails_closed(self):
+        self.lost = True
+        self.job.start()
+        for rounds, outputs, history in (
+                ([self.round], self.outputs, []),
+                ([dict(self.round,state="failed",status={"status":"sync-error"})],self.outputs,[]),
+                ([], [], []),
+                ([], [self.coin("old", 451)], []),
+                ([], [dict(self.coin("old", 450), amount_sat=499)], []),
+                ([], self.outputs, [{"status":"pending"}]),
+                ([], self.outputs, [{"status":"successful","input_vtxos":["old"]}])):
+            self.rounds, self.outputs, self.history = rounds, outputs, history
+            with self.assertRaises(ValueError):
+                command(self.e, ["refresh","--abandon"])
+            self.assertTrue(self.job.active())
+        self.history = []
+        self.assertEqual(command(self.e, ["refresh","--abandon"])["state"], "abandoned")
+        self.assertEqual(len(self.submissions), 1)
+
+    def test_completed_renewal_wins_over_a_late_clear_request(self):
+        self.lost = True
+        self.job.start()
+        self.rounds = []
+        self.outputs = [self.coin("new", 600)]
+        self.history = [dict(status="successful", subsystem=dict(name="bark.round",kind="refresh"),
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        self.assertEqual(command(self.e, ["refresh","--abandon"])["state"], "renewed")
+        self.assertEqual(len(self.submissions), 1)

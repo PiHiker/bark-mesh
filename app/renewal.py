@@ -1,6 +1,7 @@
 """Durable, single-writer tracking for explicitly delegated VTXO refreshes."""
 import json
 import secrets
+from bark import BarkError
 from routes import network
 
 ACTIVE = ("submitting", "pending", "checking", "review")
@@ -63,6 +64,10 @@ class Renewal:
         row = self.row()
         return dict(json.loads(row["summary"]), state=row["state"]) if row else {"state":"idle"}
 
+    def active(self):
+        row = self.row()
+        return row is not None and row["state"] in ACTIVE
+
     def store(self, state, before, summary, delay=300):
         # Commit before every side effect. A lost reply is never a reason to resubmit.
         self.db.execute("INSERT OR REPLACE INTO renewal VALUES (1,?,?,?,?,?)",
@@ -78,7 +83,7 @@ class Renewal:
                            count=len(coins), sats=sum(v[1] for v in coins.values()), checked=self.e.now())
 
     def preview(self, browser=False):
-        if self.report()["state"] in ACTIVE:
+        if self.active():
             return self.report()
         coins, info = self.inspect()
         if browser:
@@ -88,7 +93,7 @@ class Renewal:
         return dict(info, state="ready" if info["count"] else "empty")
 
     def start(self, ticket=None):
-        if self.report()["state"] in ACTIVE:
+        if self.active():
             raise ValueError("A refresh is already tracked. Check its status")
         if not self.e.radio.ready() or self.e.unresolved() or self.db.execute(
                 "SELECT 1 FROM payments WHERE state='offered' AND expires>?", (self.e.now(),)).fetchone():
@@ -102,6 +107,7 @@ class Renewal:
             raise ValueError("No unexpired set of spendable outputs")
         if any(move["status"] == "pending" for move in self.wallet.call("history")):
             raise ValueError("Review the pending wallet operation first")
+        self.review = None
         self.store("submitting", before, summary)
         self.e.record("Delegated renewal requested")
         try:
@@ -110,15 +116,23 @@ class Renewal:
             if (not inputs or not inputs.issubset(before) or type(reply["id"]) is not int
                     or reply["state"] != "delegated-pending"):
                 raise ValueError("Unexpected participation")
-        except Exception:
+        except Exception as error:
+            # Bark 0.9.3 returns 400 for invalid inputs or an empty selection.
+            # Other errors, including an upstream timeout, remain ambiguous.
+            if isinstance(error, BarkError) and error.status == 400:
+                self.store("rejected", before, summary)
+                self.e.record("Bark rejected the renewal request")
+                return self.report()
             self.store("review", before, summary)
             self.e.record("Renewal reply uncertain. Check status")
             return self.report()
         self.store("pending", before, summary)
         return self.report()
 
-    def poll(self):
+    def poll(self, *, abandon=False):
         row = self.row()
+        if abandon and (not row or row["state"] != "review" or not self.e.radio.ready()):
+            raise ValueError("Reconnect and check renewal status before clearing review")
         if not row or row["state"] not in ACTIVE:
             return self.report()
         before = json.loads(row["inputs"])
@@ -129,14 +143,29 @@ class Renewal:
         rounds = self.wallet.call("wallet/rounds")
         relevant = [r for r in rounds if set(r["participation"]["inputs"]).intersection(before)]
         after = outputs(self.wallet)
-        expiry = proof(before, after, self.wallet.call("history"))
+        history = self.wallet.call("history")
+        expiry = proof(before, after, history)
         summary["checked"] = self.e.now()
         if expiry:
             summary["new_expiry"] = expiry
             state = "renewed"
             self.e.record("Later expiry and spendable replacements verified")
+        elif abandon:
+            # A failed round alone proves nothing about the funds. Require all
+            # tracked inputs to be present, unchanged and spendable right now.
+            terminal = ("failed", "canceled")
+            if (any(r["status"]["status"] == "sync-error" for r in rounds)
+                    or any(r["state"] not in terminal or r["status"]["status"] not in terminal
+                           for r in relevant)
+                    or not before or any(after.get(k) != tuple(v) for k,v in before.items())
+                    or any(m["status"] == "pending" or (m["status"] not in terminal
+                           and set(m["input_vtxos"]).intersection(before)) for m in history)):
+                raise ValueError("Unable to verify that every original output is free")
+            state = "abandoned"
+            self.e.record("Operator cleared renewal tracking after checking spendable inputs")
         elif relevant and all(r["state"] not in ("failed", "canceled")
-                              and r["status"]["status"] != "sync-error" for r in relevant):
+                              and r["status"]["status"] in ("pending","unconfirmed","confirmed")
+                              for r in relevant):
             state = "pending"
         else:
             state = "review"

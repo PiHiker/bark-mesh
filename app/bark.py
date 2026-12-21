@@ -23,7 +23,7 @@ class Bark:
                          {"Content-Type": "application/json"})
             res = conn.getresponse()
             if res.status // 100 != 2:
-                raise BarkError(f"Barkd {path.split('?')[0]} HTTP {res.status}")
+                raise BarkError(f"Barkd {path.split('?')[0]} HTTP {res.status}", res.status)
             data = res.read()
             if path == "wallet/sync" and not data.strip():
                 return None
@@ -132,4 +132,6 @@ class Bark:
 
 
 class BarkError(RuntimeError):
-    pass
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
