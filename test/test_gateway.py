@@ -371,9 +371,62 @@ class RelayTest(unittest.TestCase):
             self.assertGreater(len(hello), 0)
             info = c.unary_unary(arkrelay.ARK+"GetArkInfo")(b"", metadata=meta+(("pver","6"),), timeout=15)
             self.assertIn(b"signet", info)
-        http = http.client.HTTPConnection("127.0.0.1", 17852, timeout=20)
-        http.request("GET", "/blocks/tip/height")
-        response = http.getresponse()
-        self.assertEqual(response.status, 200)
-        self.assertGreater(int(response.read()), 0)
-        http.close()
+        def read(path):
+            conn = http.client.HTTPConnection("127.0.0.1", 17852, timeout=35)
+            try:
+                conn.request("GET", path)
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                return response.read()
+            finally:
+                conn.close()
+
+        self.assertGreater(int(read("/blocks/tip/height")), 0)
+        tip = read("/blocks/tip/hash")
+        self.assertRegex(tip, rb"^[0-9a-f]{64}$")
+        frames = len(self.b.radio.frames)
+        header = read("/block/" + tip.decode("ascii") + "/header")
+        self.assertRegex(header, rb"^[0-9a-f]{160}$")
+        from hashlib import sha256
+        digest = sha256(sha256(bytes.fromhex(header.decode("ascii"))).digest()).digest()
+        self.assertEqual(digest[::-1].hex().encode("ascii"), tip)
+        self.assertEqual(sum(f[15] == 0 for f in self.b.radio.frames[frames:]), 1)
+        import json
+        self.assertIsInstance(json.loads(read("/fee-estimates")), dict)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_chain_replies_reach_http_without_changing_a_byte(self):
+        import http.client
+        import grpc
+        import arkrelay as relay
+        from unittest.mock import patch
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        header = b"/block/"+b"0"*64+b"/header"
+        fee = b"/fee-estimates"
+        raw = b"/tx/"+b"a"*64+b"/raw"
+        with patch.object(grpc, "secure_channel"), patch.object(
+                relay, "checked_host", return_value="fixture.invalid"), patch.object(
+                relay, "chain_get") as source:
+            relay.start(self.b)
+            server, chain = relay.start(self.a, 17891, 17892)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            for path, status, payload, count in (
+                    (header, 200, bytes(range(80)).hex().encode(), 1),
+                    (fee, 200, b'{"1":1.0,'+b' '*310+b'"2":2.0}', 1),
+                    (fee, 404, b"Unavailable"*20, 2),
+                    (raw, 200, bytes(range(200)), 2)):
+                source.return_value = status.to_bytes(2, "big")+payload
+                start = len(self.b.radio.frames)
+                conn = http.client.HTTPConnection("127.0.0.1", 17892, timeout=4)
+                try:
+                    conn.request("GET", path.decode("ascii"))
+                    reply = conn.getresponse()
+                    self.assertEqual((reply.status, reply.read()), (status, payload))
+                finally:
+                    conn.close()
+                source.assert_called_with(path)
+                self.assertEqual(sum(f[15] == 0 for f in self.b.radio.frames[start:]), count)
