@@ -143,6 +143,43 @@ def payments():
     chart.save("payments")
 
 
+def renewal_payments():
+    rows = read("renewal-payments")
+    assert [(r["pair"], r["direction"]) for r in rows] == [
+        (pair, direction) for pair in ("1", "2") for direction in ("A to B", "B to A")]
+    assert all(r["preset"] == "Medium Fast" and 0 < int(r["submit_s"]) <= int(r["offer_s"]) <= 75
+               for r in rows)
+    chart = Chart(404, "SIGNET   /   MEDIUM FAST", "Payments during renewal testing",
+                  "Four payments verified over two physical radios. Both returns to Station A "
+                  "exceeded the 60-second target. Each pair starts with a send from A.")
+    chart.text(32, 110, "Offer to verification at both stations   ·   11 test sats each   ·   Pairing excluded")
+    chart.key(666, 35, "A → B", MINT)
+    chart.key(793, 35, "B → A", SKY)
+    start, scale, base = 216, 8, 170
+    for sec in range(0, 76, 15):
+        x = start + scale*sec
+        color = GOLD if sec == 60 else SOFT
+        chart.text(x, 150, "60 s target" if sec == 60 else str(sec), color, 16, "middle", sec == 60)
+        chart.rect(x, 159, 1, 188, GRID, 0)
+    for i, row in enumerate(rows):
+        seq = int(row["pair"])
+        secs = int(row["offer_s"])
+        y = base + (i % 2)*41 + (seq-1)*101
+        color = MINT if i % 2 == 0 else SKY
+        if i % 2 == 0:
+            chart.text(32, y+39, f"Pair {seq}", SOFT, 18, bold=True)
+        chart.text(189, y+19, row["direction"].replace(" to ", " → "), color, 19, "end", True)
+        chart.rect(start, y, scale*secs, 25, color, 4)
+        chart.text(start + scale*secs+11, y+19, f"{secs} s", INK, 19, bold=True)
+    chart.svg.append('<path d="M696 159V347" stroke="#ffc775" stroke-width="2" stroke-dasharray="4 4"/>')
+    chart.rect(32, 251, 856, 1, GRID)
+    passes = sum(int(row["offer_s"]) < 60 for row in rows)
+    retries = sum(int(row["observed_retries"]) for row in rows)
+    chart.text(32, 382, f"{passes} of {len(rows)} transfers under a minute   ·   "
+               f"{retries} radio retries observed   ·   Separate from the first 18 trials", SOFT, 17)
+    chart.save("renewal-payments")
+
+
 def mailbox():
     rows = read("mailbox")
     chart = Chart(410, "GATEWAY   /   B → A", "Mailbox replies with shared history",
@@ -197,5 +234,6 @@ def pairing():
 if __name__ == "__main__":
     evolution()
     payments()
+    renewal_payments()
     mailbox()
     pairing()
