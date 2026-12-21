@@ -61,6 +61,9 @@ REFERENCE = 64
 DELTA = 32
 MIXED_REFERENCE = REFERENCE | DELTA
 HASHES = struct.Struct("!32s32s")
+# The raw form replaces the hash pair with a 32-byte commitment and a
+# one-byte marker. It also omits the 10-byte zlib dictionary wrapper.
+RAW_DELTA_SAVING = HASHES.size - 33 + 10
 # Two reserved method codes, valid only with the DELTA flag.
 COMPACT_DELTA = {29: REGISTRATIONS[0], 30: REGISTRATIONS[1]}
 POST = MAIL+"PostArkoorMessage"
@@ -93,6 +96,26 @@ LOCAL_OPTIONS = OPTIONS + (("grpc.keepalive_permit_without_calls", 1),
 def delta_commitment(method, key, digest):
     """Bind the RPC and both full SHA-256 hashes to a single 32-byte value."""
     return hashlib.sha256(b"registration-delta-v1"+bytes([METHOD_CODE[method]])+key+digest).digest()
+
+
+def pack_outputs(data, overhead, source=None):
+    """Compare two zlib block sizes without adding another wire format."""
+    # Short blocks can isolate new bytes from a repeated output history.
+    # A dictionary already supplies that history, so try smaller blocks.
+    options = {} if source is None else {"zdict": source}
+
+    def stream(memory):
+        encoder = zlib.compressobj(level=9, memLevel=memory, **options)
+        return encoder.compress(data) + encoder.flush()
+
+    standard = stream(8)
+    count = fragments(len(standard)+overhead)
+    # A second pass only pays near a packet boundary. Restrict the
+    # search to the first 64 bytes of the final packet.
+    if count == 1 or fragments(len(standard)+overhead-64) == count:
+        return standard
+    alternate = stream(5 if source is None else 2)
+    return alternate if fragments(len(alternate)+overhead) < count else standard
 
 
 class RecentRegistrations:
@@ -142,7 +165,7 @@ class RecentRegistrations:
         with self.lock:
             return tuple(reversed(self.entries.values()))
 
-    def delta(self, payload):
+    def delta(self, payload, *, overhead=0):
         """Only canonical output lists can seed this per-message encoder."""
         if not output_list(payload):
             return None
@@ -151,8 +174,7 @@ class RecentRegistrations:
         for key, (created, source) in self.sources().items():
             if time.monotonic()-created > 300 or not output_list(source):
                 continue
-            encoder = zlib.compressobj(level=9, zdict=source)
-            packed = HASHES.pack(key, digest) + encoder.compress(payload) + encoder.flush()
+            packed = HASHES.pack(key, digest) + pack_outputs(payload, overhead, source)
             if best is None or len(packed) < len(best):
                 best = packed
         return best
@@ -303,8 +325,7 @@ def mailbox_delta(raw, sources):
     digest = hashlib.sha256(raw).digest()
     best = None
     for key, (_, source) in sources.items():
-        encoder = zlib.compressobj(level=9, zdict=source)
-        packed = header + HASHES.pack(key, digest) + encoder.compress(outputs) + encoder.flush()
+        packed = header + HASHES.pack(key, digest) + pack_outputs(outputs, len(header)+HASHES.size, source)
         if best is None or len(packed) < len(best):
             best = packed
     return best
@@ -396,7 +417,9 @@ def encode(method, payload, metadata, recent=None, *, protocol=2, compact=False)
         if compact:
             overhead = len(compact_rpc(META.pack(index, version, len(agent)) + agent))
         reference = recent.incoming.reference(payload) if recent is not None else None
-        packed = zlib.compress(payload, 9)
+        # Keep one-packet references ahead of any second compression pass.
+        packed = (zlib.compress(payload, 9) if reference and fragments(len(reference)+overhead) == 1
+                  else pack_outputs(payload, overhead))
         flag, best = 0, payload
         if fragments(len(packed)+overhead) < fragments(len(best)+overhead):
             flag, best = PACKED, packed
@@ -409,12 +432,14 @@ def encode(method, payload, metadata, recent=None, *, protocol=2, compact=False)
             if reference:
                 flag, best = form, reference
             else:
-                delta = recent.delta(payload)
+                # Count the smallest supported delta representation when
+                # comparing DEFLATE block sizes, including the final header.
+                delta = recent.delta(payload, overhead=overhead+HASHES.size-RAW_DELTA_SAVING)
                 # A zlib preset stream includes two header bytes, the four
                 # byte dictionary ID and a four byte trailer. When these are
                 # the difference between N and N+1 fragments, keep the full
                 # commitment and mark just the inner DEFLATE stream.
-                if delta and fragments(len(delta)+overhead-41) < min(
+                if delta and fragments(len(delta)+overhead-RAW_DELTA_SAVING) < min(
                         fragments(len(delta)+overhead-32), fragments(len(best)+overhead)):
                     key, digest = HASHES.unpack_from(delta)
                     index = next(code for code, name in COMPACT_DELTA.items() if name == method)

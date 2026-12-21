@@ -986,6 +986,55 @@ class PackingTests(unittest.TestCase):
                     self.assertEqual(r.encode(method,raw,other,a,compact=True),
                                      r.encode(method,raw,other,a))
 
+    def test_alternate_deflate_saves_a_packet_at_both_frame_sizes(self):
+        from vtxocache import Outputs
+        r = self.relay
+        rng = Random(775)
+        source, tail = rng.randbytes(2600), rng.randbytes(960)
+        base = Outputs(vtxos=[source]).SerializeToString()
+
+        def ordinary(data, overhead, source=None):
+            options = {} if source is None else {"zdict": source}
+            encoder = zlib.compressobj(level=9, **options)
+            return encoder.compress(data)+encoder.flush()
+
+        for chunk, reg_end, mail_end in ((184,426,379),(192,448,402)):
+            with patch.object(r, "CHUNK", chunk):
+                payload = Outputs(vtxos=[source+tail[:reg_end]]).SerializeToString()
+                mail, _ = self.mailbox(source+tail[:mail_end])
+
+                def send():
+                    a, b = r.RecentRegistrations(), r.RecentRegistrations()
+                    for cache in (a,b):
+                        cache.remember(base)
+                    bases = b.mailbox_sources()
+                    request = r.encode(self.reg, payload, self.meta, a, protocol=3, compact=True)
+                    op, reply = r.encode_reply(r.READ, mail, b, protocol=3, mailbox_sources=bases)
+                    self.assertEqual(r.decode(request, b, protocol=3)[1], payload)
+                    self.assertEqual(r.decode_reply(r.READ,op,reply,a,protocol=3,
+                                                   mailbox_sources=a.mailbox_sources()),mail)
+                    return r.fragments(len(request)), r.fragments(len(reply))
+                with patch.object(r, "pack_outputs", ordinary):
+                    self.assertEqual(send(), (4,4))
+                self.assertEqual(send(), (3,3))
+
+    def test_alternate_deflate_preserves_ties_and_skips_distant_boundaries(self):
+        r = self.relay
+        from vtxocache import Outputs
+        block = Random(51).randbytes(2101)
+        data = Outputs(vtxos=[block+b"x",block]).SerializeToString()
+        with patch.object(r, "CHUNK", 184):
+            packed = r.pack_outputs(data, 2)
+            self.assertEqual(r.inflate(packed, r.LIMIT), data)
+            self.assertEqual((r.fragments(len(zlib.compress(data,9))+2),
+                              r.fragments(len(packed)+2)), (13,12))
+            # The same two encodings both fit if the header moves the boundary.
+            self.assertEqual(r.pack_outputs(data, 56), zlib.compress(data,9))
+            with patch.object(zlib, "compressobj", wraps=zlib.compressobj) as encoder:
+                for raw in (b"a"*512, Random(2).randbytes(300)):
+                    self.assertEqual(r.pack_outputs(raw, 2), zlib.compress(raw,9))
+                self.assertEqual(encoder.call_count, 2)
+
     def test_delta_rejects_confusion_corruption_and_large_expansion(self):
         import hashlib
         from vtxocache import Outputs
