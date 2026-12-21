@@ -130,7 +130,7 @@ def repeated_span(data, source):
     return (start, end) if end-start >= 128 else None
 
 
-def split_blocks(data, packed, overhead, source=None):
+def split_blocks(data, packed, overhead, source=None, *, fresh=False):
     """Isolate a long match so adjacent random bytes can use stored blocks."""
     count = fragments(len(packed)+overhead)
     if count == 1:
@@ -141,8 +141,8 @@ def split_blocks(data, packed, overhead, source=None):
     if not cuts:
         return packed
     options = {} if source is None else {"zdict": source}
-    encoder = zlib.compressobj(level=9, **options)
-    candidate = b""
+    encoder = zlib.compressobj(level=9, wbits=-15 if fresh else 15, **options)
+    candidate = b"\x00" if fresh else b""
     start = 0
     for end in cuts:
         candidate += encoder.compress(data[start:end]) + encoder.flush(zlib.Z_BLOCK)
@@ -329,6 +329,10 @@ def pack_fresh(data):
     return b"\x00" + zlib.compress(data, 9, wbits=-15)
 
 
+def pack_fresh_outputs(data):
+    return split_blocks(data, pack_fresh(data), 0, fresh=True)
+
+
 def unpack_fresh(data, maximum):
     if data.startswith(b"\x00"):
         return inflate(data[1:], maximum, raw=True)
@@ -410,7 +414,7 @@ def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
     if len(raw) > LIMIT:
         raise ValueError("Oversize response")
     if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
-        packed = pack_fresh(raw)
+        packed = pack_fresh_outputs(raw)
         op, ordinary = RESULT, raw
         if fragments(len(packed)) < fragments(len(raw)):
             op, ordinary = PACKED_RESULT, packed
@@ -422,7 +426,7 @@ def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
         return op, ordinary
     if protocol == 3 and method in FRESH_REPLIES and fragments(len(raw)) > 1:
         # One independent stream per response. No dictionaries or retention.
-        packed = pack_fresh(raw)
+        packed = pack_fresh_outputs(raw)
         if fragments(len(packed)) < fragments(len(raw)):
             return FRESH_RESULT, packed
     return RESULT, raw

@@ -566,6 +566,27 @@ class PackingTests(unittest.TestCase):
                 r.decode_reply(method,op,data,recent,protocol=3)
         self.assertFalse(recent.entries or recent.incoming.entries)
 
+    def test_split_blocks_in_fresh_replies_need_no_peer_history(self):
+        from vtxocache import Mailbox
+        r = self.relay
+        shared = Random(231).randbytes(2100)
+        for chunk, length in ((184,1),(192,80)):
+            box = Mailbox()
+            box.messages.add(checkpoint=42).arkoor.vtxos.extend(
+                [shared+Random(232).randbytes(length), shared])
+            raw = box.SerializeToString()
+            with patch.object(r,"CHUNK",chunk):
+                prior = r.pack_fresh(raw)
+                for method, version in ((r.READ,2),(r.READ,3),(r.ARK+"GetVtxosByIds",3)):
+                    op, body = r.encode_reply(method,raw,r.RecentRegistrations(),protocol=version)
+                    self.assertEqual((r.fragments(len(prior)),r.fragments(len(body))), (13,12))
+                    self.assertEqual(r.unpack_fresh(body,len(raw)), raw)
+                    self.assertEqual(r.decode_reply(method,op,body,r.RecentRegistrations(),
+                                                    protocol=version), raw)
+                    for bad in (body[:-1], body+b"x"):
+                        with self.assertRaises(ValueError):
+                            r.unpack_fresh(bad,len(raw))
+
     def test_fresh_streams_cross_a_fragment_boundary(self):
         r = self.relay
         length, stop = {184: (125,30), 192: (133,32)}[r.CHUNK]
