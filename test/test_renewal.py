@@ -132,6 +132,19 @@ class RenewalTests(unittest.TestCase):
         self.assertNotIn("reason", self.job.report())
         self.assertEqual(len(self.submissions),1)
 
+    def test_oversize_between_polls_is_reported_once_for_current_renewal(self):
+        self.e.radio.tx_limit_hit = 1.0
+        self.job.start()
+        self.assertEqual(self.job.poll()["state"], "pending")
+        self.e.radio.tx_limit_hit = 2.0
+        result = self.job.poll()
+        self.assertEqual((result["state"],result["reason"]), ("review","transaction-too-large"))
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.e.check_spending()
+        self.assertEqual(self.job.poll()["state"], "pending")
+        self.assertNotIn("reason", self.job.report())
+        self.assertEqual(len(self.submissions), 1)
+
     def test_regressing_tip_cannot_release_renewal_guard(self):
         self.job.start()
         self.rounds = []

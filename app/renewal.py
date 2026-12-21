@@ -71,6 +71,7 @@ class Renewal:
             inputs TEXT, summary TEXT, due INTEGER)""")
         self.retry = 0
         self.review = None
+        self.last_limit = getattr(self.e.radio, "tx_limit_hit", None)
         row = self.row()
         if row and row["chain"] != network():
             raise RuntimeError("Refresh journal belongs to another network")
@@ -151,6 +152,9 @@ class Renewal:
         if any(move["status"] == "pending" for move in self.wallet.call("history")):
             raise ValueError("Review the pending wallet operation first")
         self.review = None
+        # Ignore unrelated lookups before this request. A later oversized
+        # response may arrive between polls, including during submission.
+        self.last_limit = getattr(self.e.radio, "tx_limit_hit", None)
         self.store("submitting", before, summary)
         self.e.record("Delegated renewal requested")
         try:
@@ -189,16 +193,17 @@ class Renewal:
         self.wallet.check_network()
         # Barkd 0.9.3 syncs each stored round here. Do not retry submission,
         # invoke a wallet-wide sync, or trust a submitted/confirmed flag alone.
-        last_limit = getattr(self.e.radio, "tx_limit_hit", None)
         try:
             rounds = self.wallet.call("wallet/rounds")
         except (BarkError, OSError):
-            if getattr(self.e.radio, "tx_limit_hit", None) == last_limit:
+            if getattr(self.e.radio, "tx_limit_hit", None) == self.last_limit:
                 raise
             rounds = []
-        if getattr(self.e.radio, "tx_limit_hit", None) != last_limit:
+        limit_hit = getattr(self.e.radio, "tx_limit_hit", None)
+        if limit_hit != self.last_limit:
             summary.update(reason="transaction-too-large", checked=self.e.now())
             self.store("review", before, summary)
+            self.last_limit = limit_hit
             self.e.record("Funding transaction exceeds relay capacity")
             if abandon:
                 raise ValueError("Funding transaction too large. Cannot verify the renewal")
