@@ -38,22 +38,37 @@ At 208 bytes the configured window now applies after the first ClientHello fragm
 | Total transmissions, no loss | 35 | 32 | 30 |
 | Total with the first transmission dropped at each end | 37 | 34 | 32 |
 
-Ten trials per setting produced the same counts. A separate reconnect test dropped one transmission at a time at each of 32 positions with a window of three and 30 positions with a window of four. All 62 replacement sessions paired and delivered a test message. These are simulated results. The physical payment trials below used the earlier pairing logic.
+Ten trials per setting produced the same counts. A separate reconnect test dropped one transmission at a time at each of 32 positions with a window of three and 30 positions with a window of four. All 62 replacement sessions paired and delivered a test message.
+
+**Physical radio check.** In the first paired report after restarting both stations, each had sent 15 packets and received 15, for 30 transmissions total. Neither retried. A paired in 27.0 seconds and B in 25.3 seconds, compared with 34.0 and 32.5 seconds in the prior session. These times are separate from the payment measurements.
 
 ### Payment timing over two radios
 
-**The latest four Signet peer payments verified in 19 to 39 seconds.** Each sent 11 test sats over the same paired Medium Fast link. The first pair took 39 seconds from A to B and 24 seconds back. The repeat took 19 seconds each way. Both directions include the address exchange and verification by both stations. Neither radio reconnected.
+**Four new Signet peer payments verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
+
+| Transfer | Offer to verification | Submission to verification | Retries across both radios |
+| --- | ---: | ---: | ---: |
+| A → B, first | 45 s | 43 s | 0 |
+| B → A, first | 25 s | 22 s | 0 |
+| A → B, repeat | 55 s | 52 s | 3 |
+| B → A, repeat | 19 s | 17 s | 0 |
+
+Median time from offer creation was 35 seconds, up from 21.5 seconds in the previous four tests. All 14 Medium Fast payments to date verified within a minute, with a median of 37 seconds. The first registration on the repeat A → B transfer fit in 34 bytes. Its observation window also included three radio retries. Background traffic can contribute to those counts.
 
 | Return to A | Original reply | Ordinary encoding | Sent with shared history | Reply bytes saved | Estimated data packets |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| First | 4,827 B | 4,004 B | 427 B | 89.3% | 22 → 3 |
-| Repeat | 5,391 B | 4,462 B | 438 B | 90.2% | 24 → 3 |
+| First | 5,955 B | 4,920 B | 443 B | 91.0% | 26 → 3 |
+| Repeat | 6,519 B | 5,378 B | 449 B | 91.7% | 29 → 3 |
+| Previous session, first | 4,827 B | 4,004 B | 427 B | 89.3% | 22 → 3 |
+| Previous session, repeat | 5,391 B | 4,462 B | 438 B | 90.2% | 24 → 3 |
 
-B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. Payments without shared history may see no reduction.
+B computed both encodings for each actual reply and transmitted only the smaller one. A verified the full reconstructed bytes. The eight-byte hint grew the request from 153 to 161 bytes, still one packet. Packet counts assume 208-byte frames and one unpadded TLS record. They cover only the mailbox reply and omit acknowledgements, retries and other payment steps. These figures measure the total benefit of shared history. The live counters cannot isolate the additional DEFLATE setting. Payments without shared history may see no reduction.
 
 #### Earlier timing trials
 
-Four consecutive peer payments on Signet finished in **16 to 48 seconds** using the Medium Fast modem preset. Each test started on a paired link. A was mesh-only and B provided the gateway. The stations used 208-byte frames, a window of four and combined acknowledgements.
+In the immediately preceding session, the first pair took 39 seconds from A to B and 24 seconds back. The repeat took 19 seconds each way.
+
+Four earlier peer payments on Signet finished in **16 to 48 seconds** using the Medium Fast modem preset. Each test started on a paired link. A was mesh-only and B provided the gateway. The stations used 208-byte frames, a window of four and combined acknowledgements.
 
 | Preset and run | A → B from offer | B → A from offer | A → B from submission | B → A from submission |
 | --- | ---: | ---: | ---: | ---: |
