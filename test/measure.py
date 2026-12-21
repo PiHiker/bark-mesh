@@ -75,6 +75,12 @@ def examples():
     op, packed = rpc.status_reply(cold,None,None)
     assert rpc.restore_status(op,packed,None)==cold
     yield "First round status with repeating bytes",len(cold),len(packed)
+    stale = b"y"*3072
+    digest = rpc.status_digest(stale)
+    _, legacy = rpc.status_reply(cold,digest,None,protocol=2)
+    op, packed = rpc.status_reply(cold,digest,None,protocol=3)
+    assert rpc.restore_status(op,packed,stale,protocol=3)==cold
+    yield "Round status after gateway cache miss",len(legacy),len(packed)
     previous = Random(14).randbytes(3036)
     changed = previous[:-1]+bytes([previous[-1]^1])
     op, packed = rpc.status_reply(changed,rpc.status_digest(previous),(float("inf"),previous))

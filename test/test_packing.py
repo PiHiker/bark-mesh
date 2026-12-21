@@ -107,12 +107,33 @@ class PackingTests(unittest.TestCase):
         op, wire = r.status_reply(raw,None,None)
         self.assertEqual((op,r.fragments(len(wire))),(r.FRESH_RESULT,2))
         self.assertEqual(r.restore_status(op,wire,None),raw)
-        for bad,base in ((wire,b"prior"),(wire[:-1],None),(wire+b"x",None),
+        for bad,base in ((wire[:-1],b"prior"),(wire[:-1],None),(wire+b"x",None),
                          (r.pack_fresh(bytes(r.LIMIT+1)),None)):
             with self.assertRaises(ValueError):
                 r.restore_status(op,bad,base)
         for plain in (bytes(151),Random(222).randbytes(3072)):
             self.assertEqual(r.status_reply(plain,None,None),(r.RESULT,plain))
+
+    def test_independent_status_on_missing_expired_or_unhelpful_dictionary(self):
+        r = self.relay
+        payload, old = bytes(range(256))*12, b"y"*3072
+        digest = r.status_digest(old)
+        for base in (None, (0, old), (float("inf"), bytes(500)), (float("inf"), old)):
+            op, body = r.status_reply(payload, digest, base, protocol=3)
+            self.assertEqual((op, len(body), r.fragments(len(body))), (r.FRESH_RESULT,300,2))
+            self.assertEqual(r.restore_status(op, body, old, protocol=3), payload)
+            with self.assertRaises(ValueError):
+                r.restore_status(op, body, old, protocol=2)
+            legacy, wire = r.status_reply(payload, digest, base, protocol=2)
+            self.assertNotEqual(legacy, r.FRESH_RESULT)
+            self.assertEqual(r.restore_status(legacy, wire, old, protocol=2), payload)
+            if not base or base[0] == 0 or base[1] != old:
+                self.assertEqual((legacy, r.fragments(len(wire))), (r.RESULT,17))
+        for raw in (bytes(140), Random(74).randbytes(3072)):
+            self.assertEqual(r.status_reply(raw, digest, None), (r.RESULT,raw))
+        for raw in (body[:-1], body+b"x", r.pack_fresh(bytes(r.LIMIT+1))):
+            with self.assertRaises(ValueError):
+                r.restore_status(r.FRESH_RESULT, raw, old)
 
     def test_changed_status_bounded_delta_and_fallback(self):
         import hashlib, time

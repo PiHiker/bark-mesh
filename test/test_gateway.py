@@ -269,6 +269,34 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_gateway_cache_miss_sends_two_status_packets_with_v3(self):
+        from unittest.mock import patch
+        import arkrelay as relay
+        import grpc
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5) and self.b.connected.wait(5))
+        self.drain_acks()
+        old = b"y"*3072
+        reply = bytes(range(256))*12
+        meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+        query = bytes(98)
+        msg = relay.compact_rpc(relay.encode(relay.ROUND_STATUS, query, meta))
+        request, prior = relay.conditional_status(msg, old)
+        self.assertEqual(prior, old)
+        with patch.object(grpc, "secure_channel") as channel, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
+            rpc.return_value = reply
+            relay.attach(self.b)
+            start = self.b.next_tx
+            op, data = self.a.call(request, timeout=3)
+            self.drain_acks()
+            self.assertEqual(self.b.next_tx-start, 2)
+            self.assertEqual(relay.restore_status(op, data, prior, protocol=self.a.protocol), reply)
+            self.assertEqual(rpc.call_count, 1)
+            self.assertEqual(rpc.call_args.args[0], query)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_status_always_polls_and_reduces_repeated_radio_reply(self):
         from unittest.mock import patch
         import arkrelay as relay

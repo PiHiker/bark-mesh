@@ -373,35 +373,37 @@ def status_digest(response):
     return hashlib.sha256(b"barkmesh-round-delta-v1"+response).digest()
 
 
-def status_reply(response, digest, cached):
+def status_reply(response, digest, cached, *, protocol=3):
     """Only the last successful status in this TLS session can be a base."""
     if len(response) > LIMIT:
         raise ValueError("Oversize round status")
-    if digest is None:
-        # A first poll cannot refer to earlier replies. Use an independent
-        # stream only if it removes a packet, including after a reconnect.
-        if fragments(len(response)) > 1:
-            packed = pack_fresh(response)
-            if fragments(len(packed)) < fragments(len(response)):
-                return FRESH_RESULT, packed
-        return RESULT, response
-    # Preserve exact matches from older clients. Never send them a delta.
-    if digest in (hashlib.sha256(response).digest(), status_digest(response)):
+    if digest is not None and digest in (hashlib.sha256(response).digest(), status_digest(response)):
         return UNCHANGED, b""
-    if (not cached or time.monotonic() >= cached[0] or not cached[1]
-            or fragments(len(response)) <= 1 or digest != status_digest(cached[1])):
+    packets = fragments(len(response))
+    if packets <= 1:
         return RESULT, response
-    encoder = zlib.compressobj(level=9, wbits=-15, zdict=cached[1])
-    packed = hashlib.sha256(response).digest()+encoder.compress(response)+encoder.flush()
-    return (PACKED_RESULT, packed) if fragments(len(packed)) < fragments(len(response)) else (RESULT, response)
+    best = RESULT, response
+    if (digest is not None and cached and time.monotonic() < cached[0] and cached[1]
+            and digest == status_digest(cached[1])):
+        encoder = zlib.compressobj(level=9, wbits=-15, zdict=cached[1])
+        packed = hashlib.sha256(response).digest()+encoder.compress(response)+encoder.flush()
+        if fragments(len(packed)) < packets:
+            best = PACKED_RESULT, packed
+    # A v2 client accepts an independent stream only on an unconditional poll.
+    # With v3 the gateway can also recover from a lost or expired dictionary.
+    if digest is None or protocol == 3:
+        fresh = pack_fresh(response)
+        if len(fresh) < len(best[1]) and fragments(len(fresh)) < packets:
+            best = FRESH_RESULT, fresh
+    return best
 
 
-def restore_status(op, data, previous):
+def restore_status(op, data, previous, *, protocol=3):
     if len(data) > LIMIT:
         raise ValueError("Oversize round status")
     if op == RESULT:
         return data
-    if op == FRESH_RESULT and previous is None:
+    if op == FRESH_RESULT and (previous is None or protocol == 3):
         return unpack_fresh(data, LIMIT)
     if previous and op == UNCHANGED and not data:
         return previous
@@ -890,7 +892,7 @@ def gateway(link):
                         recent.remember(payload)
                     if method == ROUND_STATUS:
                         full = response
-                        op, response = status_reply(full, digest, last_status)
+                        op, response = status_reply(full, digest, last_status, protocol=link.protocol)
                         last_status = time.monotonic()+900, full
                     else:
                         op, response = encode_reply(method, response, recent)
@@ -978,7 +980,7 @@ class LocalArk(grpc.GenericRpcHandler):
                     return STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
                 wire_size = len(result)
                 if method == ROUND_STATUS:
-                    result = restore_status(op, result, prior)
+                    result = restore_status(op, result, prior, protocol=self.link.protocol)
                     self.last_status = (time.monotonic()+900, result)
                 else:
                     result = decode_reply(method, op, result, self.recent)
