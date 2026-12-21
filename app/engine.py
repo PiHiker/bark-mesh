@@ -163,7 +163,7 @@ class Engine:
         self.require_signet()
         address, amount = review["address"], review["sats"]
         if self.db.execute("""SELECT 1 FROM payments WHERE role='pay' AND address=?
-                AND state IN ('sending','submitted','uncertain')""", (address,)).fetchone():
+                AND state IN ('sending','submitted','uncertain','abandoned')""", (address,)).fetchone():
             raise ValueError("Check the peer payment to this address first")
         if self.available() < amount:
             raise ValueError("Insufficient available balance")
@@ -223,6 +223,46 @@ class Engine:
                 WHERE id=?""", (amount,ident,"received" if incoming else "sent",self.now(),row["id"]))
             self.record("External credit verified" if incoming else "External debit verified")
         return self.external_activity()
+
+    def clear_peer(self, ident):
+        """Operator-only Signet review. Never retry or cancel a payment."""
+        if network() != "signet" or not self.radio.ready():
+            raise ValueError("Peer review requires Signet and a connected radio")
+        p = self.get(ident)
+        if (not p or p["role"] != "pay" or p["state"] != "uncertain"
+                or p["movement"] is not None or not signet_destination(p["address"])
+                or not self.db.execute("SELECT 1 FROM peer_preflight WHERE id=?", (ident,)).fetchone()):
+            raise ValueError("Need an unbound peer payment with a recorded destination check")
+        if self.now() < p["updated"]+600:
+            raise ValueError("Wait ten minutes after the lost reply before clearing review")
+        self.wallet.check_network()
+        self.wallet.sync()
+        self.reconcile(p)
+        if self.get(ident)["state"] == "sent":
+            return {"state":"sent"}
+        # Check both views. A record missing from one view cannot establish
+        # that the other view is safe to ignore, even after a long timeout.
+        history = self.wallet.call("history")
+        if not isinstance(history, list):
+            raise ValueError("Missing wallet history")
+        for move in history:
+            if (not isinstance(move, dict) or move.get("status") not in ("successful","failed","canceled")
+                    or not isinstance(move.get("sent_to"), list)):
+                raise ValueError("Wallet has unresolved activity")
+            for output in move["sent_to"]:
+                dest = output.get("destination") if isinstance(output, dict) else None
+                if (not isinstance(dest, dict) or not dest.get("type") or not dest.get("value")
+                        or dest["value"] == p["address"]):
+                    raise ValueError("Destination history is ambiguous")
+        self.wallet.require_unused(p["address"])
+        if not self.radio.ready():
+            raise ValueError("Reconnect the radio before clearing review")
+        changed = self.db.execute("""UPDATE payments SET state='abandoned',updated=?
+            WHERE id=? AND role='pay' AND state='uncertain' AND movement IS NULL""", (self.now(),ident))
+        if changed.rowcount != 1:
+            raise ValueError("Payment state changed during review")
+        self.record("Operator cleared peer tracking after history checks", ident)
+        return {"state":"abandoned"}
 
     def clear_external(self):
         """Signet operator recovery only. Never retry or cancel a wallet send."""

@@ -103,6 +103,8 @@ def command(e, args):
             return e.check_external(sync=True)
         case ["external", "--abandon"]:
             return e.clear_external()
+        case ["peer", "--abandon", ident] if re.fullmatch("[0-9a-f]{32}", ident):
+            return e.clear_peer(ident)
         case ["refresh-info"]:
             return e.renewal.preview()
         case ["refresh", "--delegate-all"]:

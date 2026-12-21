@@ -9,7 +9,7 @@ from bark import Bark
 from engine import Engine
 from protocol import frame
 from recovery import Recovery
-from station import snapshot
+from station import command, demo_command, snapshot
 
 
 ADDR = "tark1" + "q"*126
@@ -161,6 +161,85 @@ class RecoveryTests(unittest.TestCase):
         self.reopen()
         self.assertEqual(self.e.get(REF)["state"], "failed")
         self.assertFalse(self.e.unresolved())
+        self.radio.send.assert_not_called()
+
+    def test_operator_peer_review_releases_only_an_unchanged_destination(self):
+        self.history = []
+        args = ["peer", "--abandon", REF]
+        with self.assertRaisesRegex(ValueError, "ten minutes"):
+            command(self.e, args)
+        self.now += 540
+        self.reopen()
+        with self.assertRaises(ValueError):
+            command(self.e, args[:2]+[REF[:8]])
+        with self.assertRaises(ValueError):
+            demo_command(self.e, dict(action="peer", value=REF, nonce="1"*32))
+        with patch.dict(os.environ, BM_NETWORK="mainnet"), self.assertRaisesRegex(ValueError, "Signet"):
+            command(self.e, args)
+        self.radio.ready.return_value = False
+        with self.assertRaises(ValueError):
+            command(self.e, args)
+        self.radio.ready.return_value = True
+        self.sync.assert_not_called()
+        self.assertEqual(command(self.e, args), {"state":"abandoned"})
+        self.sync.assert_called_once_with("wallet/sync/mailbox")
+        self.assertFalse(self.e.unresolved())
+        self.assertEqual(self.e.pending_debits(), 0)
+        self.reopen()
+        for action in (args, ["resend", REF], ["approve", REF]):
+            with self.assertRaises(ValueError):
+                command(self.e, action)
+        self.assertEqual(self.e.get(REF)["state"], "abandoned")
+        with patch.object(self.wallet, "check"), patch.object(self.wallet, "balance", return_value=100):
+            ticket = self.e.review_destination(ADDR, 17)["ticket"]
+            with self.assertRaisesRegex(ValueError, "peer payment"):
+                self.e.send_external(ticket)
+        self.radio.send.assert_not_called()
+
+    def test_peer_review_rejects_missing_evidence_and_detects_late_success(self):
+        self.now += 600
+        for history in ([movement()], [movement(status="failed")], [movement(status="unknown")],
+                        [movement(status="successful",id=0)], [movement(status="canceled")]):
+            self.history = history
+            with self.assertRaises(ValueError):
+                self.e.clear_peer(REF)
+            self.assertEqual(self.e.get(REF)["state"], "uncertain")
+        self.history = [movement(status="successful")]
+        self.assertEqual(self.e.clear_peer(REF), {"state":"sent"})
+        self.assertEqual(self.e.get(REF)["movement"],42)
+        self.radio.send.assert_called_once()
+
+    def test_peer_review_refuses_legacy_or_bound_debits_and_inconsistent_views(self):
+        self.now += 600
+        self.history = []
+        for full in (None, [movement()], [movement(status="successful")],
+                     [dict(status="successful", sent_to=[{}])]):
+            self.wallet.call.side_effect = lambda path, body=None: full if path=="history" else self.rest(path,body)
+            with self.assertRaises(ValueError):
+                self.e.clear_peer(REF)
+        def arrives_during_review(path, body=None):
+            if path == "history":
+                self.history = [movement(status="successful")]
+                return []
+            return self.rest(path,body)
+        self.wallet.call.side_effect = arrives_during_review
+        with self.assertRaises(ValueError):
+            self.e.clear_peer(REF)
+        self.history = []
+        self.wallet.call.side_effect = self.rest
+        self.sync.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.e.clear_peer(REF)
+        self.assertEqual(self.e.get(REF)["state"],"uncertain")
+        self.e.db.execute("DELETE FROM peer_preflight")
+        with self.assertRaises(ValueError):
+            self.e.clear_peer(REF)
+        self.e.db.execute("INSERT INTO peer_preflight VALUES (?)", (REF,))
+        self.e.change(REF, "uncertain", movement=42)
+        self.now += 600
+        with self.assertRaises(ValueError):
+            self.e.clear_peer(REF)
+        self.assertTrue(self.e.unresolved())
         self.radio.send.assert_not_called()
 
     def test_no_sync_if_history_changes_before_post(self):

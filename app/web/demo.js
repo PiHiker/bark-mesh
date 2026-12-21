@@ -97,7 +97,9 @@ function payment(p,peer) {
   if (verified) status+=verificationTime(me?p:match,me?match:p,data.preview);
   if (match?.state==="recovering") status=names.recovering;
   let action="";
-  if ((me?p:match)?.state==="failed") {
+  if ((me?p:match)?.state==="abandoned") {
+    status="Tracking cleared · do not resend";
+  } else if ((me?p:match)?.state==="failed") {
     status="Payment failed";
   } else if (!verified && p.kind==="request") {
     ({status,action}=requestCard(p,match));
