@@ -251,30 +251,39 @@ class RelayTest(unittest.TestCase):
         with patch.dict(os.environ,BM_NETWORK="mainnet"):
             self.request_flow("mainnet")
 
-    def request_flow(self, network):
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_grouped_mainnet_mailbox_after_reconnecting(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            self.request_flow("mainnet", window=4)
+
+    def request_flow(self, network, window=1):
         """Real encrypted request and mailbox path, simulated Bark and Ark."""
+        from random import Random
         from unittest.mock import patch
         import arkrelay as relay
         from bark import Bark
         from engine import Engine
         import grpc
         from station import demo_command
+        from test_packing import PackingTests
 
         mainnet = network == "mainnet"
         address = ("ark1" if mainnet else "tark1") + "q"*126
         destination = dict(type="ark", value=address)
         sends, reads = [], []
+        mailbox, _ = PackingTests.mailbox(Random(7).randbytes(620))
 
         def rpc(method):
             def answer(payload, **kwargs):
                 reads.append((method, payload))
-                return b"fixture"
+                return mailbox
             return answer
 
         with patch.object(grpc, "secure_channel") as upstream, patch.object(
                 relay, "checked_host", return_value="fixture.invalid"):
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
-            a, b, paired = self.managed_pair(relay.attach)
+            a, b, paired = self.managed_pair(relay.attach, window=window)
             server, chain = relay.start(a, 17891, 17892)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
@@ -290,7 +299,8 @@ class RelayTest(unittest.TestCase):
                         return {"address":address}
                     if path == "wallet/sync/mailbox" and incoming:
                         meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
-                        client.unary_unary(relay.READ)(b"mailbox", metadata=meta, timeout=5)
+                        body = client.unary_unary(relay.READ)(b"mailbox", metadata=meta, timeout=5)
+                        self.assertEqual(body, mailbox)
                         return {"checkpoint":len(reads)}
                     if path == "wallet/parse-destination" and not incoming:
                         self.assertEqual(body, {"destination":address})
@@ -336,12 +346,16 @@ class RelayTest(unittest.TestCase):
             self.assertFalse(reads)
             a.current.close()
             paired(1)
+            replies = b.current.radio.frames
+            first = len(replies)
             payer.flush_notice()
             requester.receive(*a.events.get(timeout=2))
             self.assertEqual(requester.get(ref)["state"], "requested")
             demo_command(requester, dict(action="check-receipt", value=ref, network=network, nonce="3"*32))
             self.assertEqual(requester.get(ref)["state"], "received")
             self.assertEqual(reads, [(relay.READ, b"mailbox")]*2)
+            grouped = [p for p in replies[first:] if p[15] & WINDOW_DATA and len(p) > HEADER.size]
+            self.assertEqual(len(grouped), 8 if window == 4 else 0)
             payer.receive(*request)
             with self.assertRaises(ValueError):
                 demo_command(payer, dict(approval, nonce="4"*32))
@@ -357,7 +371,13 @@ class RelayTest(unittest.TestCase):
         with patch.dict(os.environ,BM_NETWORK="mainnet"):
             self.renewal_flow("mainnet")
 
-    def renewal_flow(self, network):
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_grouped_mainnet_renewal_across_a_new_tls_session(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            self.renewal_flow("mainnet", window=4)
+
+    def renewal_flow(self, network, window=1):
         """Simulate Bark and Ark around the real journal and radio relay."""
         import http.client
         import json
@@ -401,7 +421,7 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"), patch.object(
                 relay, "chain_get", side_effect=esplora) as chain_reads:
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
-            a, b, paired = self.managed_pair(relay.attach)
+            a, b, paired = self.managed_pair(relay.attach, window=window)
             server, chain = relay.start(a, 17881, 17882)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
@@ -424,10 +444,12 @@ class RelayTest(unittest.TestCase):
                         frames = b.current.radio.frames
                         start = len(frames)
                         status = read(funding_path)["status"]
-                        packets = sum(frame[15] == 0 for frame in frames[start:])
+                        packets = [p for p in frames[start:] if len(p) > HEADER.size]
                         # The confirmed update takes one packet, plus a fresh
                         # height and block ID reply checked on Station A.
-                        self.assertEqual(packets, 3)
+                        self.assertEqual(len(packets), 3)
+                        self.assertEqual(any(p[15] & WINDOW_DATA for p in packets),
+                                         window == 4 and not status["confirmed"])
                         if not status["confirmed"]:
                             return [dict(participation={"inputs":["old"]}, state="awaiting-confirmations",
                                          status={"status":"unconfirmed"})]
