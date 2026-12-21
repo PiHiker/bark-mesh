@@ -101,6 +101,30 @@ class PackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.decode_call(bytes([r.CONDITIONAL_STATUS])+bytes(33), None)
 
+    def test_changed_status_bounded_delta_and_fallback(self):
+        import hashlib, time
+        r = self.relay
+        old = Random(14).randbytes(3036)
+        new = old[:-1]+bytes([old[-1]^1])
+        cached = time.monotonic()+900, old
+        key = r.status_digest(old)
+        op, data = r.status_reply(new,key,cached)
+        self.assertEqual((op,r.fragments(len(data))), (r.PACKED_RESULT,1))
+        self.assertEqual(r.restore_status(op,data,old),new)
+        self.assertEqual(r.status_reply(old,key,None), (r.UNCHANGED,b""))
+        legacy = hashlib.sha256(old).digest()
+        self.assertEqual(r.status_reply(old,legacy,None), (r.UNCHANGED,b""))
+        for digest, hist in [(legacy,cached),(key,None),(key,(0,old)),(None,cached)]:
+            self.assertEqual(r.status_reply(new,digest,hist), (r.RESULT,new))
+        noisy = Random(9).randbytes(4096)
+        self.assertEqual(r.status_reply(noisy,key,cached), (r.RESULT,noisy))
+        huge = bytes(r.LIMIT+1)
+        bomb = hashlib.sha256(huge).digest()+zlib.compress(huge,9,wbits=-15)
+        for bad, base in [(data,None),(data,new[::-1]),(bytes(32)+data[32:],old),
+                          (data+b"x",old),(data[:-1],old),(bomb,old)]:
+            with self.assertRaises(ValueError):
+                r.restore_status(op,bad,base)
+
     def test_read_header_fallback(self):
         r = self.relay
         for method, size, meta in (

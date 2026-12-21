@@ -47,6 +47,12 @@ def examples():
     assert rpc.decode(packed, recent)[1] == new
     yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
 
+    previous = Random(14).randbytes(3036)
+    changed = previous[:-1]+bytes([previous[-1]^1])
+    op, packed = rpc.status_reply(changed,rpc.status_digest(previous),(float("inf"),previous))
+    assert rpc.restore_status(op,packed,previous)==changed
+    yield "Changed round status", len(changed), len(packed)
+
     path, body = header_fixture()
     raw = rpc.HTTP_OK + body
     op, packed = rpc.pack_chain(path, raw)

@@ -190,8 +190,9 @@ def compact_read(request):
     return request
 
 
-def inflate(payload, maximum, source=None):
-    inflater = zlib.decompressobj(zdict=source) if source is not None else zlib.decompressobj()
+def inflate(payload, maximum, source=None, *, raw=False):
+    bits = -15 if raw else 15
+    inflater = zlib.decompressobj(bits, zdict=source) if source is not None else zlib.decompressobj(bits)
     try:
         data = inflater.decompress(payload, maximum+1)
     except zlib.error as exc:
@@ -310,12 +311,49 @@ def decode(data, recent=None):
     return method, payload, metadata
 
 
+def status_digest(response):
+    # A distinct digest signals support for deltas within the existing 32 B.
+    # Older gateways treat it as a miss and send the complete reply.
+    return hashlib.sha256(b"barkmesh-round-delta-v1"+response).digest()
+
+
+def status_reply(response, digest, cached):
+    """Only the last successful status in this TLS session can be a base."""
+    if len(response) > LIMIT:
+        raise ValueError("Oversize round status")
+    if digest is None:
+        return RESULT, response
+    # Preserve exact matches from older clients. Never send them a delta.
+    if digest in (hashlib.sha256(response).digest(), status_digest(response)):
+        return UNCHANGED, b""
+    if (not cached or time.monotonic() >= cached[0] or not cached[1]
+            or fragments(len(response)) <= 1 or digest != status_digest(cached[1])):
+        return RESULT, response
+    encoder = zlib.compressobj(level=9, wbits=-15, zdict=cached[1])
+    packed = hashlib.sha256(response).digest()+encoder.compress(response)+encoder.flush()
+    return (PACKED_RESULT, packed) if fragments(len(packed)) < fragments(len(response)) else (RESULT, response)
+
+
+def restore_status(op, data, previous):
+    if len(data) > LIMIT:
+        raise ValueError("Oversize round status")
+    if op == RESULT:
+        return data
+    if previous and op == UNCHANGED and not data:
+        return previous
+    if previous and op == PACKED_RESULT and len(data) > 32:
+        result = inflate(data[32:], LIMIT, previous, raw=True)
+        if hashlib.sha256(result).digest() == data[:32]:
+            return result
+    raise ValueError("Invalid round status reference")
+
+
 def conditional_status(request, previous):
     # The signed query is always delivered. A digest can use spare space in
     # the request without costing a fragment. No new data enters the cache.
     if (previous is not None and fragments(len(previous)) > 1
             and len(request)+32 <= LIMIT and fragments(len(request)+32) == fragments(len(request))):
-        return bytes([CONDITIONAL_STATUS])+hashlib.sha256(previous).digest()+request[1:], previous
+        return bytes([CONDITIONAL_STATUS])+status_digest(previous)+request[1:], previous
     return request, None
 
 
@@ -582,6 +620,7 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
 
 def gateway(link):
     recent = RecentRegistrations()
+    last_status = None
     with grpc.secure_channel(checked_host("ark")+":443", grpc.ssl_channel_credentials(),
                              options=OPTIONS) as channel:
         while not link.stopped.is_set():
@@ -600,8 +639,10 @@ def gateway(link):
                     response = channel.unary_unary(method)(payload, metadata=metadata, timeout=30)
                     if method in REGISTRATIONS:
                         recent.remember(payload)
-                    if digest is not None and hashlib.sha256(response).digest() == digest:
-                        op, response = UNCHANGED, b""
+                    if method == ROUND_STATUS:
+                        full = response
+                        op, response = status_reply(full, digest, last_status)
+                        last_status = time.monotonic()+900, full
                     else:
                         op, response = encode_reply(method, response, recent)
             except TransactionTooLarge:
@@ -687,14 +728,11 @@ class LocalArk(grpc.GenericRpcHandler):
                     code = STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
                     context.abort(code, "Ark upstream error")
                 wire_size = len(result)
-                if op == UNCHANGED:
-                    if method != ROUND_STATUS or prior is None or result:
-                        raise ValueError("Unexpected status reference")
-                    result = prior
+                if method == ROUND_STATUS:
+                    result = restore_status(op, result, prior)
+                    self.last_status = (time.monotonic()+900, result)
                 else:
                     result = decode_reply(method, op, result, self.recent)
-                if method == ROUND_STATUS:
-                    self.last_status = (time.monotonic()+900, result)
                 if method in REGISTRATIONS:
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):

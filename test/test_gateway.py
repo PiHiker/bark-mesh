@@ -238,7 +238,8 @@ class RelayTest(unittest.TestCase):
             print("Synthetic round response data packets", counts)
             # The TLS helper may split a cold response across multiple records.
             self.assertEqual(counts[1], 1)
-            for i in (0, 2, 3):
+            self.assertEqual(counts[2], 1)
+            for i in (0, 3):
                 self.assertGreaterEqual(counts[i], relay.fragments(len(response)))
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
