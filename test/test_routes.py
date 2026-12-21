@@ -8,6 +8,19 @@ import routes
 
 
 class RouteTest(unittest.IsolatedAsyncioTestCase):
+    async def test_broker_runtime_replaces_a_stale_unix_socket(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as location, patch.object(routes,"SOCKETS",Path(location)):
+            path = routes.path("ark")
+            with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as stale:
+                stale.bind(str(path))
+                stale.listen()
+            self.assertTrue(path.is_socket())
+            server = await asyncio.start_unix_server(lambda r,w: w.close(), path=path)
+            server.close()
+            await server.wait_closed()
+
     async def test_tor_remote_dns_and_refusal(self):
         async def exercise(answer):
             reader = asyncio.StreamReader()

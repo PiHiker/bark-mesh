@@ -63,6 +63,9 @@ def socks_ready(address):
 def check(label, operation, *, warning=False):
     try:
         passed = operation()
+    except PermissionError:
+        print("FAIL", label, "Permission denied. Run doctor as an operator with access to the setup files.")
+        return False
     except (ValueError, KeyError, TypeError, StopIteration, OSError, subprocess.SubprocessError):
         passed = False
     print("PASS" if passed else "WARN" if warning else "FAIL", label)
