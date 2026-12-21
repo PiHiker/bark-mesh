@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -59,13 +60,42 @@ def socks_ready(address):
         return False
 
 
-def check(label, operation):
+def check(label, operation, *, warning=False):
     try:
         passed = operation()
     except (ValueError, KeyError, TypeError, StopIteration, OSError, subprocess.SubprocessError):
         passed = False
-    print("PASS" if passed else "FAIL", label)
+    print("PASS" if passed else "WARN" if warning else "FAIL", label)
     return passed
+
+
+def certificates(root):
+    if not shutil.which("openssl"):
+        print("FAIL openssl not found. Install OpenSSL to check public certificates.")
+        return False
+    if not check("Public certificate dates and matching peer certificates", lambda: certs_ok(root)):
+        return False
+    if not check("At least 30 days of certificate validity", lambda: certs_ok(root, 30), warning=True):
+        print("Plan a transport certificate rotation soon.")
+    return True
+
+
+def proxy_check(env):
+    if env.get("BM_EGRESS") == "direct":
+        print("WARN Direct Internet selected. Tor is disabled.")
+        return True
+    try:
+        if env.get("BM_EGRESS") != "tor":
+            raise ValueError()
+        servers = routes.proxies(env.get("TOR_SOCKS") or "")
+    except ValueError:
+        print("FAIL Invalid Tor proxy configuration")
+        return False
+    available = sum(socks_ready(address) for address in servers)
+    status = "FAIL" if not available else "WARN" if available < len(servers) else "PASS"
+    print(status, "SOCKS5 proxies reachable", available, "of", len(servers),
+          "· Tor exits are unverified")
+    return available > 0
 
 
 def main():
@@ -85,21 +115,8 @@ def main():
     ok = check("Distinct station IDs and peer fingerprints", lambda: pair_ok(stations))
     ok &= check("Two serial devices present", lambda: devices_ok(stations))
     root = Path("data" if chain=="signet" else "data/mainnet")/"transport"
-    valid = check("Public certificate dates and matching peer certificates", lambda: certs_ok(root))
-    if valid and not check("Certificates valid for at least 30 more days", lambda: certs_ok(root, 30)):
-        print("WARN Plan a transport certificate rotation soon.")
-    ok &= valid
-    if env.get("BM_EGRESS") == "direct":
-        print("WARN Direct Internet selected. Tor is disabled.")
-    else:
-        def proxy_check():
-            if env.get("BM_EGRESS") != "tor":
-                return False
-            servers = routes.proxies(env["TOR_SOCKS"])
-            available = sum(socks_ready(address) for address in servers)
-            print("SOCKS5 proxies reachable", available, "of", len(servers))
-            return available == len(servers) and available > 0
-        ok &= check("Proxy handshake only. Tor exits are unverified.", proxy_check)
+    ok &= certificates(root)
+    ok &= proxy_check(env)
     return ok
 
 

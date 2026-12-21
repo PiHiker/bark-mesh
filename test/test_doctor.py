@@ -55,3 +55,27 @@ class DoctorTests(unittest.TestCase):
             client.recv.side_effect = [b"\x05",b"\x00"]
             self.assertTrue(doctor.socks_ready(("127.0.0.1",1)))
             client.sendall.assert_called_once_with(b"\x05\x01\x00")
+
+    def test_partial_reachability_warns_without_exposing_addresses(self):
+        env = {"BM_EGRESS":"tor", "TOR_SOCKS":"redacted"}
+        with patch.object(doctor.routes, "proxies", return_value=["first", "second"]):
+            for replies, expected in (((True,True),"PASS"), ((False,True),"WARN"),
+                                      ((True,False),"WARN"), ((False,False),"FAIL")):
+                out = io.StringIO()
+                with contextlib.redirect_stdout(out), patch.object(doctor,"socks_ready",side_effect=replies):
+                    self.assertEqual(doctor.proxy_check(env), any(replies))
+                self.assertTrue(out.getvalue().startswith(expected))
+                self.assertIn(f"{sum(replies)} of 2", out.getvalue())
+                self.assertNotRegex(out.getvalue(), "redacted|first|second")
+
+    def test_missing_openssl_and_rotation_warning_have_different_severity(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(doctor.shutil,"which",return_value=None):
+            self.assertFalse(doctor.certificates(Path("unused")))
+        self.assertIn("FAIL openssl not found", out.getvalue())
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), patch.object(doctor.shutil,"which",return_value="openssl"), \
+                patch.object(doctor,"certs_ok",side_effect=[True, False]):
+            self.assertTrue(doctor.certificates(Path("unused")))
+        self.assertIn("WARN", out.getvalue())
+        self.assertNotIn("FAIL", out.getvalue())
