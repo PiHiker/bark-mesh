@@ -295,6 +295,8 @@ class ReconnectingLink:
                 if position != progress:
                     progress, deadline = position, time.monotonic()+3*pending.ack_seconds
                 if pending.stopped.is_set() or time.monotonic() >= deadline:
+                    # A legitimate retry starts with a fresh session nonce.
+                    self.retired.append(proposed)
                     pending.close()
                     pending = None
             try:

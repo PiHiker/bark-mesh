@@ -369,6 +369,31 @@ class RelayTest(unittest.TestCase):
         paired(2)
         self.assertEqual(len(sessions), original+2)
 
+    def test_stalled_handshake_is_retired_before_replay(self):
+        from unittest.mock import patch
+        from meshlink import HEADER
+
+        a, b, paired = self.managed_pair(lambda link: None)
+        first = a.current.radio.frames[0]
+        a.current.close()
+        paired(1)
+        b.retired.clear()
+        live = b.current
+        nonce = HEADER.unpack_from(first)[1]
+        with patch.object(b, "_new", wraps=b._new) as create:
+            live.radio.events.put((first, -10, 8, 1))
+            deadline = time.monotonic() + 3
+            while nonce not in b.retired and time.monotonic() < deadline:
+                time.sleep(.01)
+            self.assertIn(nonce, b.retired)
+            live.radio.events.put((first, -10, 8, 1))
+            a.send("BM1|still-active")
+            self.assertEqual(live.events.get(timeout=2)[0], "BM1|still-active")
+            create.assert_called_once()
+        self.assertIs(b.current, live)
+        a.current.close()
+        paired(2)
+
     def test_reconnect_count_waits_for_station_attachment(self):
         from threading import Event
         blocked, release = Event(), Event()
