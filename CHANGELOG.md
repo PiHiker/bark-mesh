@@ -8,6 +8,12 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 21, 2026
 
+### Afternoon
+
+- **Automatic renewal over the mesh.** Station A [renewed nine Signet outputs through two physical radios](#automatic-renewal-over-two-radios). The earliest expiry advanced **135 blocks**. Automatic renewal remains opt-in for Signet Gateway mode.
+- **Small receipts.** Let Bark group small outputs with larger ones for future rounds. The dashboards show partial coverage and the earliest expiry. An unchanged partial schedule triggers status checks without a duplicate submission. After another pair of payments, Bark confirmed a future round covering **all four current outputs**.
+- **Four more payments.** Both stations verified each transfer. A → B took **26 and 22 seconds**. B → A took **67 and 61 seconds**. The [new chart](docs/results/renewal-payments.svg) keeps these results separate from the original 18.
+
 ### Morning
 
 - **Automatic renewal.** Added [opt-in scheduling for mesh-only Signet wallets](README.md#automatic-renewal-on-signet). Station A asks Bark for a future delegated round, checks existing schedules before submitting and reconciles spent inputs after payments. The dashboard separates the scheduled block from verified replacement expiry.
@@ -55,7 +61,7 @@ Paired two Bark wallets for encrypted chat, direct sends, approved requests and 
 
 ## Lab results
 
-[Payment times](#payment-timing-over-two-radios) · [Pairing](#pairing-with-wider-windows) · [Funded Signet tests](#funded-signet-tests) · [Radio comparison](#two-radio-compression-comparison) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results)
+[Payment times](#payment-timing-over-two-radios) · [Pairing](#pairing-with-wider-windows) · [Automatic renewal](#automatic-renewal-over-two-radios) · [Funded Signet tests](#funded-signet-tests) · [Radio comparison](#two-radio-compression-comparison) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results)
 
 ### Early gateway timings
 
@@ -71,7 +77,7 @@ The [early estimates](docs/results/early-payments.csv) are excluded from the 18 
 
 The radios were close together on a bench. Runs 1–2 used Long Fast with a window of two and separate acknowledgements. Runs 3–4 used Long Fast and runs 5–18 used Medium Fast, all with a window of four and combined acknowledgements enabled. The two slowest Medium Fast runs each took 55 seconds. They recorded two and three retries across both radios. Field performance remains unmeasured.
 
-**The last four Signet peer payments in the December 21 sample verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
+**The last four Signet peer payments in the original 18 verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
 
 [![All 18 Signet payment times in trial order. Four Long Fast payments took a median of 112.5 seconds and 14 Medium Fast payments took a median of 37 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
 
@@ -97,7 +103,7 @@ The savings column uses the ordinary compressed size as its baseline. For exampl
 
 #### Reproduce the charts
 
-The charts use [early estimates](docs/results/early-payments.csv), [payment timings](docs/results/payments.csv), [mailbox sizes](docs/results/mailbox.csv) and [pairing observations](docs/results/pairing.csv). Run numbers refer to payment order across sessions. In the payment CSV, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
+The charts use [early estimates](docs/results/early-payments.csv), [payment timings](docs/results/payments.csv), [payments during renewal testing](docs/results/renewal-payments.csv), [mailbox sizes](docs/results/mailbox.csv) and [pairing observations](docs/results/pairing.csv). Run numbers refer to payment order across sessions. In the payment CSVs, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
 
 Run the [chart generator](docs/results/charts.py) from the repository root with Python 3. It uses only the standard library and works offline.
 
@@ -138,9 +144,23 @@ Ten trials per setting produced the same counts. A separate reconnect test dropp
 
 [![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
 
+### Automatic renewal over two radios
+
+**Next available round.** With nine blocks left before the earliest expiry, mesh-only Station A automatically requested a delegated Signet renewal over Meshtastic. The gateway accepted one submission. A checked the round, matched the successful refresh in wallet history and verified spendable replacements for all nine inputs. The earliest expiry advanced **135 blocks**. About **13½ minutes** elapsed from the initial check through verification, including two waits between checks. This was a separate run from the [manually approved renewal](#funded-signet-tests).
+
+**Payments and change.** We sent 11 Signet sats in each direction twice on the bench. Both sessions used Medium Fast, 208-byte frames, a four-packet window and combined acknowledgements. All four transfers reconciled on both stations with zero observed retries. Both returns exceeded the one-minute target, measured from the offer to the later of debit and credit verification. The [four rows](docs/results/renewal-payments.csv) also show the shorter times measured from submission.
+
+[![The first pair verified in 26 and 67 seconds. The second pair verified in 22 and 61 seconds.](docs/results/renewal-payments.svg)](docs/results/renewal-payments.svg)
+
+**Future rounds.** After the first pair, only three of four outputs had a scheduled round. The smaller remainder could not form a refresh by itself. Naming every input in advance limited how [Bark grouped the outputs](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/refresh/planner.rs#L426-430). BarkMesh now lets Bark select small companion inputs and checks coverage against the entire spendable set. After the update A recognized the partial schedule without repeating the request. The second pair changed the spendable set again.
+
+A detected that change automatically. A separate check of Bark's records matched **all four current outputs** to one future round, including the smaller receipt. The round was scheduled **24 blocks before the earliest expiry**. Execution of that future round remains unverified.
+
+**Recovery caveat.** During the 61-second return, about 32 seconds elapsed between A starting a recovery mailbox update and B reporting an error. The payment verified. [Bark stores the output separately](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/vtxo/mod.rs#L322-342) and [can retry recovery registration during a full sync](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/lib.rs#L2942-2980). This test did not confirm a later recovery upload or a restore from seed.
+
 ### Scheduled renewal tests
 
-The new tests use the Go hybrid TLS helper, simulated radios and wallet and Ark fixtures. Six repetitions covered 200-byte and 208-byte frames with a four-packet acknowledgement window.
+These offline tests use the Go hybrid TLS helper, simulated radios and wallet and Ark fixtures. Six repetitions covered 200-byte and 208-byte frames with a four-packet acknowledgement window.
 
 - A scheduled a future renewal, paid 11 simulated sats to B and reconnected. B paid 7 back. Both wallets verified each transfer. A reconciled its spent input and scheduled the changed funds.
 - In a separate test, A lost the scheduling reply. After reconnecting it recovered the target block from Bark, waited for a confirmed funding transaction and verified the new expiry. Each run made exactly one submission.
@@ -312,7 +332,7 @@ python3 -m unittest test_gateway.RelayTest.test_gateway_cache_miss_sends_two_sta
   test_gateway.RelayTest.test_chain_replies_reach_http_without_changing_a_byte
 ```
 
-The full offline run with `./bm test` passed 217 Python tests and 12 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
+The full offline run with `make test` passed 222 Python tests and 13 dashboard tests. It skipped the optional public Signet probe and validated all four Compose profiles.
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 

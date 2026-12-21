@@ -35,7 +35,7 @@ The early times are estimates from bench notes. The first A → B send needed re
 
 ### The 18 timed transfers
 
-**All 14 Medium Fast payments verified in under a minute on the bench.** With two radios close together, the median was **37 seconds** on Medium Fast and **112.5 seconds** across four Long Fast payments.
+**In the original sample, all 14 Medium Fast payments verified in under a minute.** With two radios close together on a bench, the median was **37 seconds** on Medium Fast and **112.5 seconds** across four Long Fast payments. Two returns in the [later renewal trials](#payments-during-renewal-testing) took longer than a minute.
 
 The first two Long Fast runs used a two-packet window and separate acknowledgements. The other two Long Fast runs and all 14 Medium Fast runs used a four-packet window with combined acknowledgements enabled. Output history and retries also varied, so the comparison cannot isolate the effect of the preset.
 
@@ -46,6 +46,16 @@ Each bar starts when the sender creates an offer on an already paired link. It e
 **Pairing took 30 transmissions with zero retries.** With a four-packet window, A paired in 27.0 seconds and B in 25.3 seconds. [Compare the two pairing sessions](CHANGELOG.md#pairing-with-wider-windows).
 
 **Funded Signet tests.** Across two physical radios, a mesh-only wallet collected incoming funds, verified an outgoing Ark debit and completed an approved delegated renewal. Bark found spendable replacements with an earliest expiry **108 blocks later**. [Read the Signet observations and timing limits](CHANGELOG.md#funded-signet-tests).
+
+### Payments during renewal testing
+
+**Mesh-only Station A automatically renewed nine Signet outputs through B.** The earliest expiry moved **135 blocks later**. A verified the replacements after about 13½ minutes, including the wait between status checks.
+
+[![Four more Medium Fast payments. A to B took 26 and 22 seconds. B to A took 67 and 61 seconds.](docs/results/renewal-payments.svg)](docs/results/renewal-payments.svg)
+
+Both stations verified all four 11-sat transfers and their balances reconciled. Neither radio retried a packet during the payment windows. Both returns missed the one-minute target. A separate recovery mailbox update failed during the 61-second return. [Four measurements](docs/results/renewal-payments.csv) · [Renewal results and recovery caveat](CHANGELOG.md#automatic-renewal-over-two-radios)
+
+### Compression on the bench
 
 **Protocol v3 comparison.** We sent the same synthetic messages through two physical radios using both encodings in one encrypted session. The receiver reconstructed every byte.
 
@@ -260,18 +270,19 @@ To authorize recurring delegated refreshes and any associated Signet fees, set t
 BM_AUTO_RENEW_SIGNET=1
 ```
 
-The default is `0`. Apply the change when recreating the station with the updated build. [Preserve the existing wallets, journals and pairing](CHANGELOG.md#upgrade-notes). The setting applies only to Station A in Signet Gateway mode. Mainnet retains explicit approval for each renewal.
+The default is `0` so upgrading an existing station cannot silently authorize recurring requests or fees. Apply the change when recreating the station with the updated build. [Preserve the existing wallets, journals and pairing](CHANGELOG.md#upgrade-notes). The setting applies only to Station A in Signet Gateway mode. Mainnet retains explicit approval for each renewal.
 
 1. After the wallet and radio are ready, A checks spendable outputs and existing rounds. It skips scheduling while a payment is unresolved or a manual review is open.
 2. For uncovered outputs, A requests a round **24 blocks before their earliest expiry**. This follows Bark's [Signet defaults](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/config.rs#L488-491). Inside that window it requests the next round. An expired output stops automatic submission.
 3. Open the monitor or run `./bm status` to see the scheduled block and expiry. **Scheduled** means Bark reports a future round. A future schedule leaves the inputs spendable until a check is due or the round starts. After a spend, A reconciles the old schedule before requesting coverage for change.
-4. **Renewed** means A found the successful refresh in wallet history and verified spendable replacements with later expiry. A lost reply leads to a status check. An ambiguous outcome pauses new submissions. Review the existing round before taking action.
+4. **Partial** shows how many outputs have a future round. A small remainder may need to share a round with a larger output. A keeps checking the earliest expiry and avoids repeating the same request. Check coverage again after a payment. If the deadline approaches with any outputs uncovered, arrange maintenance before expiry.
+5. **Renewed** means A found the successful refresh in wallet history and verified spendable replacements with later expiry. A lost reply leads to a status check. An ambiguous outcome pauses new submissions. Review the existing round before taking action.
 
 Set the flag back to `0` and recreate the station to stop new automatic requests. A continues tracking previously submitted rounds. Disabling the setting cannot cancel a server request.
 
 [Bark introduced scheduled delegation in 0.9.1](https://second.tech/docs/changelog). Gateway mode keeps A on [manual sync](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/config.rs#L137-145) to control radio traffic. BarkMesh sends the optional `height` to [Bark's delegated refresh endpoint](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark-rest/src/api/v1/wallet.rs#L943-995). A checks local inventory about every five minutes while connected. Distant schedule checks can be up to an hour apart. Pending rounds use five-minute checks.
 
-**Test scope.** Automatic scheduling has been tested with simulated wallets, Ark responses and radio links using the real hybrid TLS helper. The earlier [funded Signet renewal](CHANGELOG.md#funded-signet-tests) used manual approval.
+**Test scope.** [Two physical radios on Signet](CHANGELOG.md#automatic-renewal-over-two-radios) verified automatic renewal in the next available round. After four payments, Bark reported all four current outputs scheduled for a future round. Execution at that target block still needs verification. [Simulated tests](CHANGELOG.md#scheduled-renewal-tests) also cover reconnects and lost replies.
 
 ### Manual renewal and recovery
 
