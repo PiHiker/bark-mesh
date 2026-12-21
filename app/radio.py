@@ -7,6 +7,15 @@ import re
 import time
 
 
+def frame_bytes(value):
+    if value not in ("200", "208"):
+        raise ValueError("BM_FRAME_BYTES must be 200 or 208")
+    return int(value)
+
+
+FRAME_BYTES = frame_bytes(os.getenv("BM_FRAME_BYTES", "200"))
+
+
 def fingerprint(key):
     raw = base64.b64decode(key, validate=True) if isinstance(key, str) else key
     if not raw or len(raw) != 32 or not any(raw):
@@ -55,7 +64,7 @@ class Radio:
     def send(self, frame):
         if not self.ready():
             raise RuntimeError("Pinned peer unavailable")
-        if not isinstance(frame, bytes) or not frame.startswith(b"PQ2") or not 16 <= len(frame) <= 200:
+        if not isinstance(frame, bytes) or not frame.startswith(b"PQ2") or not 16 <= len(frame) <= FRAME_BYTES:
             raise ValueError("Expected a protected fragment")
         self.radio.sendData(frame, destinationId=self.peer, portNum=self.port,
                             wantAck=False, hopLimit=1, pkiEncrypted=True)
@@ -70,7 +79,7 @@ class Radio:
             if not self.ready() or not directed(packet, self.own, self.peer, self.pin):
                 return
             raw = d.get("payload")
-            if isinstance(raw, bytes) and raw.startswith(b"PQ2") and 16 <= len(raw) <= 200:
+            if isinstance(raw, bytes) and raw.startswith(b"PQ2") and 16 <= len(raw) <= FRAME_BYTES:
                 self.events.put_nowait((raw, packet.get("rxRssi"), packet.get("rxSnr"), int(time.time())))
         except (ValueError, queue.Full):
             return

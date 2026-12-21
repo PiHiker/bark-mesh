@@ -4,7 +4,7 @@ cd "$(dirname "$0")"
 if [ "${1:-}" = test ]; then
     # Run the fixtures with their own temporary state, independent of the host profile.
     export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="app:output/relay-libs:test"
-    export MESH_TLS="${MESH_TLS:-$PWD/output/mesh-tls}" BM_NETWORK=signet BM_EGRESS=tor
+    export MESH_TLS="${MESH_TLS:-$PWD/output/mesh-tls}" BM_NETWORK=signet BM_EGRESS=tor BM_FRAME_BYTES=200
     unset SIGNET_PUBLIC_PROBE TOR_SOCKS PREVIEW_PROGRESS LINK_MODE
     if [ ! -x "$MESH_TLS" ]; then
         echo "Build output/mesh-tls first. See the README test instructions." >&2

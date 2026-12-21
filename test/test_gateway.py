@@ -38,6 +38,24 @@ class Serial:
 
 @unittest.skipUnless(BINARY.is_file(), "build gateway/ into output/mesh-tls first")
 class RelayTest(unittest.TestCase):
+    def test_208_byte_profile_uses_hybrid_tls_and_shorter_flights(self):
+        import meshlink
+        from unittest.mock import patch
+        with patch.multiple(meshlink,FRAME_BYTES=208,CHUNK=192,SINGLE=161):
+            self.pair(window=2)
+            self.assertTrue(self.a.connected.wait(5))
+            self.assertTrue(self.b.connected.wait(5))
+            self.assertEqual(self.b.report()["frame_bytes"],208)
+            frames = self.b.radio.frames
+            self.assertIn(208,map(len,frames))
+            self.assertLessEqual(max(map(len,frames)),208)
+            self.a.send("BM1|"+"x"*157)
+            self.assertEqual(self.b.events.get(timeout=2)[0],"BM1|"+"x"*157)
+            self.assertEqual(self.a.report()["flight"]["total"],1)
+            self.a.send("BM1|"+"y"*190)
+            self.assertEqual(self.b.events.get(timeout=2)[0],"BM1|"+"y"*190)
+            self.assertEqual(self.a.report()["flight"]["total"],2)
+
     def test_coalesce_queued_tls_records_without_waiting_for_a_tail(self):
         import socket
         from meshlink import wire_block, LIMIT

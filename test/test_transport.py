@@ -79,6 +79,11 @@ class WireTest(unittest.TestCase):
             self.assertFalse(directed({**packet, **change}, 2, 1, pin))
 
     def test_radio_filters_and_sends(self):
+        from radio import frame_bytes
+        for value in ("199", "201", "209", "215", "208 ", "", 208, True):
+            with self.assertRaises(ValueError):
+                frame_bytes(value)
+        self.assertEqual((frame_bytes("200"),frame_bytes("208")), (200,208))
         radio = Radio.__new__(Radio)
         radio.own, radio.peer, radio.port = 1, 2, 256
         radio.radio, radio.events = Mock(), queue.Queue(1)
@@ -103,6 +108,19 @@ class WireTest(unittest.TestCase):
         radio.send(binary)
         radio.radio.sendData.assert_called_once_with(binary, destinationId=2,
             portNum=256, wantAck=False, hopLimit=1, pkiEncrypted=True)
+        from unittest.mock import patch
+        with patch("radio.FRAME_BYTES",208):
+            for size in (208,209):
+                frame_data = b"PQ2"+bytes(size-3)
+                radio.receive({**packet,"decoded":dict(packet["decoded"],payload=frame_data)},radio.radio)
+                if size == 208:
+                    radio.send(frame_data)
+                    self.assertEqual(radio.events.get_nowait()[0],frame_data)
+                    self.assertTrue(radio.radio.sendData.call_args.kwargs["pkiEncrypted"])
+                else:
+                    self.assertTrue(radio.events.empty())
+                    with self.assertRaises(ValueError):
+                        radio.send(frame_data)
         radio.pin = "1"*64
         radio.receive(packet, radio.radio)
         self.assertTrue(radio.events.empty())

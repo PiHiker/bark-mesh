@@ -10,10 +10,11 @@ import threading
 import time
 
 from protocol import pack_message, unpack_message
+from radio import FRAME_BYTES
 from routes import network, wire_prefix
 
 HEADER = struct.Struct("!3s8sIB")
-CHUNK = 200 - HEADER.size
+CHUNK = FRAME_BYTES - HEADER.size
 MESSAGE = struct.Struct("!BII")
 LIMIT = 16384
 CHAT, CALL, RESULT, FAILURE, PACKED_RESULT, COMPACT = range(6)
@@ -33,7 +34,7 @@ def ack_window(value):
 
 def client_hello(packet):
     """A routing hint only. Authentication is always the TLS helper's job."""
-    if not HEADER.size+6 <= len(packet) <= 200:
+    if not HEADER.size+6 <= len(packet) <= FRAME_BYTES:
         return False
     magic, _, seq, op = HEADER.unpack_from(packet)
     prefix = packet[HEADER.size:HEADER.size+6]
@@ -154,7 +155,7 @@ class MeshLink:
         if flight and flight["acked"] == flight["total"] and time.time()-flight["at"] > 4:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
-                    ack_window=self.window, rssi=rssi, snr=snr,
+                    ack_window=self.window, frame_bytes=FRAME_BYTES, rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     stage_since=self.stage_since,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
@@ -173,7 +174,7 @@ class MeshLink:
                 packet, rssi, snr, _ = self.inbox.get(timeout=.25)
             except queue.Empty:
                 continue
-            if not HEADER.size <= len(packet) <= 200:
+            if not HEADER.size <= len(packet) <= FRAME_BYTES:
                 continue
             magic, nonce, seq, op = HEADER.unpack_from(packet)
             if magic != b"PQ2":
@@ -462,7 +463,7 @@ class ReconnectingLink:
             except queue.Empty:
                 continue
             packet = event[0]
-            if not HEADER.size <= len(packet) <= 200:
+            if not HEADER.size <= len(packet) <= FRAME_BYTES:
                 continue
             nonce = HEADER.unpack_from(packet)[1]
             target = live
