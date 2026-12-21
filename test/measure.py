@@ -1,0 +1,52 @@
+"""Offline size report. Use deterministic fixtures and count one unpadded TLS record."""
+from random import Random
+import arkrelay as rpc
+import protocol
+from test_packing import PackingTests
+
+
+def examples():
+    meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
+    ident, expiry = "a"*32, 1800000000
+    address = protocol.frame("R", ident, 75, expiry, "tark1"+"q"*126)
+    chat = protocol.chat_frame(ident, expiry, "雪"*36)
+    for name, text in (("Address request", address), ("UTF-8 chat", chat)):
+        packed = protocol.pack_message(text)
+        assert protocol.unpack_message(packed) == text
+        yield name, len(text), len(packed)
+
+    plain = rpc.encode(rpc.READ, bytes(range(152)), meta)
+    packed = rpc.compact_read(plain)
+    assert rpc.decode(packed) == rpc.decode(plain)
+    yield "Mailbox read", len(plain), len(packed)
+
+    recent = rpc.RecentRegistrations()
+    method = rpc.REGISTRATIONS[0]
+    data = Random(3).randbytes(2500)
+    reply, output = PackingTests.mailbox(data+data[:512])
+    operation, packed = rpc.encode_reply(rpc.READ, reply, recent)
+    assert rpc.decode_reply(rpc.READ, operation, packed, recent) == reply
+    yield "Mailbox reply", len(reply), len(packed)
+    packed = rpc.encode(method, output, meta, recent)
+    assert rpc.decode(packed, recent)[1] == output
+    yield "Exact output registration", len(rpc.encode(method, output, meta)), len(packed)
+
+    prefix = bytes(range(256))*10
+    recent.remember(prefix+b"a"*400+prefix+b"b"*400)
+    delivery = b"m"*40+prefix+b"a"*400
+    packed = rpc.encode(rpc.POST, delivery, meta, recent)
+    assert rpc.decode(packed, recent)[1] == delivery
+    yield "Mailbox delivery", len(rpc.encode(rpc.POST, delivery, meta)), len(packed)
+
+    recent = rpc.RecentRegistrations()
+    previous, new = PackingTests.related_outputs()
+    recent.remember(previous)
+    packed = rpc.encode(method, new, meta, recent)
+    assert rpc.decode(packed, recent)[1] == new
+    yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
+
+
+if __name__ == "__main__":
+    print("Message | Before (B) | After (B) | Minimum data fragments")
+    for name, before, after in examples():
+        print(f"{name} | {before} | {after} | {rpc.fragments(before)} → {rpc.fragments(after)}")
