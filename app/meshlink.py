@@ -223,7 +223,8 @@ class MeshLink:
             self.app.sendall(MESSAGE.pack(op | self.network_flag, ident, len(body)) + body)
 
     def send(self, text):
-        if len(text) > SINGLE and text.startswith(tuple(wire_prefix()+"|"+op+"|" for op in "RCAT")):
+        if text.startswith(tuple(wire_prefix()+"|"+op+"|" for op in "RCADGS")) or (
+                len(text) > SINGLE and text.startswith(wire_prefix()+"|T|")):
             return self.write(COMPACT, 0, pack_message(text))
         self.write(CHAT, 0, text.encode("ascii"))
 

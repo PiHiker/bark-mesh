@@ -11,7 +11,8 @@ def examples():
     ident, expiry = "a"*32, 1800000000
     address = protocol.frame("R", ident, 75, expiry, "tark1"+"q"*126)
     chat = protocol.chat_frame(ident, expiry, "雪"*36)
-    for name, text in (("Address request", address), ("UTF-8 chat", chat)):
+    notice = protocol.frame("S",ident,75,expiry)
+    for name, text in (("Address request", address), ("UTF-8 chat", chat), ("Payment notice", notice)):
         packed = protocol.pack_message(text)
         assert protocol.unpack_message(packed) == text
         yield name, len(text), len(packed)

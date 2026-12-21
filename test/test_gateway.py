@@ -102,6 +102,18 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(self.b.events.get(timeout=2)[0], text)
             self.assertEqual((plain-before, sent()-plain), (2, 1))
 
+    def test_short_offers_and_notices_are_compact_under_tls(self):
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        for op in "DGS":
+            text = frame(op,"a"*32,75,1800000000)
+            start = len(self.a.radio.frames)
+            self.a.send(text)
+            self.assertEqual(self.b.events.get(timeout=2)[0],text)
+            sizes = [len(p) for p in self.a.radio.frames[start:] if p[15] == 0]
+            self.assertEqual(sizes,[16+9+22+27])
+
     def test_progress_only_counts_acknowledged_fragments(self):
         self.pair()
         self.assertTrue(self.a.connected.wait(5))

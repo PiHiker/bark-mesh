@@ -38,8 +38,17 @@ class WireTest(unittest.TestCase):
                     chat[:17]+bytes(8)+chat[25:], chat+b"x", chat[:-1]+b"\xff"):
             with self.assertRaises(ValueError):
                 unpack_message(bad)
-        with self.assertRaises(ValueError):
-            pack_message(frame("G", REF, 75, END))
+    def test_header_only_payments_preserve_exact_terms(self):
+        for op in "DGS":
+            for amount, expiry in ((1,1000000000),(75,END),(500,9999999999)):
+                text = frame(op,REF,amount,expiry)
+                packed = pack_message(text)
+                self.assertEqual(len(packed),27)
+                self.assertEqual(unpack_message(packed),text)
+                for bad in (packed[:-1],packed+b"x",packed[:-2]+bytes(2),
+                            packed[:-2]+(501).to_bytes(2,"big"), b"A"+packed[1:]):
+                    with self.assertRaises(ValueError):
+                        unpack_message(bad)
 
     def test_budget(self):
         for op in "GDSRAC":

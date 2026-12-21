@@ -73,6 +73,8 @@ COMPACT_HEADER = struct.Struct("!c16sQH")
 def pack_message(text):
     op, ident, amount, expires, value = parse(text)
     header = COMPACT_HEADER.pack(op.encode("ascii"), bytes.fromhex(ident), expires, amount)
+    if op in ("D", "G", "S"):
+        return header
     if op == "T":
         return header + value.encode("utf-8")
     if op not in ("R", "A", "C"):
@@ -85,10 +87,14 @@ def pack_message(text):
 
 
 def unpack_message(body):
-    if len(body) <= COMPACT_HEADER.size:
+    if len(body) < COMPACT_HEADER.size:
         raise ValueError("Truncated compact message")
     op, ident, expires, amount = COMPACT_HEADER.unpack_from(body)
     payload = body[COMPACT_HEADER.size:]
+    if not payload:
+        if op not in (b"D", b"G", b"S"):
+            raise ValueError("Missing compact payload")
+        return frame(op.decode("ascii"), ident.hex(), amount, expires)
     if op == b"T" and amount == 0:
         text = chat_frame(ident.hex(), expires, payload.decode("utf-8"))
         parse(text)
