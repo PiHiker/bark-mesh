@@ -40,6 +40,12 @@ def ack_window(value):
     return int(value)
 
 
+def piggyback_enabled(value):
+    if value not in ("0", "1"):
+        raise ValueError("BM_PIGGYBACK must be 0 or 1")
+    return value == "1"
+
+
 def client_hello(packet):
     """A routing hint only. Authentication is always the TLS helper's job."""
     if not HEADER.size+6 <= len(packet) <= FRAME_BYTES:

@@ -34,12 +34,13 @@ def pair_ok(stations):
 def radio_profile_ok(stations):
     # Use the same parsers as station startup, without opening the radios.
     from radio import frame_bytes
-    from meshlink import ack_window
+    from meshlink import ack_window, piggyback_enabled
     sizes = set()
     for station in stations:
         env = station["environment"]
         sizes.add(frame_bytes(env.get("BM_FRAME_BYTES", "200")))
         ack_window(env.get("BM_ACK_WINDOW", "1"))
+        piggyback_enabled(env.get("BM_PIGGYBACK", "0"))
     return len(sizes) == 1
 
 
