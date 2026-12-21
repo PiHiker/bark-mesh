@@ -54,6 +54,7 @@ h2{margin:10px 0 0;font-size:20px;letter-spacing:-.35px;font-weight:530}
 .amount small,#summary small,.value small{letter-spacing:0;font-size:14px;color:var(--muted);font-weight:400}
 .amount small{font-size:17px}
 .detail{font-size:13px;color:#b1c5cf;line-height:1.9}
+.reportAge.delayed{color:var(--gold);font-weight:600}
 .detail svg{width:15px;color:var(--mint);margin-right:5px}
 #summary{display:grid;grid-template-columns:repeat(4,1fr);margin:16px 0 24px;padding:19px 0}
 .metric{padding:0 28px;color:var(--muted);font-size:13px;border-left:1px solid var(--line)}

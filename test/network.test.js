@@ -7,6 +7,15 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("mark the last wallet report independently from current radio traffic", () => {
+  assert.equal(scope.walletReport({as_of:100},115,false).fresh,true);
+  assert.equal(scope.walletReport({as_of:100},116,false).fresh,false);
+  assert.equal(scope.walletReport({as_of:100},226,false).label,"Last report · 2m 6s ago");
+  assert.equal(scope.walletReport({as_of:100},102,true).fresh,false);
+  assert.equal(scope.walletReport(null,102,false).fresh,false);
+  assert.equal(scope.walletReport({as_of:120},101,false).fresh,false);
+});
+
 test("route shows the configured group only for valid opt-in windows", () => {
   const health = {retries:2,reconnects:1};
   assert.equal(scope.stationHealth("a",null),"");

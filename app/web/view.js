@@ -12,11 +12,12 @@ const states = {offered:"Offered",available:"For pickup",requested:"Requested",r
   waiting:"Waiting",claiming:"Claiming",uncertain:"Check wallet",submitted:"Submitted",sent:"Sent",
   received:"Received",expired:"Expired",sending:"Sending",recovering:"Recovering"};
 let data, mode = "payments", expanded = null, offline = false;
-const fresh = station => !offline && station && Math.abs(data.now-station.as_of) < 16;
+const fresh = station => walletReport(station, data.now, offline).fresh;
 
 function station(side, network) {
   const s = data[side];
-  const alive = fresh(s);
+  const report=walletReport(s,data.now,offline);
+  const alive=report.fresh;
   const rx = s?.events.find(event => event.direction === "rx");
   const name = s ? "Station "+side.toUpperCase() : "No report";
   const sum = state => s?.payments.filter(p=>p.state===state).reduce((n,p)=>n+p.sats,0);
@@ -33,7 +34,8 @@ function station(side, network) {
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}
     <span class="dot ${alive ? "ok":""}" title="${alive?"Current report":"Stale report"}"></span></div>
-    <h2>${esc(name)}</h2><div class="amount">${num(alive?s?.balance:null)} <small>sats</small></div>
+    <h2>${esc(name)}</h2><div class="amount">${num(s?.balance)} <small>sats</small></div>
+    <div class="detail reportAge ${alive?"current":"delayed"}">${esc(report.label)}</div>
     <div class="detail" title="Recent BarkMesh transfers in sats, excluding faucet funding">Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
     <div class="detail">${renewalText}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
@@ -129,7 +131,7 @@ function render() {
   const hybrid=network.hybrid;
   if (hybrid && !alive) byId("live").textContent="Updating";
   byId("warning").hidden = alive && funded;
-  byId("warning").textContent = !offline && hybrid && !alive ? "Radio link active. Waiting for a fresh wallet report. Check both receipts before retrying." :
+  byId("warning").textContent = !offline && hybrid && !alive ? "Radio active. Balances marked “Last report” can change while the wallet updates. Wait for both receipts before retrying." :
     !alive ? "A station report is missing or stale. Values may be out of date." :
     "A wallet is unavailable. Check its station before sending.";
   const rows = payments();

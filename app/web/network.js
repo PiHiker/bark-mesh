@@ -11,6 +11,16 @@ function verificationTime(payer, receiver, preview) {
   return seconds ? " in "+seconds+" s" : " in under 1 s";
 }
 
+function walletReport(station, now, offline) {
+  if (!Number.isFinite(station?.as_of)) return {fresh:false,label:"Waiting for report"};
+  const age=now-station.as_of;
+  const last="Last report · ";
+  if (offline || !Number.isFinite(age) || age < 0)
+    return {fresh:false,label:offline?"Last report · offline":"Check station clock"};
+  const delay=age<60?age+"s":Math.floor(age/60)+"m "+(age%60)+"s";
+  return {fresh:age<16,label:(age<16?"Report · ":last)+delay+" ago"};
+}
+
 // Roles describe the configured route. Only fresh radio reports can light up
 // the mesh. An Internet icon by itself is never a reachability test.
 function networkState(data, online) {
