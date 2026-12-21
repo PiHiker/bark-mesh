@@ -50,7 +50,11 @@ case "${1:-}" in
             umask 077
             printf '%s %s\n' "$chain" "$profile" > .bm-network
         fi
-        printf '%s · %s\n' "$chain" "$profile"
+        case "$profile" in
+            direct) mode="Mesh mode" ;;
+            gateway) mode="Gateway mode" ;;
+        esac
+        printf '%s · %s (%s)\n' "$chain" "$profile" "$mode"
         exit 0 ;;
     doctor) exec python3 -B app/doctor.py ;;
     compose) shift; exec docker compose "$@" ;;
