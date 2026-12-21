@@ -39,6 +39,10 @@ class Engine:
             CREATE TABLE IF NOT EXISTS messages (
                 id TEXT PRIMARY KEY, at INTEGER, direction TEXT, body TEXT);
         """)
+        # A legacy unbound send has no evidence that the destination was
+        # unused before submission. Never infer this from current history.
+        if "fresh" not in {r["name"] for r in self.db.execute("PRAGMA table_info(payments)")}:
+            self.db.execute("ALTER TABLE payments ADD COLUMN fresh INTEGER NOT NULL DEFAULT 0")
         self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
         self.db.execute("UPDATE external_ark SET state='uncertain' WHERE state='sending'")
         self.external_review = None
@@ -70,7 +74,8 @@ class Engine:
         return self.db.execute("SELECT * FROM payments WHERE id=?", (ident,)).fetchone()
 
     def add(self, ident, kind, role, amount, expires, address, state):
-        self.db.execute("INSERT INTO payments VALUES (?,?,?,?,?,?,?,NULL,?)",
+        self.db.execute("""INSERT INTO payments
+            (id,kind,role,sats,expires,address,state,movement,updated) VALUES (?,?,?,?,?,?,?,NULL,?)""",
                         (ident, kind, role, amount, expires, address, state, self.now()))
 
     def change(self, ident, state, address=None, movement=None):
@@ -99,6 +104,17 @@ class Engine:
     def external_pending(self):
         return bool(self.db.execute("""SELECT 1 FROM external_ark WHERE role='pay'
             AND state IN ('sending','submitted','uncertain')""").fetchone())
+
+    def debit_available(self, movement, *, peer=None, external=None):
+        """A single Bark debit can only belong to one outgoing payment."""
+        return (type(movement) is int and movement > 0 and not self.db.execute("""
+            SELECT 1 FROM payments WHERE role='pay' AND movement=? AND id IS NOT ?
+            UNION ALL SELECT 1 FROM external_ark WHERE role='pay' AND movement=? AND id IS NOT ?
+            LIMIT 1""", (movement, peer, movement, external)).fetchone())
+
+    def can_bind_peer(self, p, movement):
+        return ((p["movement"] == movement or (p["movement"] is None and p["fresh"]))
+                and self.debit_available(movement, peer=p["id"]))
 
     def external_activity(self):
         return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated FROM
@@ -138,6 +154,9 @@ class Engine:
             raise ValueError("Review the Signet address and amount again")
         self.require_signet()
         address, amount = review["address"], review["sats"]
+        if self.db.execute("""SELECT 1 FROM payments WHERE role='pay' AND address=?
+                AND state IN ('sending','submitted','uncertain')""", (address,)).fetchone():
+            raise ValueError("Check the peer payment to this address first")
         if self.available() < amount:
             raise ValueError("Insufficient available balance")
         prior = self.wallet.external_history(address, False)
@@ -151,7 +170,7 @@ class Engine:
         self.publish_sending()
         try:
             movement = self.wallet.send(address, amount)
-            if type(movement) is not int or movement <= 0 or movement in prior:
+            if not self.debit_available(movement) or movement in prior:
                 raise ValueError("Unexpected wallet movement")
             self.db.execute("""UPDATE external_ark SET movement=?,state='submitted',updated=?
                 WHERE id=?""", (movement,self.now(),token))
@@ -176,6 +195,8 @@ class Engine:
             # Only a terminal outcome for the exact movement returned by
             # Bark can release a failed debit. Absence is inconclusive.
             movement = row["movement"]
+            if not incoming and movement is not None and not self.debit_available(movement, external=row["id"]):
+                continue
             if (not incoming and movement is not None and movement not in prior
                     and history.get(movement) in (("failed",row["sats"]), ("canceled",row["sats"]))):
                 self.db.execute("UPDATE external_ark SET state='failed',updated=? WHERE id=?",
@@ -188,6 +209,8 @@ class Engine:
             if len(matches) != 1:
                 continue
             ident, amount = matches[0]
+            if not incoming and not self.debit_available(ident, external=row["id"]):
+                continue
             self.db.execute("""UPDATE external_ark SET sats=?,movement=?,state=?,updated=?
                 WHERE id=?""", (amount,ident,"received" if incoming else "sent",self.now(),row["id"]))
             self.record("External credit verified" if incoming else "External debit verified")
@@ -291,10 +314,14 @@ class Engine:
         if p["kind"] == "request" and not delivered:
             raise ValueError("Request destination changed")
         self.wallet.check(address)
+        if self.db.execute("SELECT 1 FROM external_ark WHERE role='pay' AND address=?",
+                           (address,)).fetchone():
+            raise ValueError("Peer payment needs an unused Ark destination")
+        self.wallet.require_unused(address)
         if self.now() >= p["expires"] or not (self.radio.ready() or self.gateway and delivered):
             raise ValueError("Expired or disconnected")
         # SQLite autocommit makes the reservation durable before calling Barkd.
-        changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?
+        changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?,fresh=1
             WHERE id=? AND state=? AND expires>?""",
             (address, self.now(), ident, p["state"], self.now()))
         if changed.rowcount != 1:
@@ -302,6 +329,8 @@ class Engine:
         self.publish_sending()
         try:
             movement = self.wallet.send(address, p["sats"])
+            if not self.debit_available(movement):
+                raise ValueError("Unexpected wallet movement")
         except Exception:
             self.change(ident, "uncertain")
             self.record("Check wallet history", ident)
@@ -317,6 +346,8 @@ class Engine:
         if move is None:
             return
         if type(move) is not int or move <= 0 or p["movement"] not in (None, move):
+            return
+        if not incoming and not self.can_bind_peer(p, move):
             return
         if incoming:
             self.change(p["id"], "received", movement=move)

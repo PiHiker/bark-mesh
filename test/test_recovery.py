@@ -39,6 +39,7 @@ class RecoveryTests(unittest.TestCase):
         self.sync = Mock()
         self.reopen()
         self.e.add(REF, "send", "pay", 17, self.now+900, ADDR, "uncertain")
+        self.e.db.execute("UPDATE payments SET fresh=1 WHERE id=?", (REF,))
         self.now += 60
 
     def reopen(self):
@@ -86,6 +87,25 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.e.get(REF)["state"], "sent")
         self.sync.assert_called_once_with("wallet/sync")
         self.radio.send.assert_called_once()
+
+    def test_legacy_unbound_payment_cannot_claim_history(self):
+        self.e.db.execute("ALTER TABLE payments DROP COLUMN fresh")
+        self.reopen()
+        for status in ("pending", "successful"):
+            self.history = [movement(status=status)]
+            self.now += 60
+            self.assertFalse(self.recovery.run())
+            self.assertIsNone(self.e.get(REF)["movement"])
+        self.sync.assert_not_called()
+        self.radio.send.assert_not_called()
+
+    def test_wallet_preflight_rejects_existing_or_malformed_history(self):
+        for history in ([movement(status="successful")], [movement()], {}, None):
+            self.history = history
+            with self.assertRaisesRegex(ValueError, "unused"):
+                self.wallet.require_unused(ADDR)
+        self.history = []
+        self.wallet.require_unused(ADDR)
 
     def test_conflicts_and_missing_evidence_block_recovery(self):
         p = movement()

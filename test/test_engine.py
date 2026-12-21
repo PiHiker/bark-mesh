@@ -375,6 +375,41 @@ class Pair(unittest.TestCase):
             self.a.receive(frame("C", ref, 21, self.t, addr))
         self.a.wallet.send.assert_not_called()
 
+    def test_external_debit_cannot_verify_another_request(self):
+        e = self.a
+        addr = e.wallet.address()
+        e.wallet.external_history.side_effect = [{}, {12: ("successful", 11)}]
+        result = e.send_external(e.review_destination(addr, 11)["ticket"])
+        self.assertEqual(result["state"], "sent")
+        ident = "1"*32
+        e.receive(frame("R", ident, 11, self.t+600, addr))
+        e.wallet.send.side_effect = TimeoutError
+        with self.assertRaisesRegex(ValueError, "unused"):
+            e.action("approve", ident)
+        e.sync()
+        self.assertEqual(e.wallet.send.call_count, 1)
+        self.assertEqual(e.get(ident)["state"], "review")
+        self.assertFalse(e.radio.outbox)
+
+    def test_debit_cannot_cross_journals_or_be_used_twice(self):
+        e = self.a
+        e.wallet.external_history.side_effect = [{}, {12: ("successful", 11)}]
+        e.send_external(e.review_destination(e.wallet.address(), 11)["ticket"])
+        ident = e.start("send", 11)
+        with self.assertRaisesRegex(ValueError, "movement"):
+            e.pay(e.get(ident), "tark1"+"p"*126)
+        e.wallet.movement.return_value = 12
+        e.sync()
+        self.assertEqual(e.get(ident)["state"], "uncertain")
+        self.assertIsNone(e.get(ident)["movement"])
+        self.assertFalse(e.debit_available(True))
+        self.assertFalse(e.debit_available(0))
+        e.wallet.movement.return_value = 13
+        e.sync()
+        self.assertEqual(e.get(ident)["state"], "sent")
+        self.assertFalse(e.debit_available(13))
+        self.assertTrue(e.debit_available(13, peer=ident))
+
     def test_timeout_after_submission_does_not_repay(self):
         a, b = self.a, self.b
         ref = a.start("send", 30)

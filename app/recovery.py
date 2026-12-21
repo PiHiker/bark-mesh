@@ -70,7 +70,7 @@ class Recovery:
             if not self.eligible(p, "resume"):
                 continue
             match = e.wallet.pending_send(p) if len(outgoing) == 1 else None
-            if type(match) is not int:
+            if type(match) is not int or not e.can_bind_peer(p, match):
                 if self.reserve(p, "review"):
                     e.record("Recovery waiting for exact match", p["id"])
                 continue

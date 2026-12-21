@@ -112,6 +112,12 @@ class Bark:
         if len(options) != 1 or options[0].get("kind") != "ark" or options[0]["errors"]:
             raise ValueError("Incompatible Ark destination")
 
+    def require_unused(self, address):
+        """A peer must give us a new destination for each payment."""
+        history = self.call("history?" + urlencode({"type": "ark", "value": address}))
+        if not isinstance(history, list) or history:
+            raise ValueError("Peer payment needs an unused Ark destination")
+
     def send(self, address, amount):
         if type(amount) is not int or not 1 <= amount <= 500:
             raise ValueError("Payment limit is 1–500 sats")
