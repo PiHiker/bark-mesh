@@ -92,13 +92,12 @@ def fixture(root):
             with patch("station.REPORT", root / side / "status.json"), patch.dict(
                     os.environ, {"SIDE":side, "LINK_MODE":profile}):
                 export(e, e.wallet.balance())
-                if os.getenv("PREVIEW_PROGRESS"):
-                    now = int(time.time())
-                    report = dict(status="hybrid", at=now, tx_packets=36, rx_packets=31, retries=1,
-                                  role="offline" if side == "a" else "gateway")
-                    if side == "a":
-                        report.update(stage="register", flight=dict(acked=7, total=11, retries=1, at=now))
-                    (root / side / "link.json").write_text(json.dumps(report))
+                now = int(time.time())
+                role = "direct" if profile == "direct" else "offline" if side == "a" else "gateway"
+                report = dict(status="hybrid", at=now, tx_packets=36, rx_packets=31, retries=1, role=role)
+                if role == "offline" and network() == "signet":
+                    report.update(stage="register", flight=dict(acked=7, total=11, retries=1, at=now))
+                (root / side / "link.json").write_text(json.dumps(report))
 
     def action(side, body):
         out = demo_command(pair[side], body)

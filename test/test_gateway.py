@@ -43,7 +43,7 @@ class RelayTest(unittest.TestCase):
         self.root = Path(temp.name)
         subprocess.run([BINARY, "provision", self.root], check=True)
 
-    def pair(self, wrong=False):
+    def pair(self, wrong=False, relay=True):
         first, second = Serial(), Serial()
         first.peer, second.peer = second, first
         root = self.root
@@ -51,10 +51,24 @@ class RelayTest(unittest.TestCase):
             root = self.root / "other"
             root.mkdir()
             subprocess.run([BINARY, "provision", root], check=True)
-        self.b = MeshLink(second, "b", root / "b", BINARY, .08)
+        self.b = MeshLink(second, "b", root / "b", BINARY, .08, relay=relay)
         self.addCleanup(self.b.close)
-        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08)
+        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay)
         self.addCleanup(self.a.close)
+
+    def test_direct_wallet_mode_still_requires_tls_and_disallows_relay(self):
+        self.pair(relay=False)
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        for link in (self.a, self.b):
+            self.assertEqual(link.report()["role"], "direct")
+            self.assertEqual(link.report()["status"], "hybrid")
+            with self.assertRaises(ConnectionError):
+                link.call(b"no relay")
+        text = chat_frame("c"*32, 1800000000, "direct TLS fixture")
+        self.a.send(text)
+        self.assertEqual(self.b.events.get(timeout=2)[0], text)
+        self.assertFalse(any(text.encode() in f for f in self.a.radio.frames))
 
     def test_fragmented_handshake_and_chat(self):
         self.pair()

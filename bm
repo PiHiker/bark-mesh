@@ -12,7 +12,7 @@ case "$chain/$profile" in
     signet/direct) COMPOSE_FILE=compose.yaml ;;
     signet/gateway) COMPOSE_FILE=compose.yaml:compose.gateway.yaml ;;
     mainnet/direct) COMPOSE_FILE=compose.yaml:compose.mainnet.yaml ;;
-    mainnet/gateway) COMPOSE_FILE=compose.yaml:compose.mainnet.yaml:compose.gateway.yaml:compose.mainnet-gateway.yaml ;;
+    mainnet/gateway) COMPOSE_FILE=compose.yaml:compose.mainnet.yaml:compose.gateway.yaml ;;
     *) echo "Use ./bm network signet|mainnet [direct|gateway]" >&2; exit 2 ;;
 esac
 export COMPOSE_FILE
@@ -34,7 +34,7 @@ case "${1:-}" in
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | compose | demo | verify | a|b status|sync|refresh-info|refresh|refresh-status|probe|announce|send|gift|request|pickup|approve|resend [args...]" >&2
+    *) echo "Usage: $0 network | compose | demo | verify | a|b status|sync|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend [args...]" >&2
        exit 2 ;;
 esac
 shift

@@ -19,10 +19,10 @@ services:
     volumes: ["./data/mainnet/b/wallet:/wallet"]
   station-a:
     environment: *main
-    volumes: ["./data/mainnet/a/state:/state", "./data/mainnet/a/report:/report"]
+    volumes: ["./data/mainnet/a/state:/state", "./data/mainnet/a/report:/report", "./data/mainnet/transport/a:/transport:ro"]
   station-b:
     environment: *main
-    volumes: ["./data/mainnet/b/state:/state", "./data/mainnet/b/report:/report"]
+    volumes: ["./data/mainnet/b/state:/state", "./data/mainnet/b/report:/report", "./data/mainnet/transport/b:/transport:ro"]
   dashboard:
     environment: *main
     volumes: ["./data/mainnet/a/report:/reports/a:ro", "./data/mainnet/b/report:/reports/b:ro"]

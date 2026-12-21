@@ -7,15 +7,14 @@ function networkState(data, online) {
   const stations = sides.map(k=>data[k]);
   const links = stations.map(s=>s?.transport);
   const roles = links.map(t=>t?.role);
-  const direct = stations.every(s=>s?.profile==="direct" && !s.transport);
+  const direct = stations.every(s=>s?.profile==="direct" && s.transport?.role==="direct");
   const gateway = roles.includes("offline") && roles.includes("gateway");
   const recent = at=>online && Number.isFinite(at) && Math.abs(data.now-at)<12;
-  const paired = online && stations.every(s=>s?.paired && Math.abs(data.now-s.as_of)<16);
-  const hybrid = gateway && links.every(t=>recent(t.at) && t.status==="hybrid");
+  const hybrid = (gateway || direct) && links.every(t=>recent(t.at) && t.status==="hybrid");
   const pairing = links.some(t=>recent(t?.at) && t.status==="pairing");
-  const connected = hybrid || (paired && direct);
-  const mode = !online ? "Dashboard offline" : hybrid ? "PKI + ML-KEM" :
-    pairing ? "Pairing radios…" : connected ? "PKI paired" : "Check mesh link";
+  const connected = hybrid;
+  const mode = !online ? "Dashboard offline" : hybrid ? "Hybrid TLS 1.3" :
+    pairing ? "Pairing radios…" : "Check secure link";
   const uplink = data.egress==="direct" ? "Mesh + Internet" : "Mesh + Tor";
   const labels = roles.map(role=>direct || role==="gateway" ? uplink :
     role==="offline" ? "Mesh only" : "Route unknown");

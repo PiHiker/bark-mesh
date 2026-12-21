@@ -77,18 +77,23 @@ class WireTest(unittest.TestCase):
         radio.radio.nodesByNum = {2: {"user": {"publicKey": b"a" * 32}}}
         radio.pin = fingerprint(b"a" * 32)
         text = frame("G", REF, 75, END)
+        binary = b"PQ2" + bytes(20)
         packet = {"from": 2, "to": 1, "pkiEncrypted": True,
-                  "decoded": {"portnum": "PRIVATE_APP", "payload": text.encode()}}
+                  "decoded": {"portnum": "PRIVATE_APP", "payload": binary}}
+        radio.receive({**packet, "decoded": {"portnum":"PRIVATE_APP", "payload":text.encode()}}, radio.radio)
+        for bad in (text, text.encode(), b"PQ2", binary*10):
+            with self.assertRaises(ValueError):
+                radio.send(bad)
         for change in ({"pkiEncrypted": False}, {"decoded": {"portnum": "TEXT_MESSAGE_APP"}},
                        {"from": 1}, {"viaMqtt": True}):
             radio.receive({**packet, **change}, radio.radio)
         self.assertTrue(radio.events.empty())
         radio.receive(packet, radio.radio)
         radio.receive(packet, radio.radio)
-        self.assertEqual(radio.events.get_nowait()[0], text)
-        radio.send(text)
-        radio.radio.sendData.assert_called_once_with(text.encode(), destinationId=2,
-            portNum=256, wantAck=True, hopLimit=1, pkiEncrypted=True)
+        self.assertEqual(radio.events.get_nowait()[0], binary)
+        radio.send(binary)
+        radio.radio.sendData.assert_called_once_with(binary, destinationId=2,
+            portNum=256, wantAck=False, hopLimit=1, pkiEncrypted=True)
         radio.pin = "1"*64
         radio.receive(packet, radio.radio)
         self.assertTrue(radio.events.empty())

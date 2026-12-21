@@ -20,17 +20,8 @@ services:
       interval: 5s
       timeout: 3s
       retries: 100
-    image: barkmesh-gateway:trial
     environment:
       LINK_MODE: hybrid
-    volumes:
-      - ./data/transport/a:/transport:ro
   station-b:
-    image: barkmesh-gateway:trial
     environment:
       LINK_MODE: hybrid
-    volumes:
-      - ./data/transport/b:/transport:ro
-  dashboard:
-    image: barkmesh-gateway:trial
-    build: !reset null

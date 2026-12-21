@@ -86,9 +86,6 @@ def command(e, args):
             e.probe()
         case ["chat", message]:
             return {"id": e.chat(message)}
-        case ["announce"]:
-            e.radio.announce()
-            e.record("NodeInfo announced")
         case ["sync"]:
             e.sync()
         case ["refresh-info"]:
@@ -200,13 +197,13 @@ def run():
         checked_host("ark")
         checked_host("chain")
     REPORT.with_name("link.json").unlink(missing_ok=True)
-    radio = Radio(binary=mode == "hybrid")
-    if mode == "hybrid":
-        import arkrelay
-        from meshlink import ReconnectingLink
-        radio = ReconnectingLink(radio, os.environ["SIDE"], arkrelay.attach)
-        threading.Thread(target=relay_stats, args=(radio,), daemon=True).start()
-        servers = arkrelay.start(radio) if offline else None
+    import arkrelay
+    from meshlink import ReconnectingLink
+    relay = mode == "hybrid"
+    radio = ReconnectingLink(Radio(), os.environ["SIDE"],
+                             arkrelay.attach if relay else lambda link: None, relay=relay)
+    threading.Thread(target=relay_stats, args=(radio,), daemon=True).start()
+    servers = arkrelay.start(radio) if offline else None
     e = Engine("/state/lab.sqlite", Bark(), radio)
     bind_pair(e)
     e.renewal = Renewal(e)

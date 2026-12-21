@@ -50,11 +50,15 @@ test("both uplinks require an explicit direct profile", () => {
   assert.equal(state(d,true).route,"unknown");
   assert.equal(state(d,true).connected,false);
   d.a.profile=d.b.profile="direct";
+  assert.equal(state(d,true).connected,false);
+  d.a.transport=d.b.transport={role:"direct",at:500,status:"hybrid"};
   const direct=state(d,true);
   assert.equal(direct.route,"direct");
   assert.equal(direct.a,"Mesh + Tor");
   assert.equal(direct.b,direct.a);
-  assert.equal(direct.hybrid,false);
+  assert.equal(direct.hybrid,true);
+  d.a.transport.status="down";
+  assert.equal(state(d,true).connected,false);
 });
 
 test("fresh radio traffic remains visible during a blocking wallet call", () => {

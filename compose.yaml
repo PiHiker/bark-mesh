@@ -28,7 +28,8 @@ x-bark: &bark
 
 x-node: &node
   <<: *limits
-  image: barkmesh-lab:local
+  image: barkmesh-gateway:trial
+  build: {context: ., dockerfile: Dockerfile.gateway}
   group_add: ["20"]
   mem_limit: 160m
   command: ["station.py"]
@@ -94,7 +95,7 @@ services:
       route-a: {condition: service_healthy}
     devices: ["${RADIO_A:-/dev/radio-a}:/dev/radio:rw"]
     environment: {<<: *settings, SIDE: a, OWN: "${NODE_A:-}", PEER: "${NODE_B:-}", PIN: "${PIN_B:-}"}
-    volumes: ["./data/a/state:/state", "./data/a/report:/report"]
+    volumes: ["./data/a/state:/state", "./data/a/report:/report", "./data/transport/a:/transport:ro"]
   station-b:
     <<: *node
     network_mode: service:route-b
@@ -102,7 +103,7 @@ services:
       route-b: {condition: service_healthy}
     devices: ["${RADIO_B:-/dev/radio-b}:/dev/radio:rw"]
     environment: {<<: *settings, SIDE: b, OWN: "${NODE_B:-}", PEER: "${NODE_A:-}", PIN: "${PIN_A:-}"}
-    volumes: ["./data/b/state:/state", "./data/b/report:/report"]
+    volumes: ["./data/b/state:/state", "./data/b/report:/report", "./data/transport/b:/transport:ro"]
   dashboard:
     <<: *limits
     image: barkmesh-lab:local

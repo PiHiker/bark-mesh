@@ -1,6 +1,6 @@
 """Use inside a station container. Check the network before submitting.
 
-  python3 ctl.py status | sync | probe | announce
+  python3 ctl.py status | sync | probe
   python3 ctl.py chat "short message"
   python3 ctl.py (gift | send | request) SATS [MINUTES]
   python3 ctl.py (pickup | approve | resend) FULL_ID

@@ -36,9 +36,10 @@ class MeshLink:
     """One TLS session. Every replacement has fresh state and its own RPCs."""
 
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
-                 ack_seconds=10, retired=()):
+                 ack_seconds=10, retired=(), relay=True):
         self.radio, self.side = radio, side
-        self.network_flag = 128 if network() == "mainnet" else 0
+        self.relay = relay
+        self.network_flag = (128 if network() == "mainnet" else 0) | (0 if relay else 64)
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
         self.nonce = secrets.token_bytes(8) if side == "a" else None
         self.retired = retired
@@ -92,9 +93,6 @@ class MeshLink:
     def ready(self):
         return self.connected.is_set() and not self.stopped.is_set() and self.radio.ready()
 
-    def announce(self):
-        self.radio.announce()
-
     def report(self):
         flight = self.flight
         if flight and flight["acked"] == flight["total"] and time.time()-flight["at"] > 4:
@@ -102,7 +100,7 @@ class MeshLink:
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
-                    role="offline" if self.side == "a" else "gateway")
+                    role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")
 
     def _emit(self, seq, op, chunk=b""):
         packet = HEADER.pack(b"PQ2", self.nonce, seq, op) + chunk
@@ -193,9 +191,9 @@ class MeshLink:
         self.connected.set()
         while not self.stopped.is_set():
             op, ident, size = MESSAGE.unpack(exact(self.app, MESSAGE.size))
-            if op & 128 != self.network_flag:
-                raise ValueError("Peer is on a different Bitcoin network")
-            op &= 127
+            if op & 192 != self.network_flag:
+                raise ValueError("Peer network or wallet mode mismatch")
+            op &= 63
             if size > LIMIT:
                 raise ValueError("Frame too large")
             body = exact(self.app, size)
@@ -203,9 +201,9 @@ class MeshLink:
                 self.events.put_nowait((body.decode("ascii"), *self.signal, int(time.time())))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
                 self.events.put_nowait((unpack_message(body), *self.signal, int(time.time())))
-            elif self.side == "b" and op == CALL and ident:
+            elif self.relay and self.side == "b" and op == CALL and ident:
                 self.calls.put_nowait((ident, body))
-            elif self.side == "a" and op in (RESULT, FAILURE, PACKED_RESULT, UNCHANGED) and ident:
+            elif self.relay and self.side == "a" and op in (RESULT, FAILURE, PACKED_RESULT, UNCHANGED) and ident:
                 waiter = self.waiters.get(ident)
                 if waiter is not None:
                     waiter.put_nowait((op, body))
@@ -224,6 +222,8 @@ class MeshLink:
         self.write(CHAT, 0, text.encode("ascii"))
 
     def call(self, body, timeout=480, stage="chain"):
+        if not self.relay:
+            raise ConnectionError("This session carries no wallet RPCs")
         # One in-flight RPC. Only TLS fragments are retried, never an application request.
         with self.call_lock:
             if not self.connected.wait(1):
@@ -298,9 +298,6 @@ class ReconnectingLink:
 
     def send(self, text):
         self.current.send(text)
-
-    def announce(self):
-        self.current.announce()
 
     def call(self, body):
         return self.current.call(body)
