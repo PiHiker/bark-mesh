@@ -500,7 +500,65 @@ def chain_query(link, path, *, bundle=False):
     return tag+bytes.fromhex(path[4:].decode("ascii"))+digest, previous
 
 
+TIP_HEIGHT = b"/blocks/tip/height"
+BLOCK_AT = b"/block-height/"
+TIP_PAIR = struct.Struct("!I32s")
+
+
+def paired_tip():
+    """B reads both fields afresh. Only canonical replies can travel together."""
+    height = chain_get(TIP_HEIGHT)
+    if height.startswith(HTTP_OK) and re.fullmatch(rb"[1-9][0-9]{0,7}",height[2:]):
+        try:
+            block = chain_get(BLOCK_AT+height[2:])
+        except (OSError, ValueError, http.client.HTTPException):
+            return RESULT,height
+        if block.startswith(HTTP_OK) and re.fullmatch(rb"[a-f0-9]{64}",block[2:]):
+            return PACKED_RESULT,TIP_PAIR.pack(int(height[2:]),bytes.fromhex(block[2:].decode()))
+    return RESULT,height
+
+
+class TipReads:
+    """Learn Bark's consecutive tip + block ID pair, scoped to one connection."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.next_block = self.prefer = None
+
+    def read(self, link, path):
+        # A follow-up gets a one-use handoff, never a cached chain tip.
+        with self.lock:
+            next_block, self.next_block = self.next_block, None
+            paired = self.prefer is link
+            if path == TIP_HEIGHT:
+                self.prefer = None
+            elif (next_block and next_block[0] is link and path == next_block[1]
+                  and time.monotonic() < next_block[2] and link.ready()):
+                self.prefer = link
+                return next_block[3]
+        if path != TIP_HEIGHT:
+            return None
+        query = b"\x00\x03" if paired else b"\x00"+path
+        op, data = link.call(query)
+        block = None
+        if paired and op == PACKED_RESULT:
+            if len(data) != TIP_PAIR.size:
+                raise ValueError("Truncated chain tip pair")
+            height, raw = TIP_PAIR.unpack(data)
+            if not 0 < height < 10**8:
+                raise ValueError("Invalid chain height")
+            result = HTTP_OK+str(height).encode("ascii")
+            block = HTTP_OK+raw.hex().encode("ascii")
+        else:
+            result = unpack_chain(path,op,data)
+        if result.startswith(HTTP_OK) and re.fullmatch(rb"[1-9][0-9]{0,7}",result[2:]):
+            with self.lock:
+                self.next_block = link,BLOCK_AT+result[2:],time.monotonic()+2,block
+        return result
+
+
 def relay_chain(link, query):
+    if query == b"\x03":
+        return paired_tip()
     previous = None
     bundle = query.startswith(b"\x02")
     if bundle or query.startswith(b"\x01"):
@@ -835,14 +893,16 @@ class LocalChain(BaseHTTPRequestHandler):
             link = self.server.link
             if isinstance(link, ReconnectingLink):
                 link = link.current
-            query, previous = chain_query(link, path, bundle=True)
-            reply = link.call(query)
-            if TX_INFO.fullmatch(path) and reply == (FAILURE, TX_SIZE_ERROR):
-                # Signal the station even when Bark wraps the failed lookup
-                # in a generic sync-error. Never log the requested ID.
-                self.server.link.tx_limit_hit = time.monotonic()
-                return self.send_error(502, "Transaction exceeds relay capacity")
-            result = unpack_chain(path, *reply, previous, link=link)
+            result = self.server.tip_reads.read(link,path)
+            if result is None:
+                query, previous = chain_query(link, path, bundle=True)
+                reply = link.call(query)
+                if TX_INFO.fullmatch(path) and reply == (FAILURE, TX_SIZE_ERROR):
+                    # Signal the station even when Bark wraps the failed lookup
+                    # in a generic sync-error. Never log the requested ID.
+                    self.server.link.tx_limit_hit = time.monotonic()
+                    return self.send_error(502, "Transaction exceeds relay capacity")
+                result = unpack_chain(path, *reply, previous, link=link)
             remember_tx(link, path, result)
             if len(result) < 2:
                 raise ValueError("Missing chain response")
@@ -899,6 +959,7 @@ def start(link, rpc_port=7351, chain_port=7352):
         raise RuntimeError("Cannot bind local Ark adapter")
     rpc.start()
     chain = ThreadingHTTPServer(("127.0.0.1", chain_port), LocalChain)
+    chain.tip_reads = TipReads()
     chain.link = link
     threading.Thread(target=chain.serve_forever, daemon=True).start()
     return rpc, chain

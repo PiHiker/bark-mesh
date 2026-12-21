@@ -215,6 +215,38 @@ class PackingTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         r.unpack_chain(path,op,payload,raw,link=link)
 
+    def test_tip_pair_is_one_use_exact_and_fresh(self):
+        r = self.relay
+        a = Mock()
+        tip,block = r.HTTP_OK+b"123",r.HTTP_OK+b"ab"*32
+        path = r.BLOCK_AT+b"123"
+        reads = r.TipReads()
+        a.call.side_effect=lambda req:r.relay_chain(None,req[1:])
+        with patch.object(r,"chain_get",side_effect=[tip,tip,block,tip,block,tip,block]) as source:
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertIsNone(reads.read(a,path))  # First pair uses normal hash RPC.
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertEqual(reads.read(a,path),block)
+            self.assertIsNone(reads.read(a,path))
+            self.assertEqual(a.call.call_count,2)
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            with patch("arkrelay.time.monotonic",return_value=10**12):
+                self.assertIsNone(reads.read(a,path))
+            reads.prefer=a
+            self.assertEqual(reads.read(a,r.TIP_HEIGHT),tip)
+            self.assertIsNone(reads.read(Mock(),path))
+            self.assertEqual([x.args[0] for x in source.call_args_list],
+                             [r.TIP_HEIGHT]+[r.TIP_HEIGHT,path]*3)
+        for missing in (TimeoutError(),r.HTTP_OK+b"wrong",b"\x01\x94missing"):
+            with patch.object(r,"chain_get",side_effect=[tip,missing]):
+                self.assertEqual(r.paired_tip(),(r.RESULT,tip))
+        for invalid in (b"",bytes(36),bytes(37)):
+            reads.prefer=a
+            a.call.side_effect=None
+            a.call.return_value=r.PACKED_RESULT,invalid
+            with self.assertRaises(ValueError):
+                reads.read(a,r.TIP_HEIGHT)
+
     def test_bundled_confirmations_use_fresh_reads_and_verify_on_a(self):
         from types import SimpleNamespace
         r = self.relay

@@ -937,6 +937,47 @@ class RelayTest(unittest.TestCase):
             self.assertTrue(a.ready())
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_paired_chain_reads_save_a_round_trip(self):
+        import http.client
+        import grpc
+        import arkrelay as relay
+        from unittest.mock import patch
+        with patch.object(grpc, "secure_channel"), patch.object(
+                relay,"checked_host",return_value="fixture.invalid"), patch.object(
+                relay,"chain_get") as fetch:
+            a,b,_ = self.managed_pair(relay.attach,window=2)
+            server,chain = relay.start(a,17895,17896)
+            self.addCleanup(server.stop,0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            calls=[]
+            def read(path):
+                conn=http.client.HTTPConnection("127.0.0.1",17896,timeout=4)
+                try:
+                    conn.request("GET",path.decode())
+                    res=conn.getresponse()
+                    self.assertEqual(res.status,200)
+                    return res.read()
+                finally:
+                    conn.close()
+            counts=[]
+            def frames():
+                return sum(p[15]==0 for link in (a,b) for p in link.current.radio.frames)
+            for n in range(3):
+                height=str(100+n).encode()
+                block=bytes([97+n])*64
+                fetch.side_effect=[relay.HTTP_OK+height,relay.HTTP_OK+block]
+                start=frames()
+                path=relay.BLOCK_AT+height
+                self.assertEqual(read(relay.TIP_HEIGHT),height)
+                self.assertEqual(read(path),block)
+                counts.append(frames()-start)
+                calls.extend([relay.TIP_HEIGHT,path])
+            self.assertEqual([c.args[0] for c in fetch.call_args_list],calls)
+            print("Synthetic tip and block ID data packets",counts)
+            self.assertEqual(counts,[4,2,2])
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_chain_replies_reach_http_without_changing_a_byte(self):
         import http.client
         import grpc
