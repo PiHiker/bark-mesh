@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="320" viewBox="0 0 920 320" role="img" aria-labelledby="title desc">
+<title id="title">Time to pair the radios</title>
+<desc id="desc">Observed setup times for two consecutive sessions. Each radio sent 15 packets in the latest pairing, with no retries.</desc>
+<rect width="920" height="320" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">MEDIUM FAST   /   HYBRID TLS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Time to pair the radios</text>
+<rect x="560" y="21" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="582" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Previous session</text>
+<rect x="765" y="21" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="787" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Latest</text>
+<text x="32" y="110" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">208-byte frames  ·  Pairing window increased from two packets to four</text>
+<text x="32" y="168" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Station A</text>
+<rect x="153" y="142" width="510.00" height="16.00" rx="3" fill="#85caff"/>
+<text x="675" y="156" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">34.0 s</text>
+<rect x="153" y="166" width="405.00" height="16.00" rx="3" fill="#73e5c1"/>
+<text x="570" y="180" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">27.0 s</text>
+<text x="889" y="169" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="end">7.0 s faster</text>
+<text x="32" y="238" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Station B</text>
+<rect x="153" y="212" width="487.50" height="16.00" rx="3" fill="#85caff"/>
+<text x="652.5" y="226" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">32.5 s</text>
+<rect x="153" y="236" width="379.50" height="16.00" rx="3" fill="#73e5c1"/>
+<text x="544.5" y="250" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">25.3 s</text>
+<text x="889" y="239" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="end">7.2 s faster</text>
+<rect x="32" y="272" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="301" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Latest pairing  ·  30 transmissions  ·  0 retries  ·  Payment time measured separately</text>
+</g>
+</svg>

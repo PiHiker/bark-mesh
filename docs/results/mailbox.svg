@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="410" viewBox="0 0 920 410" role="img" aria-labelledby="title desc">
+<title id="title">Mailbox replies with shared history</title>
+<desc id="desc">Four Signet payments. The gateway compared ordinary encoding with a smaller reply made from recent registrations. Only the smaller reply traveled.</desc>
+<rect width="920" height="410" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">GATEWAY   /   B → A</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Mailbox replies with shared history</text>
+<rect x="555" y="21" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="577" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Ordinary encoding</text>
+<rect x="784" y="21" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="806" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Sent</text>
+<text x="32" y="108" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Same reply, two encodings  ·  Bar lengths show payload bytes</text>
+<text x="32" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Run</text>
+<text x="665" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Saved</text>
+<text x="756" y="147" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Data packets*</text>
+<rect x="32" y="158" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="193" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">12</text>
+<rect x="98" y="172" width="332.33" height="12.00" rx="3" fill="#85caff"/>
+<text x="441.332" y="184" fill="#85caff" font-size="16" font-weight="700" text-anchor="start">4,004 B</text>
+<rect x="98" y="191" width="35.44" height="12.00" rx="3" fill="#73e5c1"/>
+<text x="144.441" y="203" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">427 B</text>
+<text x="694" y="193" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="middle">89.3%</text>
+<text x="817" y="193" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="middle">22 → 3</text>
+<text x="32" y="246" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">14</text>
+<rect x="98" y="225" width="370.35" height="12.00" rx="3" fill="#85caff"/>
+<text x="479.346" y="237" fill="#85caff" font-size="16" font-weight="700" text-anchor="start">4,462 B</text>
+<rect x="98" y="244" width="36.35" height="12.00" rx="3" fill="#73e5c1"/>
+<text x="145.354" y="256" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">438 B</text>
+<text x="694" y="246" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="middle">90.2%</text>
+<text x="817" y="246" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="middle">24 → 3</text>
+<text x="32" y="299" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">16</text>
+<rect x="98" y="278" width="408.36" height="12.00" rx="3" fill="#85caff"/>
+<text x="517.36" y="290" fill="#85caff" font-size="16" font-weight="700" text-anchor="start">4,920 B</text>
+<rect x="98" y="297" width="36.77" height="12.00" rx="3" fill="#73e5c1"/>
+<text x="145.769" y="309" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">443 B</text>
+<text x="694" y="299" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="middle">91.0%</text>
+<text x="817" y="299" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="middle">26 → 3</text>
+<text x="32" y="352" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">18</text>
+<rect x="98" y="331" width="446.37" height="12.00" rx="3" fill="#85caff"/>
+<text x="555.374" y="343" fill="#85caff" font-size="16" font-weight="700" text-anchor="start">5,378 B</text>
+<rect x="98" y="350" width="37.27" height="12.00" rx="3" fill="#73e5c1"/>
+<text x="146.267" y="362" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">449 B</text>
+<text x="694" y="352" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="middle">91.7%</text>
+<text x="817" y="352" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="middle">29 → 3</text>
+<text x="32" y="389" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">* Estimated for the reply alone. Excludes acknowledgements, retries and other calls.</text>
+</g>
+</svg>
