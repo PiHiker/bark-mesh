@@ -10,6 +10,7 @@ import threading
 import time
 
 from protocol import pack_message, unpack_message
+from routes import network, wire_prefix
 
 HEADER = struct.Struct("!3s8sIB")
 CHUNK = 200 - HEADER.size
@@ -37,6 +38,7 @@ class MeshLink:
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
                  ack_seconds=10, retired=()):
         self.radio, self.side = radio, side
+        self.network_flag = 128 if network() == "mainnet" else 0
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
         self.nonce = secrets.token_bytes(8) if side == "a" else None
         self.retired = retired
@@ -191,10 +193,13 @@ class MeshLink:
         self.connected.set()
         while not self.stopped.is_set():
             op, ident, size = MESSAGE.unpack(exact(self.app, MESSAGE.size))
+            if op & 128 != self.network_flag:
+                raise ValueError("Peer is on a different Bitcoin network")
+            op &= 127
             if size > LIMIT:
                 raise ValueError("Frame too large")
             body = exact(self.app, size)
-            if op == CHAT and ident == 0 and body.startswith(b"BM1|") and size <= 200:
+            if op == CHAT and ident == 0 and body.startswith((wire_prefix()+"|").encode()) and size <= 200:
                 self.events.put_nowait((body.decode("ascii"), *self.signal, int(time.time())))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
                 self.events.put_nowait((unpack_message(body), *self.signal, int(time.time())))
@@ -211,10 +216,10 @@ class MeshLink:
         if not self.ready() or len(body) > LIMIT:
             raise ConnectionError("Link unavailable or frame too large")
         with self.send_lock:
-            self.app.sendall(MESSAGE.pack(op, ident, len(body)) + body)
+            self.app.sendall(MESSAGE.pack(op | self.network_flag, ident, len(body)) + body)
 
     def send(self, text):
-        if len(text) > SINGLE and text.startswith(("BM1|R|", "BM1|C|", "BM1|A|", "BM1|T|")):
+        if len(text) > SINGLE and text.startswith(tuple(wire_prefix()+"|"+op+"|" for op in "RCAT")):
             return self.write(COMPACT, 0, pack_message(text))
         self.write(CHAT, 0, text.encode("ascii"))
 

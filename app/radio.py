@@ -5,6 +5,7 @@ import os
 import queue
 import re
 import time
+from routes import wire_prefix
 
 
 def fingerprint(key):
@@ -83,7 +84,7 @@ class Radio:
                 return
             raw = d.get("payload")
             binary = getattr(self, "binary", False)
-            prefix = b"PQ2" if binary else b"BM1|"
+            prefix = b"PQ2" if binary else (wire_prefix()+"|").encode("ascii")
             if isinstance(raw, bytes) and raw.startswith(prefix) and len(raw) <= 200:
                 self.events.put_nowait((raw if binary else raw.decode("ascii"), packet.get("rxRssi"),
                                         packet.get("rxSnr"), int(time.time())))

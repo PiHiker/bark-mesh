@@ -30,6 +30,14 @@ def egress():
     return mode
 
 
+def wire_prefix():
+    return "BM2" if network() == "mainnet" else "BM1"
+
+
+def address_prefix():
+    return "ark1" if network() == "mainnet" else "tark1"
+
+
 def hostname(service):
     if service not in DESTINATIONS[network()]:
         raise ValueError("Service unavailable on this network")

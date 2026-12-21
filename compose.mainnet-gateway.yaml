@@ -1,0 +1,5 @@
+services:
+  station-a:
+    volumes: ["./data/mainnet/transport/a:/transport:ro"]
+  station-b:
+    volumes: ["./data/mainnet/transport/b:/transport:ro"]

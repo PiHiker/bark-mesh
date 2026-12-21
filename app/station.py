@@ -14,7 +14,7 @@ from engine import Engine
 from radio import Radio
 from recovery import Recovery
 from renewal import Renewal
-from routes import checked_host, require_loopback
+from routes import checked_host, require_loopback, network, egress
 
 CONTROL = "/tmp/control.sock"
 REPORT = Path("/report/status.json")
@@ -22,6 +22,14 @@ REPORT = Path("/report/status.json")
 
 def bind_pair(engine):
     db = engine.db
+    db.execute("CREATE TABLE IF NOT EXISTS chain_binding (name TEXT NOT NULL)")
+    row = db.execute("SELECT name FROM chain_binding").fetchone()
+    if not row:
+        if network() == "mainnet" and db.execute("SELECT 1 FROM payments LIMIT 1").fetchone():
+            raise RuntimeError("Refusing to import an unmarked payment journal")
+        db.execute("INSERT INTO chain_binding VALUES (?)", (network(),))
+    elif row[0] != network():
+        raise RuntimeError("Wrong network for this payment journal")
     pair = tuple(os.environ[k] for k in ("OWN", "PEER", "PIN"))
     db.execute("CREATE TABLE IF NOT EXISTS pairing (own TEXT, peer TEXT, pin TEXT)")
     row = db.execute("SELECT * FROM pairing").fetchone()
@@ -47,7 +55,7 @@ def snapshot(e, balance, full=False):
     events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
     return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
                 renewal=e.renewal.report() if hasattr(e, "renewal") else {"state":"idle"},
-                profile=os.getenv("LINK_MODE", "direct"),
+                profile=os.getenv("LINK_MODE", "direct"), network=network(), egress=egress(),
                 payments=transfers, events=events)
 
 
@@ -66,6 +74,10 @@ def export(e, balance):
 def command(e, args):
     if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
         raise ValueError("Bad arguments")
+    if network() == "mainnet" and args and args[0] in ("gift","send","approve","refresh","resend"):
+        if args[-1] != "--confirm-mainnet":
+            raise ValueError("Confirm real bitcoin with --confirm-mainnet")
+        args = args[:-1]
     match args:
         case ["status"]:
             return dict(snapshot(e, e.wallet.balance(), full=True), model=e.radio.model,
@@ -105,7 +117,14 @@ def failure(e, operation, exc):
 
 def demo_command(e, request):
     """The browser bridge can only target this station's pinned peer."""
-    if not isinstance(request, dict) or set(request) != {"action", "value", "nonce"}:
+    if not isinstance(request, dict):
+        raise ValueError("Invalid demo command")
+    request = dict(request)
+    chain = request.pop("network", "signet")
+    if chain != network():
+        raise ValueError("Network changed. Check the active wallet")
+    confirm = request.pop("confirm", None)
+    if set(request) != {"action", "value", "nonce"}:
         raise ValueError("Invalid demo command")
     action, value, nonce = request["action"], request["value"], request["nonce"]
     if not isinstance(nonce, str) or not re.fullmatch("[0-9a-f]{32}", nonce):
@@ -116,13 +135,21 @@ def demo_command(e, request):
         args = [action, str(value)]
     elif action == "chat" and isinstance(value, str):
         args = ["chat", value]
+    elif action == "renew" and value == "delegate-all":
+        args = ["refresh", "--delegate-all"]
+    elif action in ("refresh-info", "refresh-status") and value is None:
+        args = [action]
     elif action in ("approve", "pickup") and isinstance(value, str):
         row = e.get(value)
         if not row or row["sats"] > 100:
             raise ValueError("Outside demo limit")
         args = [action, value]
     else:
-        raise ValueError("Demo limit is 1–100 Signet sats")
+        raise ValueError("Demo limit is 1–100 sats")
+    if network() == "mainnet" and args[0] in ("gift", "send", "approve", "refresh"):
+        if confirm != "MAINNET":
+            raise ValueError("Confirm real bitcoin on Mainnet")
+        args.append("--confirm-mainnet")
     e.db.execute("CREATE TABLE IF NOT EXISTS demo_actions (nonce TEXT PRIMARY KEY)")
     if not e.db.execute("INSERT OR IGNORE INTO demo_actions VALUES (?)", (nonce,)).rowcount:
         raise ValueError("Already submitted. Check activity")

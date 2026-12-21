@@ -1,14 +1,15 @@
-"""Minimal Signet Ark adapter. All wallet calls stay on this side's loopback."""
+"""Network-bound Ark adapter. All wallet calls stay on this side's loopback."""
 import http.client
 import json
 import os
 import re
 from urllib.parse import urlencode
+from routes import network, address_prefix, checked_host
 
 
 def valid_address(address):
     return isinstance(address, str) and re.fullmatch(
-        r"tark1[023456789acdefghjklmnpqrstuvwxyz]{60,145}", address
+        address_prefix() + r"[023456789acdefghjklmnpqrstuvwxyz]{60,145}", address
     ) is not None
 
 
@@ -31,13 +32,17 @@ class Bark:
             conn.close()
 
     def check_network(self):
-        if self.call("wallet/ark-info").get("network") != "signet":
-            raise RuntimeError("Signet required")
+        expected = ("bitcoin", "mainnet") if network() == "mainnet" else ("signet",)
+        if self.call("wallet/ark-info").get("network") not in expected:
+            raise RuntimeError(network().capitalize()+" required")
 
     def create(self):
         if self.call("wallet").get("fingerprint"):
             raise RuntimeError("Wallet already present")
-        self.call("wallet/create", {"network": "signet", "ark_server": "https://ark.signet.2nd.dev"})
+        ark = "https://" + checked_host("ark")
+        chain = "https://" + checked_host("chain") + ("/api" if network() == "mainnet" else "")
+        self.call("wallet/create", {"network": network(), "ark_server": ark,
+                                    "chain_source": {"esplora": {"url": chain}}})
         self.check_network()
 
     def balance(self):
@@ -48,12 +53,12 @@ class Bark:
         self.check_network()
         address = self.call("wallet/addresses/next", {})["address"]
         if not valid_address(address):
-            raise ValueError("Expected compact test Ark address")
+            raise ValueError("Expected a compact Ark address on the selected network")
         return address
 
     def check(self, address):
         if not valid_address(address):
-            raise ValueError("Only plain test Ark addresses are supported")
+            raise ValueError("Expected a plain Ark address for this network")
         self.check_network()
         parsed = self.call("wallet/parse-destination", {"destination": address})
         options = parsed["options"]
@@ -62,7 +67,7 @@ class Bark:
 
     def send(self, address, amount):
         if type(amount) is not int or not 1 <= amount <= 500:
-            raise ValueError("Signet lab limit is 1–500 sats")
+            raise ValueError("Payment limit is 1–500 sats")
         self.check(address)
         return self.call("wallet/send", {"destination": address, "amount_sat": amount,
                                          "method": "ark"})["movement_id"]
@@ -72,7 +77,9 @@ class Bark:
         return self.call("wallet/sync/mailbox", {})["checkpoint"]
 
     def pending_send(self, payment):
-        """Resume an existing outgoing operation only on a dedicated Signet wallet."""
+        """Automatic wallet-wide resumption is restricted to Signet."""
+        if network() != "signet":
+            return "review"
         self.check_network()
         if (payment["role"] != "pay" or payment["state"] not in ("uncertain", "submitted")
                 or not valid_address(payment["address"]) or not 1 <= payment["sats"] <= 500):

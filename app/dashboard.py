@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import time
 import pairing
+from routes import network, egress
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {"/monitor": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
@@ -23,14 +24,14 @@ ASSETS = {"/monitor": ("index.html", "text/html"), "/style.css": ("style.css", "
 def read_side(side, root=Path("/reports")):
     try:
         report = json.loads((root / side / "status.json").read_bytes())
-        if report["side"] == side:
+        if report["side"] == side and report.get("network", "signet") == network():
             try:
                 report["transport"] = json.loads((root / side / "link.json").read_bytes())
             except (OSError, ValueError):
                 pass
             # Only expose dashboard fields, including when reading older station reports.
             return {key: report[key] for key in ("side", "as_of", "balance", "paired",
-                    "profile", "transport", "payments", "events") if key in report}
+                    "profile", "transport", "payments", "events", "renewal", "network", "egress") if key in report}
     except (OSError, ValueError, TypeError, KeyError):
         pass
     return None
@@ -48,6 +49,11 @@ def station_action(side, payload):
 
 
 class Viewer(BaseHTTPRequestHandler):
+    preview = False
+
+    def settings(self):
+        return dict(network=network(), egress=egress(), preview=self.preview)
+
     def session(self):
         cookies = SimpleCookie()
         try:
@@ -97,6 +103,8 @@ class Viewer(BaseHTTPRequestHandler):
                 return self.reply({"ok": True}, cookie="")
             if not pairing.allowed(token, act=True):
                 return self.reply({"error": "Unlock the demo again"}, 403)
+            if payload.get("network") != network():
+                return self.reply({"error": "Wallet network changed"}, 409)
             result = station_action(payload.pop("side", None), payload)
         except (OSError, json.JSONDecodeError, UnicodeError):
             return self.reply({"error": "No reply. Check activity before retrying."}, 503)
@@ -109,13 +117,13 @@ class Viewer(BaseHTTPRequestHandler):
             return self.send_error(403)
         if self.path == "/api/demo":
             access = pairing.allowed(self.session())
-            result = {"unlocked": access, "now": int(time.time())}
+            result = {"unlocked": access, "now": int(time.time()), **self.settings()}
             for side in ("a", "b"):
                 report = read_side(side) or {}
                 info = {k: report.get(k) for k in ("as_of", "balance", "paired",
-                                                  "profile", "transport")}
+                                                  "profile", "transport", "network", "egress", "renewal")}
                 info["payments"] = report.get("payments", [])
-                if access:
+                if access and report:
                     try:
                         private = json.loads(Path(f"/reports/{side}/demo.json").read_bytes())
                         info.update(payments=private["payments"], messages=private["messages"])
@@ -125,7 +133,8 @@ class Viewer(BaseHTTPRequestHandler):
             return self.reply(result)
         if self.path == "/api/status":
             mime = "application/json"
-            data = json.dumps(dict(now=int(time.time()), a=read_side("a"), b=read_side("b"))).encode()
+            data = json.dumps(dict(now=int(time.time()), a=read_side("a"), b=read_side("b"),
+                                   **self.settings())).encode()
         elif self.path in ASSETS:
             file, mime = ASSETS[self.path]
             data = (WEB / file).read_bytes()

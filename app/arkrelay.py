@@ -1,4 +1,4 @@
-"""Signet Ark and read-only chain methods. The radio never selects a network host."""
+"""Network-bound Ark and read-only chain methods. The radio never selects a network host."""
 from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import http.client
@@ -326,7 +326,7 @@ def gateway(link):
                 op, response = FAILURE, bytes([err.code().value[0]])
             except (OSError, ValueError, http.client.HTTPException):
                 op, response = FAILURE, bytes([grpc.StatusCode.UNAVAILABLE.value[0]])
-            print("Signet gateway", name, "error" if op == FAILURE else "ok", len(data), len(response))
+            print("Ark gateway", name, "error" if op == FAILURE else "ok", len(data), len(response))
             try:
                 link.write(op, ident, response)
             except OSError:
@@ -357,7 +357,7 @@ class LocalArk(grpc.GenericRpcHandler):
             if active is None:
                 owner = self.registrations[request] = Future()
         if active is not None:
-            print("Signet registration already in flight")
+            print("Ark registration already in flight")
             return active.result(timeout=490)
         try:
             reply = self.link.call(request, stage="register")
@@ -394,7 +394,7 @@ class LocalArk(grpc.GenericRpcHandler):
                         request, prior = conditional_status(request, cached[1])
                 if method == READ:
                     request = compact_read(request)
-                print("Signet client", name, "raw", raw_size, "wire", len(request))
+                print("Ark client", name, "raw", raw_size, "wire", len(request))
                 stage = {POST: "deliver", MAIL+"ReadMailbox": "mailbox",
                          ARK+"RequestArkoorCosign": "cosign"}.get(method, "ark")
                 if method in ROUND_METHODS:
@@ -403,7 +403,7 @@ class LocalArk(grpc.GenericRpcHandler):
                               else self.link.call(request, stage=stage))
                 if op == FAILURE:
                     code = STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
-                    context.abort(code, "Signet upstream error")
+                    context.abort(code, "Ark upstream error")
                 wire_size = len(result)
                 if op == UNCHANGED:
                     if method != ROUND_STATUS or prior is None or result:
@@ -417,7 +417,7 @@ class LocalArk(grpc.GenericRpcHandler):
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):
                     self.cache[method] = (request, time.monotonic()+600, result)
-                print("Signet reply", name, "raw", len(result), "wire", wire_size)
+                print("Ark reply", name, "raw", len(result), "wire", wire_size)
                 return result
             except (OSError, ValueError):
                 context.abort(grpc.StatusCode.UNAVAILABLE, "Radio unavailable")
@@ -480,7 +480,7 @@ def start(link, rpc_port=7351, chain_port=7352):
     handler = SessionArk(link) if isinstance(link, ReconnectingLink) else LocalArk(link)
     rpc.add_generic_rpc_handlers((handler,))
     if not rpc.add_insecure_port(f"127.0.0.1:{rpc_port}"):
-        raise RuntimeError("Cannot bind local Signet adapter")
+        raise RuntimeError("Cannot bind local Ark adapter")
     rpc.start()
     chain = ThreadingHTTPServer(("127.0.0.1", chain_port), LocalChain)
     chain.link = link

@@ -1,4 +1,5 @@
 .env
+.bm-network
 .env.*
 !.env.example
 *.env

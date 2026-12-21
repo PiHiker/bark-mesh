@@ -1,9 +1,12 @@
-"""Use inside a station container. All amounts are Signet sats.
+"""Use inside a station container. Check the network before submitting.
 
   python3 ctl.py status | sync | probe | announce
   python3 ctl.py chat "short message"
   python3 ctl.py (gift | send | request) SATS [MINUTES]
   python3 ctl.py (pickup | approve | resend) FULL_ID
+  python3 ctl.py refresh-info | refresh --delegate-all | refresh-status
+
+Append --confirm-mainnet to a Mainnet spend or delegated refresh.
 
 An error or timeout may follow a successful debit. Check status on both sides
 and sync before taking any other action. Never retry by creating a new ID.

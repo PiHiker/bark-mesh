@@ -4,6 +4,7 @@ import hashlib
 import re
 import struct
 from bark import valid_address
+from routes import wire_prefix, address_prefix
 
 START = {"gift": "G", "send": "D", "request": "R"}
 NAMES = {"G": "Gift drop", "D": "Direct send", "R": "Request", "C": "Pickup",
@@ -16,7 +17,7 @@ def chat_frame(ident, expires, message):
     payload = message.encode("utf-8")
     if len(payload) > 108:
         raise ValueError("Use at most 108 UTF-8 bytes")
-    return f"BM1|T|{ident}|{expires}|" + base64.b64encode(payload).decode("ascii")
+    return f"{wire_prefix()}|T|{ident}|{expires}|" + base64.b64encode(payload).decode("ascii")
 
 
 def proof(nonce):
@@ -27,7 +28,7 @@ def parse(text):
     if not isinstance(text, str) or not text.isascii() or len(text) > 200:
         raise ValueError("Packet exceeds budget or contains non-ASCII text")
     fields = text.split("|")
-    if len(fields) < 3 or fields[0] != "BM1" or fields[1] not in NAMES:
+    if len(fields) < 3 or fields[0] != wire_prefix() or fields[1] not in NAMES:
         raise ValueError("Unknown packet")
     op, ident = fields[1:3]
     if op in ("Q", "P"):
@@ -51,12 +52,12 @@ def parse(text):
     if not re.fullmatch("[1-9][0-9]{9}", fields[4]):
         raise ValueError("Invalid expiry")
     if needs_address and not valid_address(fields[5]):
-        raise ValueError("Incompatible test address")
+        raise ValueError("Incompatible network or address")
     return op, ident, int(fields[3]), int(fields[4]), fields[5] if needs_address else ""
 
 
 def frame(op, ident, amount, expires, address=""):
-    text = f"BM1|{op}|{ident}|{amount}|{expires}"
+    text = f"{wire_prefix()}|{op}|{ident}|{amount}|{expires}"
     if address:
         text += "|" + address
     parse(text)
@@ -76,7 +77,7 @@ def pack_message(text):
         return header + value.encode("utf-8")
     if op not in ("R", "A", "C"):
         raise ValueError("Unsupported compact message")
-    suffix = value[5:]
+    suffix = value[len(address_prefix()):]
     bits = 0
     for symbol in suffix:
         bits = bits << 5 | SYMBOLS.index(symbol)
@@ -100,4 +101,4 @@ def unpack_message(body):
     if bits.bit_length() > count*5:
         raise ValueError("Nonzero address padding")
     suffix = "".join(SYMBOLS[(bits >> (i*5)) & 31] for i in reversed(range(count)))
-    return frame(op.decode("ascii"), ident.hex(), amount, expires, "tark1" + suffix)
+    return frame(op.decode("ascii"), ident.hex(), amount, expires, address_prefix() + suffix)

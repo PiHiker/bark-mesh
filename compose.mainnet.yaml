@@ -1,0 +1,28 @@
+# Apply before compose.gateway.yaml. Each network owns its state and TLS identities.
+x-main: &main
+  BM_NETWORK: mainnet
+x-wallet: &wallet
+  BARK_SERVER_ADDRESS: https://ark.second.tech
+  BARK_ESPLORA_ADDRESS: https://mempool.second.tech/api
+services:
+  broker:
+    environment: *main
+  route-a:
+    environment: *main
+  route-b:
+    environment: *main
+  bark-a:
+    environment: *wallet
+    volumes: ["./data/mainnet/a/wallet:/wallet"]
+  bark-b:
+    environment: *wallet
+    volumes: ["./data/mainnet/b/wallet:/wallet"]
+  station-a:
+    environment: *main
+    volumes: ["./data/mainnet/a/state:/state", "./data/mainnet/a/report:/report"]
+  station-b:
+    environment: *main
+    volumes: ["./data/mainnet/b/state:/state", "./data/mainnet/b/report:/report"]
+  dashboard:
+    environment: *main
+    volumes: ["./data/mainnet/a/report:/reports/a:ro", "./data/mainnet/b/report:/reports/b:ro"]

@@ -3,6 +3,7 @@ import secrets
 import sqlite3
 import time
 from protocol import START, NAMES, chat_frame, frame, parse, proof
+from routes import wire_prefix
 
 
 class Engine:
@@ -73,7 +74,7 @@ class Engine:
         if kind not in START or type(minutes) is not int or not 1 <= minutes <= 60:
             raise ValueError("Use gift, send or request with 1–60 minutes")
         if type(sats) is not int or not 1 <= sats <= 500:
-            raise ValueError("Use 1–500 Signet sats")
+            raise ValueError("Use 1–500 sats")
         if not self.radio.ready():
             raise ValueError("Pair the radios first")
         ident = secrets.token_hex(16)
@@ -82,7 +83,7 @@ class Engine:
             addr, role, state = self.wallet.address(), "receive", "requested"
         else:
             if self.available() < sats:
-                raise ValueError("Insufficient available Signet balance")
+                raise ValueError("Insufficient available balance")
             addr, role, state = "", "pay", "offered"
         packet = frame(START[kind], ident, sats, exp, addr)
         self.add(ident, kind, role, sats, exp, addr, state)
@@ -100,7 +101,7 @@ class Engine:
             self.transmit(msg)
         elif name == "approve" and p["state"] == "review":
             if self.available() < p["sats"]:
-                raise ValueError("Insufficient available Signet balance")
+                raise ValueError("Insufficient available balance")
             self.pay(p, p["address"])
         elif name == "resend" and p["state"] in ("offered", "requested", "claiming", "sent"):
             op = {"offered": START[p["kind"]], "requested": "R", "claiming": "C", "sent": "S"}
@@ -166,7 +167,7 @@ class Engine:
     def probe(self):
         nonce = secrets.token_hex(12)
         self.challenge = (proof(nonce), self.now()+60)
-        self.transmit("BM1|Q|" + nonce)
+        self.transmit(wire_prefix()+"|Q|" + nonce)
 
     def receive(self, text, rssi=None, snr=None, at=None):
         op, ident, amount, exp, addr = parse(text)
@@ -175,7 +176,7 @@ class Engine:
         if op == "Q":
             if now - self.last_reply >= 15:
                 self.last_reply = now
-                self.transmit("BM1|P|" + proof(ident))
+                self.transmit(wire_prefix()+"|P|" + proof(ident))
             return
         if op == "P":
             if self.challenge and ident == self.challenge[0] and now < self.challenge[1]:

@@ -1,11 +1,40 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
+chain=signet
+profile=direct
+if [ -f .bm-network ]; then read -r chain profile < .bm-network; fi
+if [ "${1:-}" = network ] && [ "$#" -gt 1 ]; then
+    chain=$2
+    profile=${3:-$profile}
+fi
+case "$chain/$profile" in
+    signet/direct) COMPOSE_FILE=compose.yaml ;;
+    signet/gateway) COMPOSE_FILE=compose.yaml:compose.gateway.yaml ;;
+    mainnet/direct) COMPOSE_FILE=compose.yaml:compose.mainnet.yaml ;;
+    mainnet/gateway) COMPOSE_FILE=compose.yaml:compose.mainnet.yaml:compose.gateway.yaml:compose.mainnet-gateway.yaml ;;
+    *) echo "Use ./bm network signet|mainnet [direct|gateway]" >&2; exit 2 ;;
+esac
+export COMPOSE_FILE
 case "${1:-}" in
+    network)
+        if [ "$#" -gt 1 ]; then
+            running=$(docker ps -q --filter label=com.docker.compose.project=barkmesh)
+            if [ -n "$running" ]; then
+                echo "Finish pending operations and stop both stations before switching." >&2
+                exit 1
+            fi
+            docker compose config -q
+            umask 077
+            printf '%s %s\n' "$chain" "$profile" > .bm-network
+        fi
+        printf '%s · %s\n' "$chain" "$profile"
+        exit 0 ;;
+    compose) shift; exec docker compose "$@" ;;
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 demo | verify | a|b status|sync|probe|announce|send|gift|request|pickup|approve|resend [args...]" >&2
+    *) echo "Usage: $0 network | compose | demo | verify | a|b status|sync|refresh-info|refresh|refresh-status|probe|announce|send|gift|request|pickup|approve|resend [args...]" >&2
        exit 2 ;;
 esac
 shift
