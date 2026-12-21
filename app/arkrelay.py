@@ -1295,11 +1295,14 @@ def start(link, rpc_port=7351, chain_port=7352):
     rpc = grpc.server(ThreadPoolExecutor(max_workers=3), maximum_concurrent_rpcs=4, options=LOCAL_OPTIONS)
     handler = SessionArk(link) if isinstance(link, ReconnectingLink) else LocalArk(link)
     rpc.add_generic_rpc_handlers((handler,))
-    if not rpc.add_insecure_port(f"127.0.0.1:{rpc_port}"):
+    bound_port = rpc.add_insecure_port(f"127.0.0.1:{rpc_port}")
+    if not bound_port:
         raise RuntimeError("Cannot bind local Ark adapter")
-    rpc.start()
     chain = ThreadingHTTPServer(("127.0.0.1", chain_port), LocalChain)
+    # Port zero lets simultaneous test pairs use independent loopback listeners.
+    chain.rpc_port = bound_port
     chain.tip_reads = TipReads()
     chain.link = link
+    rpc.start()
     threading.Thread(target=chain.serve_forever, daemon=True).start()
     return rpc, chain

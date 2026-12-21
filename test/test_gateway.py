@@ -356,7 +356,7 @@ class RelayTest(unittest.TestCase):
                 arkrelay, "checked_host", return_value="fixture.invalid"):
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, _, paired = self.managed_pair(arkrelay.attach)
-            server, chain = arkrelay.start(a, 17861, 17862)
+            server, chain = arkrelay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
@@ -373,7 +373,7 @@ class RelayTest(unittest.TestCase):
                 # Count actual data fragments from the TLS helper, excluding ACKs.
                 return sum(frame[15] == 0 for frame in a.current.radio.frames)
 
-            with grpc.insecure_channel("127.0.0.1:17861") as c:
+            with grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}") as c:
                 for method, payload in inputs:
                     start = sent_packets()
                     self.assertEqual(c.unary_unary(method)(payload, metadata=meta, timeout=5),
@@ -499,7 +499,7 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"):
             rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
             a, b, paired = self.managed_pair(relay.attach)
-            server, chain = relay.start(a, 17871, 17872)
+            server, chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
@@ -513,7 +513,7 @@ class RelayTest(unittest.TestCase):
                 self.assertIsInstance(report["stage_since"],int)
                 return answers[len(counts)]
             rpc.side_effect = answer
-            with grpc.insecure_channel("127.0.0.1:17871") as c:
+            with grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}") as c:
                 for i, expected in enumerate(answers):
                     if i == 3:
                         a.current.close()
@@ -577,11 +577,11 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"):
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, b, paired = self.managed_pair(relay.attach, window=window)
-            server, chain = relay.start(a, 17891, 17892)
+            server, chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
-            client = grpc.insecure_channel("127.0.0.1:17891")
+            client = grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}")
             self.addCleanup(client.close)
 
             def wallet(incoming):
@@ -682,11 +682,11 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"):
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, b, paired = self.managed_pair(relay.attach, window=4)
-            server, chain = relay.start(a, 17891, 17892)
+            server, chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
-            client = grpc.insecure_channel("127.0.0.1:17891")
+            client = grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}")
             self.addCleanup(client.close)
             wa, wb = Wallet("a", ledger), Wallet("c", ledger)
             wa.initialized = True
@@ -793,7 +793,7 @@ class RelayTest(unittest.TestCase):
             return relay.HTTP_OK + funding_fixture(confirmed)[1]
 
         def read(path):
-            conn = http.client.HTTPConnection("127.0.0.1", 17882, timeout=5)
+            conn = http.client.HTTPConnection("127.0.0.1", chain.server_port, timeout=5)
             try:
                 conn.request("GET", path.decode())
                 response = conn.getresponse()
@@ -807,11 +807,11 @@ class RelayTest(unittest.TestCase):
                 relay, "chain_get", side_effect=esplora) as chain_reads:
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, b, paired = self.managed_pair(relay.attach, window=window)
-            server, chain = relay.start(a, 17881, 17882)
+            server, chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
-            with grpc.insecure_channel("127.0.0.1:17881") as client:
+            with grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}") as client:
                 def request(method):
                     meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
                     return client.unary_unary(relay.ARK+method)(b"fixture", metadata=meta, timeout=5)
@@ -1347,18 +1347,18 @@ class RelayTest(unittest.TestCase):
         self.assertTrue(self.a.connected.wait(5))
         self.assertTrue(self.b.connected.wait(5))
         arkrelay.start(self.b)
-        server, chain = arkrelay.start(self.a, 17851, 17852)
+        server, chain = arkrelay.start(self.a, 0, 0)
         self.addCleanup(server.stop, 0)
         self.addCleanup(chain.server_close)
         self.addCleanup(chain.shutdown)
-        with grpc.insecure_channel("127.0.0.1:17851") as c:
+        with grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}") as c:
             meta = (("x-user-agent","bark/0.9.3"),)
             hello = c.unary_unary(arkrelay.ARK+"Handshake")(b"", metadata=meta, timeout=15)
             self.assertGreater(len(hello), 0)
             info = c.unary_unary(arkrelay.ARK+"GetArkInfo")(b"", metadata=meta+(("pver","6"),), timeout=15)
             self.assertIn(b"signet", info)
         def read(path):
-            conn = http.client.HTTPConnection("127.0.0.1", 17852, timeout=35)
+            conn = http.client.HTTPConnection("127.0.0.1", chain.server_port, timeout=35)
             try:
                 conn.request("GET", path)
                 response = conn.getresponse()
@@ -1393,7 +1393,7 @@ class RelayTest(unittest.TestCase):
                 grpc,"secure_channel"), patch.object(relay,"checked_host",return_value="fixture.invalid"), patch.object(
                 relay,"chain_get") as source:
             a, _, _ = self.managed_pair(relay.attach, window=4)
-            server, chain = relay.start(a, 17893, 17894)
+            server, chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
@@ -1404,7 +1404,7 @@ class RelayTest(unittest.TestCase):
             self.assertGreater(len(large),relay.LIMIT)
             source.side_effect = [relay.HTTP_OK+large,relay.TransactionTooLarge(),relay.HTTP_OK+body]
             for code, expected in ((200,large),(502,None),(200,body)):
-                conn = http.client.HTTPConnection("127.0.0.1",17894,timeout=5)
+                conn = http.client.HTTPConnection("127.0.0.1", chain.server_port, timeout=5)
                 try:
                     conn.request("GET",path.decode())
                     reply = conn.getresponse()
@@ -1429,13 +1429,13 @@ class RelayTest(unittest.TestCase):
                 relay,"checked_host",return_value="fixture.invalid"), patch.object(
                 relay,"chain_get") as fetch:
             a,b,_ = self.managed_pair(relay.attach,window=2)
-            server,chain = relay.start(a,17895,17896)
+            server,chain = relay.start(a, 0, 0)
             self.addCleanup(server.stop,0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
             calls=[]
             def read(path):
-                conn=http.client.HTTPConnection("127.0.0.1",17896,timeout=4)
+                conn=http.client.HTTPConnection("127.0.0.1", chain.server_port, timeout=4)
                 try:
                     conn.request("GET",path.decode())
                     res=conn.getresponse()
@@ -1477,7 +1477,7 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"), patch.object(
                 relay, "chain_get") as source:
             relay.start(self.b)
-            server, chain = relay.start(self.a, 17891, 17892)
+            server, chain = relay.start(self.a, 0, 0)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
@@ -1488,7 +1488,7 @@ class RelayTest(unittest.TestCase):
                     (raw, 200, bytes(range(200)), 2)):
                 source.return_value = status.to_bytes(2, "big")+payload
                 start = len(self.b.radio.frames)
-                conn = http.client.HTTPConnection("127.0.0.1", 17892, timeout=4)
+                conn = http.client.HTTPConnection("127.0.0.1", chain.server_port, timeout=4)
                 try:
                     conn.request("GET", path.decode("ascii"))
                     reply = conn.getresponse()
