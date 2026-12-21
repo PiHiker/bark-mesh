@@ -7,6 +7,7 @@
   python3 ctl.py refresh-info | refresh --delegate-all | refresh-status
   python3 ctl.py receive-address | check-external       (Signet only)
   python3 ctl.py review-send TARK_ADDRESS SATS | confirm-send TICKET
+  python3 ctl.py external --abandon   (Signet only, after manual review)
   python3 ctl.py refresh --abandon   (clear review only when all inputs are free)
 
 Append --confirm-mainnet to a Mainnet spend or delegated refresh.

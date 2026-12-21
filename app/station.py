@@ -99,6 +99,8 @@ def command(e, args):
             return e.send_external(ticket)
         case ["check-external"]:
             return e.check_external(sync=True)
+        case ["external", "--abandon"]:
+            return e.clear_external()
         case ["refresh-info"]:
             return e.renewal.preview()
         case ["refresh", "--delegate-all"]:

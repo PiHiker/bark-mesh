@@ -77,7 +77,7 @@ class Engine:
         self.check_spending()
         reserved = self.db.execute("""SELECT coalesce(sum(sats),0) FROM payments
             WHERE role='pay' AND ((state='offered' AND expires>?)
-            OR state IN ('sending','uncertain'))""", (self.now(),)).fetchone()[0]
+            OR state IN ('sending','submitted','uncertain'))""", (self.now(),)).fetchone()[0]
         return self.wallet.balance() - reserved
 
     def check_spending(self):
@@ -145,7 +145,7 @@ class Engine:
             self.db.execute("""UPDATE external_ark SET movement=?,state='submitted',updated=?
                 WHERE id=?""", (movement,self.now(),token))
         except Exception as exc:
-            self.db.execute("UPDATE external_ark SET state='uncertain' WHERE id=?", (token,))
+            self.db.execute("UPDATE external_ark SET state='uncertain',updated=? WHERE id=?", (self.now(),token))
             self.record("Check external payment history ("+type(exc).__name__+")")
             return {"state":"uncertain"}
         self.check_external()
@@ -180,6 +180,35 @@ class Engine:
             self.db.execute("""UPDATE external_ark SET sats=?,movement=?,state=?,updated=?
                 WHERE id=?""", (amount,ident,"received" if incoming else "sent",self.now(),row["id"]))
             self.record("External credit verified" if incoming else "External debit verified")
+        return self.external_activity()
+
+    def clear_external(self):
+        """Signet operator recovery only. Never retry or cancel a wallet send."""
+        self.require_signet()
+        rows = self.db.execute("""SELECT * FROM external_ark WHERE role='pay'
+            AND state IN ('sending','submitted','uncertain')""").fetchall()
+        if len(rows)!=1 or rows[0]["state"]!="uncertain" or rows[0]["movement"] is not None:
+            raise ValueError("No single unbound external payment to review")
+        row = rows[0]
+        if self.now() < row["updated"]+600:
+            raise ValueError("Wait ten minutes after the lost reply before clearing review")
+        self.check_external(sync=True)
+        if not self.external_pending():
+            return self.external_activity()
+        terminal = ("successful","failed","canceled")
+        history = self.wallet.call("history")
+        if (not isinstance(history,list) or any(m.get("status") not in terminal for m in history)
+                or self.unresolved()):
+            raise ValueError("Wallet has unresolved activity")
+        current = self.wallet.external_history(row["address"],False)
+        prior = set(json.loads(row["prior"]))
+        if (not prior.issubset(current) or any(status not in terminal or
+                (i not in prior and status not in ("failed","canceled"))
+                for i,(status,_) in current.items())):
+            raise ValueError("Destination history is ambiguous")
+        self.db.execute("""UPDATE external_ark SET state='abandoned',updated=?
+            WHERE id=? AND state='uncertain' AND movement IS NULL""", (self.now(),row["id"]))
+        self.record("Operator cleared external tracking after history checks")
         return self.external_activity()
 
     def remember(self, ident, direction, body):
@@ -286,7 +315,10 @@ class Engine:
             if p["kind"] == "request":
                 self.flush_notice()
             elif self.now() < p["expires"]:
-                self.transmit(frame("S", p["id"], p["sats"], p["expires"]))
+                try:
+                    self.transmit(frame("S", p["id"], p["sats"], p["expires"]))
+                except OSError:
+                    self.record("Debit verified. Receipt notice interrupted", p["id"])
 
     def flush_notice(self):
         """Retry only a receipt hint. The debit is already durable and verified."""

@@ -10,7 +10,7 @@ const keys = ["a","b"];
 const kinds = {send:"Direct send", gift:"Gift drop", request:"Request"};
 const states = {offered:"Offered",available:"For pickup",requested:"Requested",review:"For review",
   waiting:"Waiting",claiming:"Claiming",uncertain:"Check wallet",submitted:"Submitted",sent:"Sent",
-  received:"Received",failed:"Failed",expired:"Expired",sending:"Sending",recovering:"Recovering"};
+  received:"Received",failed:"Failed",abandoned:"Tracking cleared",expired:"Expired",sending:"Sending",recovering:"Recovering"};
 let data, mode = "payments", expanded = null, offline = false;
 const fresh = station => walletReport(station, data.now, offline).fresh;
 
@@ -34,7 +34,7 @@ function station(side, network) {
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
   const external=s?.external?.[0];
   const states={sent:"Sent",received:"Received",waiting:"Awaiting credit",sending:"Sending",
-    submitted:"Checking debit",failed:"Failed",uncertain:"Check history"};
+    submitted:"Checking debit",failed:"Failed",abandoned:"Tracking cleared",uncertain:"Check history"};
   const outside=external?"External Ark · "+(states[external.state]||"Check history")+
     (external.sats?" "+num(external.sats)+" sats":""):"";
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}

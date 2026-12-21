@@ -48,8 +48,8 @@ function switchTo(k) {
   until=0;
   render();
 }
-function line(mine,at,html,detail) {
-  const who = mine ? "You" : label(other(side));
+function line(mine,at,html,detail,sender) {
+  const who = sender || (mine ? "You" : label(other(side)));
   return `<div class="line ${mine?"mine":""}"><div class="bubble">${html}</div><small>${esc(who)} · ${clock(at)} · ${esc(detail)}</small></div>`;
 }
 function requestCard(p,match) {
@@ -147,7 +147,8 @@ function render() {
     const text=x.sats?sats(x.sats)+" · External Ark":"Awaiting an Ark payment";
     const status={sent:"Debit verified",received:"Credit verified",waiting:"Check inbox",
       submitted:"Check history",uncertain:"Uncertain · do not resend",failed:"Failed",sending:"Sending"}[x.state];
-    items.push({at:x.updated,html:line(x.role==="pay",x.updated,text,status||"Check history")});
+    items.push({at:x.updated,html:line(x.role==="pay",x.updated,text,
+      x.state==="abandoned"?"Tracking cleared":status||"Check history",x.role==="receive"?"External Ark":null)});
   }
   for (const m of own.messages||[]) {
     const mine=m.direction==="tx";
@@ -366,7 +367,7 @@ async function arkAction(action,value=null) {
       tell(result.state==="sent"?"Bark verified the debit.":"Check history before sending again.");
     }
     if(action==="check-external") {
-      $("arkResult").textContent=result.some(x=>x.role==="pay" && !["sent","failed"].includes(x.state))?
+      $("arkResult").textContent=result.some(x=>x.role==="pay" && !["sent","failed","abandoned"].includes(x.state))?
         "Payment unresolved. Do not resend.":"Mailbox checked. See activity for verified credits.";
     }
     await refresh();

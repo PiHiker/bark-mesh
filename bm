@@ -61,7 +61,7 @@ case "${1:-}" in
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | doctor | compose | demo | verify | test | a|b status|sync|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend [args...]" >&2
+    *) echo "Usage: $0 network | doctor | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|check-external|external [args...]" >&2
        exit 2 ;;
 esac
 shift

@@ -88,6 +88,39 @@ class Pair(unittest.TestCase):
             self.assertFalse(e.external_pending())
             e.wallet.send.assert_called_once()
 
+    def test_operator_clear_external_checks_for_pending_ambiguous_or_late_debits(self):
+        for e, late in ((self.a,False),(self.b,True)):
+            e.wallet.external_history.return_value={}
+            e.wallet.send.side_effect=TimeoutError
+            review=e.review_destination("tark1"+"p"*126,11)
+            e.send_external(review["ticket"])
+            with self.assertRaises(ValueError):
+                command(e,["external","--abandon"])
+            self.t += 601
+            e.wallet.call.return_value=[dict(status="pending")]
+            with self.assertRaises(ValueError):
+                e.clear_external()
+            e.wallet.call.return_value=[]
+            e.wallet.external_history.return_value={3:("successful",20)}
+            with self.assertRaises(ValueError):
+                e.clear_external()
+            self.assertTrue(e.external_pending())
+            e.wallet.external_history.return_value={3:("successful",11)} if late else {}
+            state=command(e,["external","--abandon"])[0]["state"]
+            self.assertEqual(state,"sent" if late else "abandoned")
+            self.assertEqual(e.available(),600)
+            e.wallet.send.assert_called_once()
+
+    def test_submitted_is_reserved_and_notice_loss_preserves_verified_debit(self):
+        ident = self.a.start("send", 50)
+        self.a.change(ident,"submitted",self.a.wallet.address(),12)
+        self.assertEqual(self.a.available(),550)
+        self.a.wallet.movement.return_value=12
+        self.a.radio.send.side_effect=ConnectionError
+        self.a.check_history()
+        self.assertEqual(self.a.get(ident)["state"],"sent")
+        self.a.wallet.send.assert_not_called()
+
     def test_external_address_credit_only_after_matching_history(self):
         e=self.a
         e.wallet.external_history.side_effect=[{}, {}, {4:("pending",500)}, {4:("successful",500)}]
