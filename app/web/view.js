@@ -42,7 +42,7 @@ function station(side, network) {
     <h2>${esc(name)}</h2><div class="amount">${num(s?.balance)} <small>sats</small></div>
     ${s?.pending_round>0?`<div class="detail">${num(s.pending_round)} sats in a round</div>`:""}
     <div class="detail reportAge ${alive?"current":"delayed"}">${esc(report.label)}</div>
-    <div class="detail" title="Recent BarkMesh transfers in sats, excluding faucet funding">Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
+    <div class="detail" title="Payments between the paired stations">Peer · Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
     ${outside?`<div class="detail">${esc(outside)}</div>`:""}
     <div class="detail">${renewalText}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
@@ -76,13 +76,14 @@ function payments() {
 
 function externalTransfer(p) {
   const incoming=p.role==="receive";
-  const side=`<b class="${p.side}">${p.side.toUpperCase()}</b>`;
+  const route=externalRoute(data,p.side,incoming).map(hop=>hop==="A" || hop==="B" ?
+    `<b class="${hop.toLowerCase()}">${hop}</b>` : `<span>${hop}</span>`).join(" → ");
   const done=p.state===(incoming?"received":"sent");
   const label=done?(incoming?"Received":"Debit verified"):
     p.state==="waiting"?"Awaiting credit":states[p.state] || "Check history";
-  return `<div class="row">
+  return `<div class="row external">
     <span class="type"><i class="${incoming?"request":"send"}">${icon(incoming?"request":"send")}</i>External Ark</span>
-    <span class="route">${incoming?"Ark → "+side:side+" → Ark"}</span>
+    <span class="route" title="Current station route">${route}</span>
     <span class="value">${num(p.sats)} <small>sats</small></span>
     <span class="pill ${done?"ok":""}">${done?icon("check"):""}${esc(label)}</span>
     <span class="time" title="${stamp(p.updated)}">${time(p.updated)}</span></div>`;
@@ -127,7 +128,7 @@ function entries(rows, events) {
   byId("radio").setAttribute("aria-pressed",radio);
   const headings = radio ? ["Time","Station","Event","Payload","RSSI","SNR"] :
     ["Type","Route","Amount","Status","Updated",""];
-  const filtered = radio ? events.filter(p=>!selected || p.side === selected).map(packet) :
+  const filtered = radio ? radioLog(data,selected).map(packet) :
     rows.filter(p=>!selected || p.kind === selected).map(transfer);
   const out = byId("entries");
   const html = `<div class="row head ${radio?"log":""}">${headings.map(h=>"<span>"+h+"</span>").join("")}</div>` +
@@ -151,10 +152,16 @@ function render() {
   byId("live").className = alive ? "ok":"";
   byId("live").textContent = alive ? "Live":"Stale";
   const hybrid=network.hybrid;
+  const waiting=keys.filter(k=>!Number.isFinite(data[k]?.balance));
+  const starting=waiting.length===1 && data[waiting[0]]?.transport?.role==="offline" &&
+    data[waiting[0]]?.events?.some(e=>e.event==="Station started" && data.now-e.at<420);
   if (offline) byId("live").textContent="Offline";
+  else if(starting) byId("live").textContent="Starting";
   else if (hybrid && !alive) byId("live").textContent="Updating";
   byId("warning").hidden = alive && funded;
   byId("warning").textContent = offline ? "Can't reach the dashboard. Retrying automatically." :
+    starting ? (hybrid ? "Radio connected. Waiting for the wallet’s first balance." :
+      "Waiting for the secure radio link before starting the wallet.") :
     hybrid && !alive ? "Radio active. Balances marked “Last report” can change while the wallet updates. Wait for both receipts before retrying." :
     !alive ? "A station report is missing or stale. Values may be out of date." :
     "A wallet is unavailable. Check its station before sending.";
@@ -162,7 +169,7 @@ function render() {
   const events = keys.flatMap(side=>(data[side]?.events||[]).map(e=>({...e,side}))).sort((a,b)=>b.at-a.at);
   const stats = [
     ["Combined spendable",alive && funded ? data.a.balance+data.b.balance : null,"sats"],
-    ["Verified transfers",rows.filter(p=>p.done).length,""],
+    ["Verified peer transfers",rows.filter(p=>p.done).length,""],
     ["Ready for pickup",rows.filter(p=>p[p.to]?.state === "available" && p.expires > data.now).length,""],
     ["Recent packets received",events.filter(e=>e.direction === "rx").length,""]
   ];

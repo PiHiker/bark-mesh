@@ -75,6 +75,9 @@ button[aria-expanded=true] .chev svg{transform:rotate(180deg)}
 .type .gift{background:#413526;color:var(--gold)}
 .route{gap:7px;color:#8ba3b2}
 .route b{font-size:12px}
+.external .route{gap:5px;white-space:nowrap}
+.external .route span{color:#c2d3de;font-weight:600}
+@media(min-width:761px){.row:not(.log){grid-template-columns:1.4fr minmax(170px,1.6fr) .9fr minmax(121px,1.2fr) .88fr 20px}}
 .pill{background:#3d3223;color:var(--gold);padding:4px 10px}
 .pill.ok{background:#153830;color:var(--mint)}
 .value{font-weight:600}
@@ -122,6 +125,11 @@ footer{padding:20px 0 32px;font-size:12px}
   .route b{width:22px;height:22px}
   .row:not(.log) .value{text-align:right}
   .row:not(.log) .time{grid-column:2 / 4;text-align:right}
+  .row.external{grid-template-columns:1fr auto;gap:9px}
+  .row.external .route{grid-area:2 / 1}
+  .row.external .value{grid-area:1 / 2}
+  .row.external .pill{grid-area:2 / 2;justify-self:end}
+  .row.external .time{grid-area:3 / 1 / 4 / 3}
   .explain{padding:12px;font-size:13px}
   .pill{font-size:11px}
   .row.log span:nth-child(3){text-align:right}

@@ -11,6 +11,36 @@ function verificationTime(payer, receiver, preview) {
   return seconds ? " in "+seconds+" s" : " in under 1 s";
 }
 
+function externalRoute(data, side, incoming) {
+  const peer=side==="a"?"b":"a";
+  const path=[side.toUpperCase()];
+  if (data[side]?.transport?.role==="offline" && data[peer]?.transport?.role==="gateway")
+    path.push(peer.toUpperCase());
+  if (data.egress==="tor") path.push("Tor");
+  path.push("Ark");
+  return incoming ? path.reverse() : path;
+}
+
+function radioLog(data, selected="") {
+  const rows=[];
+  for (const side of ["a","b"]) {
+    if (selected && side!==selected) continue;
+    let previous;
+    for (const event of data[side]?.events || []) {
+      const local=event.direction==="lab" && event.event==="Balance failed (Barkd wallet/ark-info HTTP 404)";
+      if (local && previous && previous.oldest-event.at>=0 && previous.oldest-event.at<=15) {
+        previous.oldest=event.at;
+        previous.event="Local wallet not ready · "+(++previous.count)+" checks (HTTP 404)";
+        continue;
+      }
+      const row={...event,side};
+      rows.push(row);
+      previous=local?Object.assign(row,{count:1,oldest:event.at}):null;
+    }
+  }
+  return rows.sort((a,b)=>b.at-a.at).slice(0,25);
+}
+
 function walletReport(station, now, offline) {
   if (!Number.isFinite(station?.as_of)) return {fresh:false,label:"Waiting for report"};
   const age=now-station.as_of;

@@ -7,6 +7,31 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("external route follows the gateway and Tor in each direction",()=>{
+  const d={...fixture(),egress:"tor"};
+  const hops=(k,rx)=>scope.externalRoute(d,k,rx).join(">");
+  assert.equal(hops("a",false),"A>B>Tor>Ark");
+  assert.equal(hops("a",true),"Ark>Tor>B>A");
+  assert.equal(hops("b",false),"B>Tor>Ark");
+  [d.a,d.b]=[d.b,d.a];
+  assert.equal(hops("b",true),"Ark>Tor>A>B");
+  d.egress="direct";
+  d.b.transport.role="direct";
+  assert.equal(hops("b",false),"B>Ark");
+});
+
+test("radio log groups local startup retries and rolls after 25 filtered rows",()=>{
+  const retries=[500,495,490].map(at=>({at,direction:"lab",event:"Balance failed (Barkd wallet/ark-info HTTP 404)"}));
+  const events=Array.from({length:35},(_,i)=>({at:450-i,event:"Sent"}));
+  const d={a:{events:retries},b:{events}};
+  const rows=scope.radioLog(d);
+  assert.equal(rows.length,25);
+  assert.match(rows[0].event,/3 checks/);
+  assert.equal(scope.radioLog(d,"a").length,1);
+  assert.equal(scope.radioLog(d,"b").length,25);
+  assert.equal(d.a.events[0].event,"Balance failed (Barkd wallet/ark-info HTTP 404)");
+});
+
 test("mark the last wallet report independently from current radio traffic", () => {
   assert.equal(scope.walletReport({as_of:100},115,false).fresh,true);
   assert.equal(scope.walletReport({as_of:100},116,false).fresh,false);
