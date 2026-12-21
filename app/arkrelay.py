@@ -14,6 +14,7 @@ import grpc
 
 from meshlink import RESULT, FAILURE, PACKED_RESULT, LIMIT, CHUNK, MESSAGE, ReconnectingLink
 from vtxocache import IncomingOutputs, output_list
+from routes import checked_host, network
 
 ARK = "/bark_server.ArkService/"
 MAIL = "/mailbox_server.MailboxService/"
@@ -51,7 +52,7 @@ READ_HEADERS = {
     ), 16)
 }
 SLICE = struct.Struct("!HH32s32s")
-OPTIONS = (("grpc.enable_retries", 0), ("grpc.max_receive_message_length", LIMIT),
+OPTIONS = (("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0), ("grpc.max_receive_message_length", LIMIT),
            ("grpc.max_send_message_length", LIMIT))
 # Bark 0.9.3 uses 20-second HTTP/2 keepalives, even while idle. Permit those
 # only on the loopback server. Keep the upstream channel's policy unchanged.
@@ -263,9 +264,10 @@ def decode(data, recent=None):
 def chain_get(path):
     if not CHAIN.fullmatch(path):
         raise ValueError("Unsupported chain request")
-    conn = http.client.HTTPSConnection("esplora.signet.2nd.dev", timeout=12)
+    conn = http.client.HTTPSConnection(checked_host("chain"), timeout=30)
     try:
-        conn.request("GET", path.decode("ascii"))
+        prefix = "/api" if network() == "mainnet" else ""
+        conn.request("GET", prefix + path.decode("ascii"))
         response = conn.getresponse()
         body = response.read(LIMIT)
         if len(body) > LIMIT-2 or response.status not in (200, 404):
@@ -277,7 +279,7 @@ def chain_get(path):
 
 def gateway(link):
     recent = RecentRegistrations()
-    with grpc.secure_channel("ark.signet.2nd.dev:443", grpc.ssl_channel_credentials(),
+    with grpc.secure_channel(checked_host("ark")+":443", grpc.ssl_channel_credentials(),
                              options=OPTIONS) as channel:
         while not link.stopped.is_set():
             try:

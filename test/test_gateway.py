@@ -133,7 +133,8 @@ class RelayTest(unittest.TestCase):
             return invoke
 
         # Only the external Signet RPC endpoint is replaced.
-        with patch.object(grpc, "secure_channel") as upstream:
+        with patch.object(grpc, "secure_channel") as upstream, patch.object(
+                arkrelay, "checked_host", return_value="fixture.invalid"):
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, _, paired = self.managed_pair(arkrelay.attach)
             server, chain = arkrelay.start(a, 17861, 17862)

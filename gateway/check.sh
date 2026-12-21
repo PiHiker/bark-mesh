@@ -24,8 +24,13 @@ import time
 side = sys.argv[1]
 if os.environ.get("SIDE") != side or os.environ.get("LINK_MODE") != "hybrid":
     sys.exit("Unexpected station profile")
-if side == "a" and {name for _, name in socket.if_nameindex()} != {"lo"}:
-    sys.exit("Unexpected network interface on station A")
+if {name for _, name in socket.if_nameindex()} != {"lo"}:
+    sys.exit("Unexpected network interface on station")
+from routes import checked_host, network, egress
+if side == "b":
+    checked_host("ark")
+    checked_host("chain")
+print(network(), "configured gateway route", egress())
 with open("/report/link.json") as f:
     report = json.load(f)
 if report["status"] != "hybrid" or abs(time.time()-report["at"]) > 12:
@@ -35,4 +40,6 @@ print(side.upper(), report["role"], "hybrid TLS",
       report["retries"], "retries")
 PY
 done
-echo "A shares loopback only with its wallet. Check both Bark histories for settlement."
+docker compose exec -T route-b python3 routes.py check-loopback
+docker compose exec -T broker python3 routes.py check-broker
+echo "Both stations are loopback-only. Listener checks do not verify a Tor exit or settlement."

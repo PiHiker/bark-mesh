@@ -13,6 +13,7 @@ from bark import Bark, BarkError
 from engine import Engine
 from radio import Radio
 from recovery import Recovery
+from routes import checked_host, require_loopback
 
 CONTROL = "/tmp/control.sock"
 REPORT = Path("/report/status.json")
@@ -155,6 +156,10 @@ def run():
     if mode not in ("direct", "hybrid"):
         raise ValueError("Unknown link mode")
     offline = mode == "hybrid" and os.environ["SIDE"] == "a"
+    require_loopback()
+    if not offline:
+        checked_host("ark")
+        checked_host("chain")
     REPORT.with_name("link.json").unlink(missing_ok=True)
     radio = Radio(binary=mode == "hybrid")
     if mode == "hybrid":

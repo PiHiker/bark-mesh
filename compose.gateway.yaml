@@ -1,9 +1,10 @@
 # Overlay only the isolated test pair. Both stations require the hybrid profile.
 services:
+  route-a:
+    profiles: ["unused-local-route"]
   bark-a:
-    networks: !reset []
     network_mode: service:station-a
-    depends_on:
+    depends_on: !override
       station-a:
         condition: service_healthy
     environment:
@@ -13,6 +14,7 @@ services:
       BARK_DAEMON_SYNC_INTERVAL_SECS: "300"
   station-a:
     network_mode: none
+    depends_on: !reset {}
     healthcheck:
       test: ["CMD", "python3", "-c", "import json,time; d=json.load(open('/report/link.json')); assert d['status']=='hybrid' and time.time()-d['at']<10"]
       interval: 5s

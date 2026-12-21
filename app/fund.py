@@ -4,14 +4,18 @@ import json
 import ssl
 import sys
 from bark import Bark
+from routes import checked_host, network
 
 
 def fund(wallet):
+    if network() != "signet":
+        raise RuntimeError("The faucet is Signet only")
     if wallet.balance() or wallet.call("history"):
         raise RuntimeError("Funding requires a new, empty Signet lab wallet")
+    host = checked_host("faucet")
     address = wallet.address()
     body = {"rail": "ark", "destination": address, "amount_sats": 1000}
-    conn = http.client.HTTPSConnection("arkfaucet.com", timeout=20,
+    conn = http.client.HTTPSConnection(host, timeout=30,
                                        context=ssl.create_default_context())
     try:
         conn.request("POST", "/api/request", json.dumps(body),

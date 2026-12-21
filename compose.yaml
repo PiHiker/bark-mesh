@@ -11,14 +11,19 @@ x-limits: &limits
   logging:
     options: {max-size: "2m", max-file: "2"}
 
-# Each lab daemon only listens inside its own network namespace.
-# Its radio sidecar can reach loopback. No other service joins it.
+x-settings: &settings
+  BM_NETWORK: signet
+  BM_EGRESS: ${BM_EGRESS:-tor}
+
 x-bark: &bark
   <<: *limits
   image: secondark/bark:0.9.3@sha256:349bcd7e01bf0b5ff06bc82a8a4e4b353f2ef36e14fbb363f9e46c1588f50870
   entrypoint: ["/usr/local/bin/barkd"]
   command: ["--datadir", "/wallet", "--host", "127.0.0.1", "--port", "3535",
             "--no-ui", "--no-auth", "--no-logfile", "--quiet"]
+  environment:
+    BARK_SERVER_ADDRESS: https://ark.signet.2nd.dev
+    BARK_ESPLORA_ADDRESS: https://esplora.signet.2nd.dev
   mem_limit: 384m
 
 x-node: &node
@@ -28,38 +33,88 @@ x-node: &node
   mem_limit: 160m
   command: ["station.py"]
 
+# Only fixed TLS destinations have listeners. No default route or external DNS.
+x-route: &route
+  <<: *limits
+  image: barkmesh-lab:local
+  network_mode: none
+  sysctls: {net.ipv4.ip_unprivileged_port_start: "443"}
+  extra_hosts:
+    ark.signet.2nd.dev: 127.0.0.2
+    esplora.signet.2nd.dev: 127.0.0.3
+    arkfaucet.com: 127.0.0.4
+    ark.second.tech: 127.0.0.2
+    mempool.second.tech: 127.0.0.3
+  environment: *settings
+  command: ["routes.py", "loopback"]
+  volumes: ["routes:/routes:ro"]
+  mem_limit: 64m
+  depends_on:
+    broker: {condition: service_healthy}
+  healthcheck:
+    test: ["CMD", "python3", "routes.py", "check-loopback"]
+    interval: 10s
+    timeout: 3s
+    retries: 6
+
 services:
+  broker:
+    <<: *limits
+    image: barkmesh-lab:local
+    build: .
+    command: ["routes.py", "broker"]
+    environment:
+      <<: *settings
+      TOR_SOCKS: "${TOR_SOCKS:-}"
+    volumes: ["routes:/routes"]
+    mem_limit: 64m
+    healthcheck:
+      test: ["CMD", "python3", "routes.py", "check-broker"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+  route-a: *route
+  route-b: *route
   bark-a:
     <<: *bark
-    networks: [ridge]
+    network_mode: service:route-a
+    depends_on:
+      route-a: {condition: service_healthy}
     volumes: ["./data/a/wallet:/wallet"]
   bark-b:
     <<: *bark
-    networks: [valley]
+    network_mode: service:route-b
+    depends_on:
+      route-b: {condition: service_healthy}
     volumes: ["./data/b/wallet:/wallet"]
   station-a:
     <<: *node
-    network_mode: service:bark-a
+    network_mode: service:route-a
+    depends_on:
+      route-a: {condition: service_healthy}
     devices: ["${RADIO_A:-/dev/radio-a}:/dev/radio:rw"]
-    environment: {SIDE: a, OWN: "${NODE_A:-}", PEER: "${NODE_B:-}", PIN: "${PIN_B:-}"}
+    environment: {<<: *settings, SIDE: a, OWN: "${NODE_A:-}", PEER: "${NODE_B:-}", PIN: "${PIN_B:-}"}
     volumes: ["./data/a/state:/state", "./data/a/report:/report"]
   station-b:
     <<: *node
-    network_mode: service:bark-b
+    network_mode: service:route-b
+    depends_on:
+      route-b: {condition: service_healthy}
     devices: ["${RADIO_B:-/dev/radio-b}:/dev/radio:rw"]
-    environment: {SIDE: b, OWN: "${NODE_B:-}", PEER: "${NODE_A:-}", PIN: "${PIN_A:-}"}
+    environment: {<<: *settings, SIDE: b, OWN: "${NODE_B:-}", PEER: "${NODE_A:-}", PIN: "${PIN_A:-}"}
     volumes: ["./data/b/state:/state", "./data/b/report:/report"]
   dashboard:
     <<: *limits
     image: barkmesh-lab:local
-    build: .
+    environment: *settings
     command: ["dashboard.py"]
     mem_limit: 96m
-    ports: ["${DASH_IP:-127.0.0.1}:8780:8080"]
+    ports: ["127.0.0.1:8780:8080"]
     networks: [view]
     volumes: ["./data/a/report:/reports/a:ro", "./data/b/report:/reports/b:ro"]
 
+volumes:
+  routes: {}
 networks:
-  ridge: {}
-  valley: {}
-  view: {}
+  view:
+    internal: true
