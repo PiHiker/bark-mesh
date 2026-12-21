@@ -369,6 +369,24 @@ class RelayTest(unittest.TestCase):
         paired(2)
         self.assertEqual(len(sessions), original+2)
 
+    def test_reconnect_count_waits_for_station_attachment(self):
+        from threading import Event
+        blocked, release = Event(), Event()
+        def attach(link):
+            if link.side == "b" and link.connected.is_set():
+                blocked.set()
+                release.wait(4)
+
+        a, b, paired = self.managed_pair(attach)
+        a.current.close()
+        try:
+            self.assertTrue(blocked.wait(4))
+            self.assertEqual(b.reconnects, 0)
+        finally:
+            release.set()
+        paired(1)
+        self.assertEqual(b.reconnects, 1)
+
     def test_failed_candidate_leaves_the_authenticated_peer_available(self):
         sessions = []
         a, b, _ = self.managed_pair(sessions.append)

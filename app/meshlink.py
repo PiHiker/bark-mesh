@@ -284,12 +284,12 @@ class ReconnectingLink:
                     if live.nonce is not None:
                         self.retired.append(live.nonce)
                     self.current, pending = pending, None
-                    self.reconnects += 1
                     live.close()
                     if self.stopped.is_set():
                         self.current.close()
                         return
                     self.on_session(self.current)
+                    self.reconnects += 1
                     continue
                 position = (pending.next_rx, pending.next_tx)
                 if position != progress:
@@ -350,8 +350,8 @@ class ReconnectingLink:
                 if self.stopped.is_set():
                     link.close()
                     return
-                self.reconnects += 1
                 self.on_session(link)
+                self.reconnects += 1
                 break
 
     def close(self):
