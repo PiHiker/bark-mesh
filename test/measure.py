@@ -3,7 +3,7 @@ import json
 from random import Random
 import arkrelay as rpc
 import protocol
-from test_packing import PackingTests
+from test_packing import PackingTests, header_fixture
 
 
 def examples():
@@ -46,8 +46,8 @@ def examples():
     assert rpc.decode(packed, recent)[1] == new
     yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
 
-    path = b"/block/" + b"0"*64 + b"/header"
-    raw = rpc.HTTP_OK + bytes(range(80)).hex().encode()
+    path, body = header_fixture()
+    raw = rpc.HTTP_OK + body
     op, packed = rpc.pack_chain(path, raw)
     assert rpc.unpack_chain(path, op, packed) == raw
     yield "Bitcoin block header", len(raw), len(packed)

@@ -420,7 +420,8 @@ class RelayTest(unittest.TestCase):
         self.pair()
         self.assertTrue(self.a.connected.wait(5))
         self.assertTrue(self.b.connected.wait(5))
-        header = b"/block/"+b"0"*64+b"/header"
+        from test_packing import header_fixture
+        header, body = header_fixture()
         fee = b"/fee-estimates"
         raw = b"/tx/"+b"a"*64+b"/raw"
         with patch.object(grpc, "secure_channel"), patch.object(
@@ -432,7 +433,7 @@ class RelayTest(unittest.TestCase):
             self.addCleanup(chain.server_close)
             self.addCleanup(chain.shutdown)
             for path, status, payload, count in (
-                    (header, 200, bytes(range(80)).hex().encode(), 1),
+                    (header, 200, body, 1),
                     (fee, 200, b'{"1":1.0,'+b' '*310+b'"2":2.0}', 1),
                     (fee, 404, b"Unavailable"*20, 2),
                     (raw, 200, bytes(range(200)), 2)):

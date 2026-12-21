@@ -322,15 +322,27 @@ def pack_chain(path, response):
 
 
 def unpack_chain(path, op, response):
-    if op == RESULT and len(response) <= LIMIT:
-        return response
+    if len(response) > LIMIT or not CHAIN.fullmatch(path):
+        raise ValueError("Invalid chain reply")
     # PACKED_RESULT implies HTTP 200 for chain reads. All other statuses stay literal.
-    if op == PACKED_RESULT and len(response) <= LIMIT and CHAIN.fullmatch(path):
+    if op == PACKED_RESULT:
         if path.endswith(b"/header") and len(response) == 80:
-            return HTTP_OK + response.hex().encode("ascii")
-        if chain_json(path):
+            response = HTTP_OK + response.hex().encode("ascii")
+        elif chain_json(path):
             return HTTP_OK + inflate(response, LIMIT-2)
-    raise ValueError("Invalid chain encoding")
+        else:
+            raise ValueError("Invalid chain encoding")
+    elif op != RESULT:
+        raise ValueError("Invalid chain encoding")
+    # The gateway can choose either representation. Verify both at Station A.
+    if path.endswith(b"/header") and response.startswith(HTTP_OK):
+        if not re.fullmatch(rb"[0-9a-fA-F]{160}", response[2:]):
+            raise ValueError("Invalid Bitcoin header")
+        header = bytes.fromhex(response[2:].decode("ascii"))
+        digest = hashlib.sha256(hashlib.sha256(header).digest()).digest()
+        if digest[::-1].hex().encode("ascii") != path.split(b"/")[2]:
+            raise ValueError("Bitcoin header does not match the requested block")
+    return response
 
 
 def gateway(link):

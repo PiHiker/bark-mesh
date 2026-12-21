@@ -8,6 +8,13 @@ from unittest.mock import Mock, patch
 import zlib
 
 
+def header_fixture():
+    from hashlib import sha256
+    header = bytes(range(80))
+    ident = sha256(sha256(header).digest()).digest()[::-1].hex().encode()
+    return b"/block/" + ident + b"/header", header.hex().encode()
+
+
 def sample(shared):
     random = Random(1)
     history = random.randbytes(shared)
@@ -91,8 +98,8 @@ class PackingTests(unittest.TestCase):
 
     def test_block_header_binary_is_exact_and_path_bound(self):
         r = self.relay
-        path = b"/block/" + b"0"*64 + b"/header"
-        raw = r.HTTP_OK + bytes(range(80)).hex().encode()
+        path, body = header_fixture()
+        raw = r.HTTP_OK + body
         wire = r.pack_chain(path, raw)
         self.assertEqual((wire[0], len(wire[1])), (r.PACKED_RESULT, 80))
         self.assertEqual(r.unpack_chain(path, *wire), raw)
@@ -104,6 +111,22 @@ class PackingTests(unittest.TestCase):
         for bad in (wire[1][:-1], wire[1]+b"x", bytes(82)):
             with self.assertRaises(ValueError):
                 r.unpack_chain(path, r.PACKED_RESULT, bad)
+
+    def test_station_checks_requested_block_on_both_header_paths(self):
+        r = self.relay
+        path, body = header_fixture()
+        wrong = b"/block/" + b"0"*64 + b"/header"
+        for literal in (body, body.upper()):
+            raw = r.HTTP_OK + literal
+            wire = r.pack_chain(path, raw)
+            self.assertEqual(r.unpack_chain(path, *wire), raw)
+            with self.assertRaisesRegex(ValueError, "requested block"):
+                r.unpack_chain(wrong, *wire)
+        for invalid in (body[:-1], body+b"\n", b"z"*160, b"ff"+body[2:]):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path, r.RESULT, r.HTTP_OK+invalid)
+        missing = (404).to_bytes(2, "big")+b"missing"
+        self.assertEqual(r.unpack_chain(path, r.RESULT, missing), missing)
 
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay
