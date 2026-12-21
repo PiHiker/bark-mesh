@@ -172,8 +172,8 @@ def output_samples():
         yield None, wrap(shared+rng.randbytes(end),shared)
 
 
-def output_sweep():
-    """Compare only the DEFLATE settings. Both paths use the full codec."""
+def output_sweep(*, split=False):
+    """Isolate each DEFLATE improvement using the full encoder and decoder."""
     import zlib
     from contextlib import redirect_stdout
     from io import StringIO
@@ -183,6 +183,9 @@ def output_sweep():
         options = {} if source is None else {"zdict": source}
         encoder = zlib.compressobj(level=9, **options)
         return encoder.compress(data)+encoder.flush()
+
+    def unsplit(data, packed, *args, **kwargs):
+        return packed
 
     meta = {"x-user-agent":"barkd/0.9.3", "pver":"6"}
     method = rpc.REGISTRATIONS[0]
@@ -196,41 +199,56 @@ def output_sweep():
         data = rpc.encode(method, payload, meta, a, protocol=3, compact=True)
         assert rpc.decode(data,b,protocol=3)[:2] == (method,payload)
         lengths = [len(data)]
+        box = Mailbox()
+        box.messages.add(checkpoint=42).arkoor.ParseFromString(payload)
+        mail = box.SerializeToString()
+        if split:
+            # Neither station has a registration dictionary for this read.
+            op, body = rpc.encode_reply(rpc.READ,mail,rpc.RecentRegistrations(),protocol=3)
+            assert rpc.decode_reply(rpc.READ,op,body,rpc.RecentRegistrations(),protocol=3) == mail
+            lengths.append(len(body))
         if previous:
             request, local = rpc.conditional_mailbox(query,a)
             original, remote = rpc.open_mailbox_request(request,b)
             assert original == query and local and remote
-            box = Mailbox()
-            box.messages.add(checkpoint=42).arkoor.ParseFromString(payload)
-            mail = box.SerializeToString()
             op, body = rpc.encode_reply(rpc.READ,mail,b,protocol=3,mailbox_sources=remote)
             assert rpc.decode_reply(rpc.READ,op,body,a,protocol=3,mailbox_sources=local) == mail
             lengths.append(len(body))
         return lengths
 
-    print("Frame bytes | Message | Cases | Fewer fragments | More fragments | Net fragments saved")
+    labels = ["Registration", "Mailbox with history"]
+    if split:
+        labels.insert(1, "Mailbox without history")
+    print("Frame bytes | Message | Cases | Fewer fragments | More fragments | Net fragments saved | Net bytes saved")
     for width in (200,208):
-        totals = [[0]*4 for _ in range(2)]
+        totals = [[0]*5 for _ in labels]
         with patch.object(rpc,"CHUNK",width-16), redirect_stdout(StringIO()):
             for previous,payload in output_samples():
-                with patch.object(rpc,"pack_outputs",baseline):
-                    ordinary = sizes(previous,payload)
-                candidate = sizes(previous,payload)
-                for row, before, after in zip(totals, ordinary, candidate):
+                with patch.object(rpc,"split_blocks",unsplit):
+                    if not split:
+                        with patch.object(rpc,"pack_outputs",baseline):
+                            ordinary = sizes(previous,payload)
+                    unsplit_sizes = sizes(previous,payload)
+                if split:
+                    ordinary, candidate = unsplit_sizes, sizes(previous,payload)
+                else:
+                    candidate = unsplit_sizes
+                for row, before, after in zip(totals[:len(ordinary)], ordinary, candidate, strict=True):
                     gain = rpc.fragments(before)-rpc.fragments(after)
                     row[0] += 1
                     row[1] += gain > 0
                     row[2] += gain < 0
                     row[3] += gain
-        for label, row in zip(("Registration","Mailbox reply"), totals):
+                    row[4] += before-after
+        for label, row in zip(labels, totals):
             print(width, label, *row, sep=" | ")
             assert row[2] == 0
 
 
 if __name__ == "__main__":
     import sys
-    if sys.argv[1:] == ["--output-sweep"]:
-        output_sweep()
+    if sys.argv[1:] in (["--output-sweep"], ["--split-sweep"]):
+        output_sweep(split=sys.argv[1]=="--split-sweep")
         raise SystemExit
     print("Message | Before (B) | After (B) | Minimum data fragments")
     original, packed = tip_exchange()
