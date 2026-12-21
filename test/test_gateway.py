@@ -145,6 +145,31 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(sum(bool(p[15]&PIGGYBACK) for p in frames),5)
         self.assertEqual(sum(x.report()["bundled_acks"] for x in (self.a,self.b)),5)
 
+    def test_reply_can_start_before_local_socket_write_returns(self):
+        from threading import Event
+        from unittest.mock import Mock
+        from meshlink import RESULT
+        self.receipt_pair()
+        wire, emit = self.b.wire, self.b.radio.send
+        sent = Event()
+        def deliver(data):
+            wire.sendall(data)
+            if not sent.wait(1):
+                raise TimeoutError("Response blocked on local delivery")
+        def transmit(frame):
+            emit(frame)
+            sent.set()
+        self.b.wire = Mock(wraps=wire)
+        self.b.wire.sendall = deliver
+        self.b.radio.send = transmit
+        self.a.waiters[1] = queue.Queue(1)
+        self.a.write(CALL,1,b"query")
+        self.assertEqual(self.b.calls.get(timeout=2),(1,b"query"))
+        self.b.write(RESULT,1,b"reply")
+        self.assertEqual(self.a.waiters[1].get(timeout=2),(RESULT,b"reply"))
+        self.drain_acks()
+        self.assertEqual(self.b.bundled_acks,1)
+
     def test_lost_combined_reply_and_duplicate_never_repeat_the_call(self):
         from meshlink import PIGGYBACK, RESULT
         self.receipt_pair()

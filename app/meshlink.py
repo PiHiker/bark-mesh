@@ -214,15 +214,18 @@ class MeshLink:
         self.stats["tx_bytes"] += len(packet)
         self.stats["tx_packets"] += 1
 
-    def _receipt(self, base, op, last, size):
+    def _deliver(self, data, base, op, last, size):
         # A short final fragment is a chance to combine a reply with the
-        # receipt. Never hold up the next window of a long message.
+        # receipt. Publish the receipt before the helper can generate a
+        # response, without holding the transmit lock across socket I/O.
         if (self.piggyback and size < CHUNK and last <= 0xffff
                 and self.next_tx <= 0xffff):
             with self.tx_lock:
                 delay = min(.8, self.ack_seconds / 4)
                 self.pending_ack = (base, op, last, time.monotonic()+delay)
+            self.wire.sendall(data)
         else:
+            self.wire.sendall(data)
             self._emit(base, op)
 
     def _ack_timeout(self):
@@ -291,10 +294,9 @@ class MeshLink:
                 if last is not None:
                     self._complete_ack(last)
                 self.signal = (rssi, snr)
-                self.wire.sendall(chunk)
                 self.last_window = None
                 self.next_rx += 1
-                self._receipt(seq, 1, seq, len(chunk))
+                self._deliver(chunk, seq, 1, seq, len(chunk))
             elif seq == self.next_rx - 1 and self.last_window is None:
                 self._emit(seq, 1)
 
@@ -335,11 +337,10 @@ class MeshLink:
         bits = sum(1 << i for i, part in enumerate(parts) if part is not None)
         if bits == full:
             self.signal = signal
-            self.wire.sendall(b"".join(parts))
             self.next_rx += count
             self.incoming_window = None
             self.last_window = base, count
-            self._receipt(base, ack | full, base+count-1, len(parts[-1]))
+            self._deliver(b"".join(parts), base, ack | full, base+count-1, len(parts[-1]))
         elif op & ACK_REQUEST:
             self._emit(base, ack | bits)
 
