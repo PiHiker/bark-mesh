@@ -11,6 +11,8 @@ import dashboard
 from engine import Engine
 import pairing
 from station import demo_command, export
+from routes import address_prefix, network
+from renewal import Renewal
 
 
 class Link:
@@ -29,17 +31,33 @@ class Link:
 class Wallet:
     def __init__(self, letter, ledger):
         self.letter, self.ledger, self.seq = letter, ledger, 0
+        self.generation = 0
+        self.movements = []
+
+    def check_network(self):
+        pass
+
+    def call(self, path, body=None):
+        old = str(self.generation)
+        if path == "wallet/refresh/delegated/vtxos":
+            self.generation += 1
+            self.movements.append(dict(subsystem=dict(name="bark.round",kind="refresh"),
+                status="successful",input_vtxos=[old],output_vtxos=[str(self.generation)]))
+            return dict(state="delegated-pending", id=self.generation, participation=dict(inputs=[old]))
+        return {"bitcoin/tip":{"tip_height":100}, "wallet/rounds":[], "history":self.movements,
+                "wallet/vtxos":[dict(id=old, amount_sat=self.balance(), expiry_height=250+500*self.generation,
+                                 state=dict(type="spendable"))]}[path]
 
     def balance(self):
-        return 1000 + sum(n if addr[5] == self.letter else -n
+        return 1000 + sum(n if addr[len(address_prefix())] == self.letter else -n
                           for addr, n in self.ledger)
 
     def address(self):
         self.seq += 1
-        return "tark1" + self.letter + "q" * self.seq + "s" * (125-self.seq)
+        return address_prefix() + self.letter + "q" * self.seq + "s" * (125-self.seq)
 
     def check(self, address):
-        if not address.startswith("tark1"):
+        if not address.startswith(address_prefix()):
             raise ValueError("Test address required")
 
     def send(self, address, n):
@@ -50,16 +68,18 @@ class Wallet:
         pass
 
     def movement(self, address, n, incoming):
-        if (address[5] == self.letter) == incoming and (address, n) in self.ledger:
+        if (address[len(address_prefix())] == self.letter) == incoming and (address, n) in self.ledger:
             return self.ledger.index((address, n)) + 1
 
 
-def preview(root):
+def fixture(root):
+    root.mkdir()
     ledger = []
     pair = {}
     for side, model, prefix in (("a", "Station A", "a"), ("b", "Station B", "c")):
         (root / side).mkdir()
         pair[side] = Engine(":memory:", Wallet(prefix, ledger), Link(model))
+        pair[side].renewal = Renewal(pair[side])
 
     def update():
         while any(e.radio.frames for e in pair.values()):
@@ -85,7 +105,7 @@ def preview(root):
         update()
         return {"result":out}
 
-    if os.getenv("PREVIEW_PROGRESS"):
+    if os.getenv("PREVIEW_PROGRESS") and network() == "signet":
         pair["a"].chat("Can you hear me over the ridge?")
         update()
         pair["b"].chat("Loud and clear. Try sending 21 sats.")
@@ -101,19 +121,42 @@ def preview(root):
             e.db.execute("UPDATE messages SET at=at-30 WHERE direction=?",
                          ("rx" if side == "a" else "tx",))
 
+    return update, action
+
+
+def preview(root):
+    fixtures = {}
+    for chain in ("signet","mainnet"):
+        with patch.dict(os.environ, BM_NETWORK=chain):
+            fixtures[chain] = fixture(root / chain)
+
     class LocalViewer(dashboard.Viewer):
+        preview = True
+
+        def dispatch(self, handler):
+            chain = self.headers.get("X-Preview-Network","signet")
+            if chain not in fixtures:
+                return self.send_error(400)
+            update, action = fixtures[chain]
+            folder = root / chain
+            with patch.dict(os.environ, BM_NETWORK=chain), \
+                    patch.object(dashboard, "station_action", action), \
+                    patch.object(dashboard, "read_side", lambda side: read(side, folder)), \
+                    patch.object(dashboard, "Path", lambda p: folder / p.removeprefix("/reports/")):
+                update()
+                handler()
+
         def do_GET(self):
-            update()
-            super().do_GET()
+            self.dispatch(super().do_GET)
+
+        def do_POST(self):
+            self.dispatch(super().do_POST)
 
     # Use a single-threaded HTTP server to keep both SQLite owners on this thread.
     from http.server import HTTPServer
     with ExitStack() as stack:
         read = dashboard.read_side
         stack.enter_context(patch.object(pairing, "CODE", root / "test-code"))
-        stack.enter_context(patch.object(dashboard, "station_action", action))
-        stack.enter_context(patch.object(dashboard, "read_side", lambda side: read(side, root)))
-        stack.enter_context(patch.object(dashboard, "Path", lambda p: root / p.removeprefix("/reports/")))
         server = stack.enter_context(HTTPServer(("127.0.0.1", 18780), LocalViewer))
         print("Offline fixture at http://127.0.0.1:18780/ · test code", pairing.issue(), flush=True)
         server.serve_forever()
