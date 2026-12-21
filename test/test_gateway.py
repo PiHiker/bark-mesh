@@ -339,6 +339,23 @@ class RelayTest(unittest.TestCase):
         b.send("BM1|after-second")
         self.assertEqual(a.events.get(timeout=2)[0], "BM1|after-second")
 
+    def test_delayed_handshake_does_not_replace_active_authenticated_session(self):
+        a, b, paired = self.managed_pair(lambda link: None)
+        first = a.current.radio.frames[0]
+        a.current.close()
+        paired(1)
+        current = b.current
+        # Simulate loss of B's retired list at process restart.
+        current.retired = ()
+        for message in ("BM1|still-here", "BM1|still-connected"):
+            for _ in range(2):
+                current.radio.events.put((first, -10, 8, 1))
+            a.send(message)
+            self.assertEqual(current.events.get(timeout=2)[0], message)
+            time.sleep(.11)
+        self.assertIs(b.current, current)
+        self.assertTrue(current.ready())
+
     @unittest.skipUnless(find_spec("grpc"), "install gateway/requirements.txt to test RPCs")
     def test_rpc_allowlist(self):
         import arkrelay

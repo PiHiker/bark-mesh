@@ -49,8 +49,8 @@ class MeshLink:
         self.connected, self.stopped, self.ack = (threading.Event() for _ in range(3))
         self.next_rx = self.next_tx = self.retries = 0
         self.ack_seconds = ack_seconds
+        self.last_authenticated = self.started = time.monotonic()
         self.signal = None, None
-        self.started = time.monotonic()
         self.setup_seconds = None
         self.flight = self.stage = None
         self.stats = {"tx_bytes": 0, "rx_bytes": 0, "tx_packets": 0, "rx_packets": 0}
@@ -110,6 +110,7 @@ class MeshLink:
             self.stats["tx_packets"] += 1
 
     def _listen(self):
+        proposed = None
         while not self.stopped.is_set():
             try:
                 packet, rssi, snr, _ = self.radio.events.get(timeout=.25)
@@ -128,6 +129,18 @@ class MeshLink:
                         or chunk[:3] not in (b"\x16\x03\x01", b"\x16\x03\x03") or chunk[5] != 1):
                     continue
                 if self.nonce is not None:
+                    if self.connected.is_set():
+                        # A first fragment is not authenticated by TLS. Require
+                        # a retry spaced like a radio timeout during a quiet
+                        # interval. A single late fragment cannot end the session.
+                        now = time.monotonic()
+                        if (proposed is None or proposed[0] != nonce
+                                or self.last_authenticated >= proposed[1]
+                                or now-proposed[1] > 3*self.ack_seconds):
+                            proposed = (nonce, now)
+                            continue
+                        if now-proposed[1] < self.ack_seconds/2:
+                            continue
                     return  # A will retry this unacknowledged fragment.
                 self.nonce = nonce
             if nonce != self.nonce:
@@ -188,6 +201,7 @@ class MeshLink:
         if exact(self.app, 1) != b"\x01":
             raise ConnectionError("TLS was not established")
         self.setup_seconds = round(time.monotonic()-self.started, 1)
+        self.last_authenticated = time.monotonic()
         self.connected.set()
         while not self.stopped.is_set():
             op, ident, size = MESSAGE.unpack(exact(self.app, MESSAGE.size))
@@ -197,6 +211,7 @@ class MeshLink:
             if size > LIMIT:
                 raise ValueError("Frame too large")
             body = exact(self.app, size)
+            self.last_authenticated = time.monotonic()
             if op == CHAT and ident == 0 and body.startswith((wire_prefix()+"|").encode()) and size <= 200:
                 self.events.put_nowait((body.decode("ascii"), *self.signal, int(time.time())))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
