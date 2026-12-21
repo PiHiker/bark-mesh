@@ -34,6 +34,16 @@ METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
 METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
 CONDITIONAL_STATUS = 28
 TX_INFO = re.compile(rb"/tx/[0-9a-f]{64}")
+# Only a successful full Esplora transaction may expand beyond one RPC.
+# All radio messages, including its compressed form, still fit LIMIT.
+TX_JSON_LIMIT = 256 * 1024
+TX_SIZE_ERROR = b"tx-size"
+
+
+class TransactionTooLarge(ValueError):
+    pass
+
+
 CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
                    rb"tx/[0-9a-f]{64}(?:/raw|/status|/outspend/[0-9]{1,6})?|block/[0-9a-f]{64}/header)")
 STATUS = {code.value[0]: code for code in grpc.StatusCode}
@@ -292,8 +302,12 @@ def chain_get(path):
         prefix = "/api" if network() == "mainnet" else ""
         conn.request("GET", prefix + path.decode("ascii"))
         response = conn.getresponse()
-        body = response.read(LIMIT)
-        if len(body) > LIMIT-2 or response.status not in (200, 404):
+        tx = response.status == 200 and TX_INFO.fullmatch(path)
+        maximum = TX_JSON_LIMIT if tx else LIMIT-2
+        body = response.read(maximum+1)
+        if tx and len(body) > maximum:
+            raise TransactionTooLarge("Transaction exceeds the JSON limit")
+        if len(body) > maximum or response.status not in (200, 404):
             raise ValueError("Chain request failed")
         return struct.pack("!H", response.status) + body
     finally:
@@ -333,6 +347,8 @@ def split_tx(path, body):
     layout = HEX_TAIL.sub(split, body)
     encoder = zlib.compressobj(level=9, zdict=TX_FIELDS)
     packed = encoder.compress(layout)+encoder.flush()
+    if len(packed)+len(values)+TX_LAYOUT.size+1 > LIMIT:
+        return None
     return b"H"+TX_LAYOUT.pack(len(packed),hashlib.sha256(body).digest())+packed+values
 
 
@@ -341,11 +357,11 @@ def join_tx(path, data):
         raise ValueError("Truncated transaction layout")
     size, digest = TX_LAYOUT.unpack_from(data)
     end = TX_LAYOUT.size+size
-    layout = inflate(data[TX_LAYOUT.size:end], LIMIT-2, TX_FIELDS)
+    layout = inflate(data[TX_LAYOUT.size:end], TX_JSON_LIMIT, TX_FIELDS)
     values = data[end:]
     count = layout.count(b"\xff")
     if (len(values) != count*32 or
-            len(layout)+63*(count+layout.count(b"\xfe")) > LIMIT-2):
+            len(layout)+63*(count+layout.count(b"\xfe")) > TX_JSON_LIMIT):
         raise ValueError("Invalid transaction layout")
     chunks = iter(values[i:i+32].hex().encode("ascii") for i in range(0,len(values),32))
     body = re.sub(b"\xff", lambda _: next(chunks), layout.replace(b"\xfe", path[4:]))
@@ -370,7 +386,7 @@ def tx_reference(link, path):
 
 
 def remember_tx(link, path, response):
-    if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK) and len(response) <= LIMIT:
+    if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK) and len(response) <= TX_JSON_LIMIT+2:
         link.last_tx = path, time.monotonic()+900, response
 
 
@@ -450,8 +466,13 @@ def chain_json(path):
 
 def pack_chain(path, response, previous=None):
     """Only pack successful public reads. Leave raw transactions and errors alone."""
-    if len(response) > LIMIT or not CHAIN.fullmatch(path):
+    if not CHAIN.fullmatch(path):
         raise ValueError("Invalid chain reply")
+    if len(response) > LIMIT:
+        if not TX_INFO.fullmatch(path) or not response.startswith(HTTP_OK):
+            raise ValueError("Invalid chain reply")
+        if len(response) > TX_JSON_LIMIT+2:
+            raise TransactionTooLarge("Transaction exceeds the JSON limit")
     if response.startswith(HTTP_OK) and fragments(len(response)) > 1:
         body = response[2:]
         if TX_INFO.fullmatch(path):
@@ -464,6 +485,9 @@ def pack_chain(path, response, previous=None):
                 split = split_tx(path, body)
                 if split:
                     candidates.append((PACKED_RESULT, split))
+            candidates = [pair for pair in candidates if len(pair[1]) <= LIMIT]
+            if not candidates:
+                raise TransactionTooLarge("Transaction exceeds the radio limit after packing")
             return min(candidates, key=lambda pair: fragments(len(pair[1])))
         if path.endswith(b"/header") and re.fullmatch(b"[0-9a-f]{160}", body):
             return PACKED_RESULT, bytes.fromhex(body.decode("ascii"))
@@ -487,13 +511,13 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
         if path.endswith(b"/header") and len(response) == 80:
             response = HTTP_OK + response.hex().encode("ascii")
         elif TX_INFO.fullmatch(path) and response.startswith(b"T"):
-            response = HTTP_OK + inflate(response[1:], LIMIT-2, TX_FIELDS)
+            response = HTTP_OK + inflate(response[1:], TX_JSON_LIMIT, TX_FIELDS)
         elif TX_INFO.fullmatch(path) and response.startswith(b"H"):
             response = HTTP_OK + join_tx(path, response[1:])
         elif TX_INFO.fullmatch(path) and response.startswith(b"D"):
             if previous is None or len(response) <= 33:
                 raise ValueError("Missing transaction history")
-            body = inflate(response[33:], LIMIT-2, previous[2:]+TX_FIELDS)
+            body = inflate(response[33:], TX_JSON_LIMIT, previous[2:]+TX_FIELDS)
             if hashlib.sha256(body).digest() != response[1:33]:
                 raise ValueError("Transaction reconstruction failed")
             response = HTTP_OK + body
@@ -505,6 +529,8 @@ def unpack_chain(path, op, response, previous=None, *, link=None):
         raise ValueError("Invalid chain encoding")
     # The gateway can choose either representation. Verify both at Station A.
     if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK):
+        if len(response) > TX_JSON_LIMIT+2:
+            raise TransactionTooLarge("Transaction exceeds the JSON limit")
         tx = transaction_info(path, response[2:])
         if link is not None:
             check_confirmation(link, tx["status"])
@@ -542,6 +568,8 @@ def gateway(link):
                         op, response = UNCHANGED, b""
                     else:
                         op, response = encode_reply(method, response, recent)
+            except TransactionTooLarge:
+                op, response = FAILURE, TX_SIZE_ERROR
             except grpc.RpcError as err:
                 op, response = FAILURE, bytes([err.code().value[0]])
             except (OSError, ValueError, http.client.HTTPException):
@@ -655,7 +683,13 @@ class LocalChain(BaseHTTPRequestHandler):
             if isinstance(link, ReconnectingLink):
                 link = link.current
             query, previous = chain_query(link, path)
-            result = unpack_chain(path, *link.call(query), previous, link=link)
+            reply = link.call(query)
+            if TX_INFO.fullmatch(path) and reply == (FAILURE, TX_SIZE_ERROR):
+                # Signal the station even when Bark wraps the failed lookup
+                # in a generic sync-error. Never log the requested ID.
+                self.server.link.tx_limit_hit = time.monotonic()
+                return self.send_error(502, "Transaction exceeds relay capacity")
+            result = unpack_chain(path, *reply, previous, link=link)
             remember_tx(link, path, result)
             if len(result) < 2:
                 raise ValueError("Missing chain response")

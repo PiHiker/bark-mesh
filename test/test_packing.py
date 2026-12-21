@@ -245,12 +245,60 @@ class PackingTests(unittest.TestCase):
         for mark in (b"\xfe",b"\xff"):
             self.assertIsNone(r.split_tx(path,body+mark))
         encoder = zlib.compressobj(level=9,zdict=r.TX_FIELDS)
-        bomb = encoder.compress(b"\xfe"*300)+encoder.flush()
+        bomb = encoder.compress(b"\xfe"*(r.TX_JSON_LIMIT//64+1))+encoder.flush()
         with self.assertRaisesRegex(ValueError, "layout"):
             r.join_tx(path,r.TX_LAYOUT.pack(len(bomb),bytes(32))+bomb)
         for tail in (b"a"*64,b"a"*95,b"a"*128,b"\xc3\xa9",path[4:]*2,b""):
             template = body+tail
             self.assertEqual(r.join_tx(path,r.split_tx(path,template)[1:]),template)
+
+    def test_funding_json_can_exceed_wire_size_but_expansion_stays_bounded(self):
+        r = self.relay
+        path, body = funding_fixture()
+        tx = json.loads(body)
+        tx["vout"] *= 12
+        large = json.dumps(tx,separators=(",",":")).encode()
+        self.assertGreater(len(large),r.LIMIT)
+        for data in (large,body.ljust(r.TX_JSON_LIMIT)):
+            raw = r.HTTP_OK+data
+            pair = r.pack_chain(path,raw)
+            self.assertEqual(pair[0],r.PACKED_RESULT)
+            self.assertLessEqual(len(pair[1]),r.LIMIT)
+            self.assertEqual(r.unpack_chain(path,*pair),raw)
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path,r.RESULT,raw)
+        oversized = body.ljust(r.TX_JSON_LIMIT+1)
+        with self.assertRaises(r.TransactionTooLarge):
+            r.pack_chain(path,r.HTTP_OK+oversized)
+        for prior in (None,r.HTTP_OK+body):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path,r.PACKED_RESULT,r.pack_tx(oversized,prior),prior)
+        tx["extra"] = Random(41).randbytes(32000).hex()
+        with self.assertRaises(r.TransactionTooLarge):
+            r.pack_chain(path,r.HTTP_OK+json.dumps(tx).encode())
+        with self.assertRaises(ValueError):
+            r.pack_chain(path+b"/status",r.HTTP_OK+large)
+
+    def test_mainnet_transaction_read_uses_only_the_configured_esplora(self):
+        r = self.relay
+        path, body = funding_fixture()
+        with patch.dict("os.environ",BM_NETWORK="mainnet"), patch.object(
+                r,"checked_host",return_value="example.invalid") as host, patch.object(
+                r.http.client,"HTTPSConnection") as conn:
+            response = conn.return_value.getresponse.return_value
+            response.status = 200
+            response.read.return_value = body.ljust(r.TX_JSON_LIMIT)
+            self.assertEqual(len(r.chain_get(path)),r.TX_JSON_LIMIT+2)
+            host.assert_called_once_with("chain")
+            conn.return_value.request.assert_called_once_with("GET","/api"+path.decode())
+            response.read.assert_called_once_with(r.TX_JSON_LIMIT+1)
+            response.read.return_value += b" "
+            with self.assertRaises(r.TransactionTooLarge):
+                r.chain_get(path)
+            response.status = 404
+            with self.assertRaises(ValueError):
+                r.chain_get(path)
+            response.read.assert_called_with(r.LIMIT-1)
 
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay
