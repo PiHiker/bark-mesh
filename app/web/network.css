@@ -61,7 +61,7 @@ dialog#expandedRoute{width:min(800px,96%)}
 }
 @media(max-width:760px){
  .stations .scenery{padding:14px 5px;gap:13px}
- .bar,.top{gap:8px}.bar .brand svg,.top .brand img{display:none}
+ .bar,.top{gap:8px}.bar .brand img,.top .brand img{width:30px;height:30px}
  .bar .brand,.top .brand{font-size:19px}
  #chain{font-size:13px;max-width:98px;padding:5px}
  #routeBar{font-size:12px;gap:6px;margin-bottom:8px}
@@ -69,7 +69,7 @@ dialog#expandedRoute{width:min(800px,96%)}
  .details .hop strong{font-size:16px}.details .hop small{font-size:13px}
  dialog.details{padding:21px}
 }
-@media(max-width:430px){.bar #live{font-size:0;gap:0}.bar #refreshNow{width:29px}.bar{gap:6px}.top{gap:7px}.bar .brand,.top .brand{font-size:17px}}
+@media(max-width:430px){.bar #live{font-size:0;gap:0}.bar #refreshNow{width:29px}.bar{gap:6px}.top{gap:7px}.bar .brand,.top .brand{font-size:16px;gap:4px}.bar .brand img,.top .brand img{width:26px;height:26px}}
 @media(max-width:359px){#routeBar{font-size:11px}#renew{padding:5px}.bar #live{display:none}.top .brand{font-size:16px}}
 @media(max-width:530px){
  .scenery .routeStack,.details .routeStack{--diameter:35px;--gap:22px}
@@ -83,3 +83,4 @@ dialog#expandedRoute{width:min(800px,96%)}
  .scenery .hop strong,.details .hop strong{font-size:11px}
  .scenery .hop small,.details .hop small{font-size:10px}
 }
+@media(max-width:400px){.bar .back{display:none}.top .brand img{width:23px;height:23px}}
