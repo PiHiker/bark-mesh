@@ -42,6 +42,17 @@ function radioLog(data, selected="") {
   return rows.sort((a,b)=>b.at-a.at).slice(0,25);
 }
 
+function walletStarting(station, now) {
+  if (station?.transport?.role!=="offline" || Number.isFinite(station.balance)) return false;
+  // Newest events come first. A persistent error overrides any startup grace.
+  for (const {event,at} of station.events || []) {
+    if (event==="Local wallet ready" || event?.startsWith("Balance failed")) return false;
+    if (event==="Waiting for local wallet startup" || event==="Station started")
+      return now>=at && now-at<(event==="Station started"?420:120);
+  }
+  return false;
+}
+
 function walletReport(station, now, offline) {
   if (!Number.isFinite(station?.as_of)) return {fresh:false,label:"Waiting for report"};
   const age=now-station.as_of;

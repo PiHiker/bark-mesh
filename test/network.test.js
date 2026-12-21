@@ -7,6 +7,20 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("a wallet error ends startup even during the pairing grace period",()=>{
+  const station={transport:{role:"offline"},events:[{at:5,event:"Station started"}]};
+  assert.equal(scope.walletStarting(station,100),true);
+  station.events.unshift({at:105,event:"Waiting for local wallet startup"});
+  assert.equal(scope.walletStarting(station,224),true);
+  assert.equal(scope.walletStarting(station,225),false);
+  station.events.unshift({at:110,event:"Balance failed (Barkd wallet/ark-info HTTP 404)"});
+  assert.equal(scope.walletStarting(station,111),false);
+  station.events.unshift({at:120,event:"Station started"});
+  assert.equal(scope.walletStarting(station,121),true);
+  station.balance=0;
+  assert.equal(scope.walletStarting(station,121),false);
+});
+
 test("external route follows the gateway and Tor in each direction",()=>{
   const d={...fixture(),egress:"tor"};
   const hops=(k,rx)=>scope.externalRoute(d,k,rx).join(">");

@@ -119,7 +119,7 @@ function packet(p) {
     <span>${p.rssi==null?"—":num(p.rssi)+" dBm"}</span><span>${p.snr==null?"—":num(p.snr)+" dB"}</span></div>`;
 }
 
-function entries(rows, events) {
+function entries(rows) {
   const radio = mode === "radio";
   const selected = radio ? byId("station").value : byId("filter").value;
   byId("station").hidden = !radio;
@@ -153,8 +153,7 @@ function render() {
   byId("live").textContent = alive ? "Live":"Stale";
   const hybrid=network.hybrid;
   const waiting=keys.filter(k=>!Number.isFinite(data[k]?.balance));
-  const starting=waiting.length===1 && data[waiting[0]]?.transport?.role==="offline" &&
-    data[waiting[0]]?.events?.some(e=>e.event==="Station started" && data.now-e.at<420);
+  const starting=waiting.length===1 && walletStarting(data[waiting[0]],data.now);
   if (offline) byId("live").textContent="Offline";
   else if(starting) byId("live").textContent="Starting";
   else if (hybrid && !alive) byId("live").textContent="Updating";
@@ -176,7 +175,7 @@ function render() {
   byId("summary").innerHTML = stats.map(([label,value,unit])=>
     `<div class="metric">${label}<b>${num(value)} <small>${unit}</small></b></div>`).join("");
   const external=keys.flatMap(side=>(data[side]?.external||[]).map(p=>({...p,side,kind:"external"})));
-  entries([...rows,...external].sort((a,b)=>b.updated-a.updated),events);
+  entries([...rows,...external].sort((a,b)=>b.updated-a.updated));
   byId("updated").textContent = "Updated " + time(data.now);
 }
 
