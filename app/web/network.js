@@ -128,8 +128,10 @@ function stationHealth(side, link) {
   const mismatch=Number.isSafeInteger(link.oversized_frames) && link.oversized_frames>0?
     " · "+link.oversized_frames+" oversized · check frame sizes on both stations":"";
   const protocol=[2,3].includes(link.protocol)?" · BarkMesh v"+link.protocol:"";
+  const combined=link.piggyback===true && Number.isSafeInteger(link.bundled_acks) && link.bundled_acks>=0?
+    " · "+link.bundled_acks+(link.bundled_acks===1?" combined ACK":" combined ACKs"):"";
   const busy=link.peer_busy===true?" · peer catching up":"";
-  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+mismatch+busy;
+  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+combined+mismatch+busy;
 }
 
 function showNetwork(state, status, data) {
