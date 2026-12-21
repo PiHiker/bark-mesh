@@ -980,6 +980,34 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(link.next_tx, end)
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_four_message_mailbox_across_a_warm_hybrid_link(self):
+        import arkrelay as r
+        import meshlink
+        from test_packing import PackingTests
+        from unittest.mock import patch
+        with patch.multiple(meshlink,FRAME_BYTES=208,CHUNK=192,SINGLE=161),patch.object(r,"CHUNK",192):
+            self.receipt_pair()
+            history, raw = PackingTests.mailbox_batch(4)
+            old, new = r.RecentRegistrations(), r.RecentRegistrations()
+            for payload in history:
+                old.remember(payload)
+                new.remember(payload)
+            self.a.waiters[3] = queue.Queue(1)
+            counts = []
+            # Warm the helper's record sizing with the first two batches.
+            for compact in (False,False,False,True):
+                start = self.b.next_tx
+                op, body = r.encode_reply(r.READ,raw,old,protocol=3,mailbox_sources=old.mailbox_sources(),
+                                          compact=compact and self.b.mailbox_compact)
+                self.b.write(op,3,body)
+                reply, wire = self.a.waiters[3].get(timeout=3)
+                self.assertEqual(r.decode_reply(r.READ,reply,wire,new,protocol=3,
+                    mailbox_sources=new.mailbox_sources(),compact=self.a.mailbox_compact),raw)
+                self.drain_acks()
+                counts.append(self.b.next_tx-start)
+            self.assertEqual(counts[-2:], [49,6])
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_count_warm_mailbox_reply_with_each_window(self):
         from random import Random
         import arkrelay

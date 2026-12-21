@@ -824,6 +824,90 @@ class PackingTests(unittest.TestCase):
         request = r.encode(self.reg, new, self.meta, a)
         self.assertEqual(r.decode(request, b)[1], new)
 
+    @staticmethod
+    def mailbox_batch(count, checkpoint=100, tail=210):
+        from vtxocache import Mailbox, Outputs
+        batch = Mailbox(have_more=True)
+        history = []
+        for i in range(count):
+            shared = Random(301+i).randbytes(2100)
+            history.append(Outputs(vtxos=[shared]).SerializeToString())
+            batch.messages.add(checkpoint=checkpoint+i).arkoor.vtxos.append(
+                shared+Random(i).randbytes(tail))
+        return history, batch.SerializeToString()
+
+    def test_compact_mailbox_checkpoint_width_and_negotiation(self):
+        r = self.relay
+        for checkpoint in (0, 1, 255, 256, 65536, 2**64-1):
+            history, raw = self.mailbox_batch(1,checkpoint)
+            b = r.RecentRegistrations()
+            b.remember(history[0])
+            opts = dict(protocol=3, mailbox_sources=b.mailbox_sources())
+            op, old = r.encode_reply(r.READ,raw,b,**opts)
+            current, data = r.encode_reply(r.READ,raw,b,**opts,compact=True)
+            self.assertEqual((op,current),(r.FRESH_RESULT,r.FRESH_RESULT))
+            self.assertEqual(len(old)-len(data),51-max(1,(checkpoint.bit_length()+7)//8))
+            for body in (old, data):
+                self.assertEqual(r.decode_reply(r.READ,op,body,r.RecentRegistrations(),
+                                                **opts,compact=True),raw)
+            a = r.RecentRegistrations()
+            with self.assertRaises(ValueError):
+                r.decode_reply(r.READ,op,data,a,**opts)
+            for bad in (data[:2],data[:-1],data+b"x",b"\x11\0"+data[1:],
+                        *(data[:i]+bytes([data[i]^1])+data[i+1:] for i in (0,1,10,25))):
+                with self.assertRaises(ValueError):
+                    r.decode_reply(r.READ,op,bad,a,**opts,compact=True)
+            self.assertFalse(a.incoming.entries)
+
+    def test_compact_batch_preserves_order_and_binds_frozen_history(self):
+        r = self.relay
+        for size in (2,3,4):
+            history, raw = self.mailbox_batch(size)
+            a,b = r.RecentRegistrations(),r.RecentRegistrations()
+            for item in history:
+                b.remember(item)
+            for item in reversed(history):
+                a.remember(item)
+            def send(compact):
+                return r.encode_reply(r.READ,raw,b,protocol=3,mailbox_sources=b.mailbox_sources(),
+                                      compact=compact)
+            op, wire = send(True)
+            self.assertEqual((op,wire[0]),(r.FRESH_RESULT,0x20))
+            self.assertLess(r.fragments(len(wire)),r.fragments(len(send(False)[1])))
+            sources = a.mailbox_sources()
+            def read(data, cache=sources):
+                return r.decode_reply(r.READ,op,data,a,protocol=3,mailbox_sources=cache,compact=True)
+            with self.assertRaises(ValueError):
+                read(wire, dict(list(sources.items())[1:]))
+            with patch.object(r.time,"monotonic",return_value=10**12),self.assertRaises(ValueError):
+                read(wire)
+            with self.assertRaises(ValueError):
+                read(wire[:1]+bytes(32)+wire[33:])
+            self.assertFalse(a.incoming.entries)
+            self.assertEqual(read(wire),raw)
+            self.assertEqual(len(a.incoming.entries), size)
+
+    def test_compact_batch_excludes_notices_and_bounds_expansion(self):
+        from vtxocache import Mailbox
+        r = self.relay
+        history, raw = self.mailbox_batch(2)
+        a = r.RecentRegistrations()
+        for data in history:
+            a.remember(data)
+        opts = dict(protocol=3,mailbox_sources=a.mailbox_sources(),compact=True)
+        box = Mailbox.FromString(raw)
+        box.messages.add(recovery_notice=b"notice")
+        mixed = box.SerializeToString()
+        self.assertEqual(r.encode_reply(r.READ,mixed,a,**opts),(r.RESULT,mixed))
+        for bad in (mixed,b"x"*(r.LIMIT+1)):
+            dictionary, keys = r.mailbox_dictionary(opts["mailbox_sources"])
+            encoder = zlib.compressobj(9,wbits=-15,zdict=dictionary)
+            wire = b"\x20"+r.mailbox_commitment(keys,bad)+encoder.compress(bad)+encoder.flush()
+            other = r.RecentRegistrations()
+            with self.assertRaises(ValueError):
+                r.decode_reply(r.READ,r.FRESH_RESULT,wire,other,**opts)
+            self.assertFalse(other.incoming.entries)
+
     def test_mailbox_delta_keeps_existing_format_without_a_packet_win(self):
         from vtxocache import Mailbox, Outputs
         r = self.relay

@@ -410,7 +410,74 @@ def restore_mailbox(data, sources):
     return raw
 
 
-def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
+def mailbox_dictionary(sources):
+    """Order the frozen registrations identically even after different arrival orders."""
+    if not 1 <= len(sources) <= 4:
+        raise ValueError("Bad mailbox history size")
+    keys = sorted(sources)
+    parts = []
+    now = time.monotonic()
+    for key in keys:
+        created, source = sources[key]
+        if (now-created > 600 or not 0 < len(source) <= LIMIT
+                or hashlib.sha256(source).digest() != key or not output_list(source)):
+            raise ValueError("Invalid mailbox history")
+        parts.append(source)
+    # DEFLATE can reference only the final 32 KiB. Bind every full input
+    # digest, including any prefix outside that window.
+    return b"".join(parts)[-32768:], b"".join(keys)
+
+
+def mailbox_commitment(keys, raw):
+    return hashlib.sha256(b"barkmesh-mailbox-v2"+keys+hashlib.sha256(raw).digest()).digest()
+
+
+def compact_mailbox(raw, sources):
+    """Only validated, payment-only batches reach this encoder."""
+    dictionary, keys = mailbox_dictionary(sources)
+    batch = Mailbox.FromString(raw)
+    if len(batch.messages) == 1:
+        msg = batch.messages[0]
+        size = max(1, (msg.checkpoint.bit_length()+7)//8)
+        header = bytes([0x10 | (batch.have_more << 3) | (size-1)]) + msg.checkpoint.to_bytes(size,"big")
+        body = msg.arkoor.SerializeToString()
+    else:
+        # Preserve all boundaries and checkpoints using Bark's batch framing.
+        header, body = b"\x20", raw
+    # The preset dictionary's zlib wrapper costs ten bytes. Commit to the
+    # original envelope and sources, and send only the inner DEFLATE blocks.
+    stream = pack_outputs(body, len(header)+32-10, dictionary)
+    return header + mailbox_commitment(keys,raw) + stream[6:-4]
+
+
+def restore_compact_mailbox(data, sources):
+    marker = data[0]
+    if marker == 0x20:
+        offset = 1
+    elif marker >> 4 == 1:
+        offset = 2+(marker & 7)
+        if offset > 2 and data[1:2] == b"\x00":
+            raise ValueError("Non-canonical mailbox checkpoint")
+    else:
+        raise ValueError("Bad compact mailbox marker")
+    if len(data) <= offset+32:
+        raise ValueError("Truncated compact mailbox")
+    dictionary, keys = mailbox_dictionary(sources)
+    body = inflate(data[offset+32:], LIMIT, dictionary, raw=True)
+    if marker == 0x20:
+        raw = body
+    else:
+        if not output_list(body):
+            raise ValueError("Invalid compact mailbox outputs")
+        batch = Mailbox(have_more=bool(marker & 8))
+        batch.messages.add(checkpoint=int.from_bytes(data[1:offset],"big")).arkoor.ParseFromString(body)
+        raw = batch.SerializeToString()
+    if len(raw) > LIMIT or mailbox_commitment(keys,raw) != data[offset:offset+32]:
+        raise ValueError("Invalid mailbox commitment")
+    return raw
+
+
+def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None, compact=False):
     if len(raw) > LIMIT:
         raise ValueError("Oversize response")
     if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
@@ -420,6 +487,10 @@ def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
             op, ordinary = PACKED_RESULT, packed
         if protocol == 3 and mailbox_sources:
             delta = mailbox_delta(raw, mailbox_sources)
+            if compact:
+                candidate = compact_mailbox(raw, mailbox_sources)
+                if delta is None or len(candidate) < len(delta):
+                    delta = candidate
             if delta and fragments(len(delta)) < fragments(len(ordinary)):
                 print("Mailbox delta selected", len(ordinary), len(delta))
                 return FRESH_RESULT, delta
@@ -432,11 +503,14 @@ def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None):
     return RESULT, raw
 
 
-def decode_reply(method, op, data, recent, *, protocol=2, mailbox_sources=None):
+def decode_reply(method, op, data, recent, *, protocol=2, mailbox_sources=None, compact=False):
     if len(data) > LIMIT:
         raise ValueError("Oversize reply")
     if protocol == 3 and op == FRESH_RESULT and method == READ and mailbox_sources:
-        raw = restore_mailbox(data, mailbox_sources)
+        if compact and data and data[0] != 1:
+            raw = restore_compact_mailbox(data, mailbox_sources)
+        else:
+            raw = restore_mailbox(data, mailbox_sources)
         if not recent.incoming.remember(raw, allow_mixed=False):
             raise ValueError("Unexpected mailbox message")
         print("Mailbox delta verified", len(raw), len(data))
@@ -1103,7 +1177,8 @@ def gateway(link):
                         last_status = time.monotonic()+900, full
                     else:
                         op, response = encode_reply(method, response, recent, protocol=link.protocol,
-                                                    mailbox_sources=sources)
+                                                    mailbox_sources=sources,
+                                                    compact=getattr(link, "mailbox_compact", False) is True)
             except TransactionTooLarge:
                 op, response = FAILURE, TX_SIZE_ERROR
             except grpc.RpcError as err:
@@ -1195,7 +1270,8 @@ class LocalArk(grpc.GenericRpcHandler):
                     self.last_status = (time.monotonic()+900, result)
                 else:
                     result = decode_reply(method, op, result, self.recent, protocol=self.link.protocol,
-                                          mailbox_sources=sources)
+                                          mailbox_sources=sources,
+                                          compact=getattr(self.link, "mailbox_compact", False) is True)
                 if method in REGISTRATIONS:
                     self.recent.remember(payload)
                 if method in (ARK+"Handshake", ARK+"GetArkInfo"):
