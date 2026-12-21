@@ -160,6 +160,9 @@ class RelayTest(unittest.TestCase):
                 break
             time.sleep(.01)
         final = self.a.report()["flight"]
+        report = self.b.report()
+        self.assertEqual((report["rssi"],report["snr"]),(-12,7))
+        self.assertGreaterEqual(report["rx_bytes"],report["rx_packets"]*16)
         self.assertEqual([(f["acked"], f["retries"]) for f in reports],
                          [(0, 0), (1, 0), (1, 1)])
         self.assertEqual((final["acked"], final["total"], final["retries"]), (2, 2, 1))

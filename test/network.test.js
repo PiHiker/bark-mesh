@@ -62,6 +62,9 @@ test("route shows the configured group only for valid opt-in windows", () => {
     assert.equal(scope.stationHealth("a",{...health,ack_window}),"A · 2 retries · 1 reconnect");
   }
   assert.match(scope.stationHealth("b",{...health,ack_window:4}),/up to 4 packets per ACK/);
+  const link={...health,tx_packets:9,rx_packets:6,tx_bytes:1024,rx_bytes:512,rssi:-72,snr:0};
+  assert.match(scope.stationHealth("a",link),/9 TX \/ 6 RX · 1.5 KiB · -72 dBm · SNR 0 dB/);
+  assert.doesNotMatch(scope.stationHealth("a",{...link,rssi:null}),/dBm/);
 });
 
 test("payment timing ends when both histories agree and excludes time awaiting approval", () => {

@@ -150,10 +150,11 @@ class MeshLink:
 
     def report(self):
         flight = self.flight
+        rssi, snr = self.signal
         if flight and flight["acked"] == flight["total"] and time.time()-flight["at"] > 4:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
-                    ack_window=self.window,
+                    ack_window=self.window, rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
                     role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")

@@ -3,7 +3,7 @@
 .routeStack{display:flex;align-items:flex-start;width:100%;text-align:center;color:var(--ink);--diameter:46px;--gap:calc(var(--diameter)/2 + 6px)}
 .walletMode{font-size:17px;display:block;margin-bottom:18px;color:var(--ink)}
 .walletMode span{color:var(--mint);padding-left:4px}
-#linkHealth{color:var(--mint);font-variant-numeric:tabular-nums}
+#linkHealth{color:var(--mint);font-variant-numeric:tabular-nums;white-space:pre-line;line-height:1.65}
 #linkHealth:empty{display:none}
 .hop{display:flex;flex:1 1 0;align-items:center;flex-direction:column;min-width:0;position:relative;--accent:var(--mint)}
 .hop.second{--accent:#94cdff}.hop.proxy{--accent:#cfb3ff}.hop.services{--accent:#ffcd81}

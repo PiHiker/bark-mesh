@@ -119,7 +119,13 @@ function stationHealth(side, link) {
   const group=[2,3,4].includes(link.ack_window)?" · up to "+link.ack_window+" packets per ACK":"";
   const retries=link.retries===1?"1 retry":link.retries+" retries";
   const reconnects=link.reconnects===1?"1 reconnect":link.reconnects+" reconnects";
-  return side.toUpperCase()+" · "+retries+" · "+reconnects+group;
+  const counts=[link.tx_packets,link.rx_packets,link.tx_bytes,link.rx_bytes];
+  const volume=counts.every(n=>Number.isSafeInteger(n) && n>=0)?
+    " · "+link.tx_packets+" TX / "+link.rx_packets+" RX · "+
+    ((link.tx_bytes+link.rx_bytes)/1024).toFixed(1)+" KiB":"";
+  const signal=Number.isFinite(link.rssi) && Number.isFinite(link.snr)?
+    " · "+link.rssi+" dBm · SNR "+link.snr+" dB":"";
+  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group;
 }
 
 function showNetwork(state, status, data) {
@@ -183,7 +189,7 @@ function showNetwork(state, status, data) {
   find("expandedRoute").dataset.mesh=map.dataset.mesh;
   find("expandedRoute").dataset.flow=map.dataset.flow;
   find("linkHealth").textContent=connected?["a","b"].map(k=>stationHealth(k,data[k].transport))
-    .filter(Boolean).join("  /  "):"";
+    .filter(Boolean).join("\n"):"";
   status.classList.toggle("ok", connected);
   if (status.textContent!==mode) status.innerHTML=(connected?networkIcon("lock"):"")+mode;
 }
