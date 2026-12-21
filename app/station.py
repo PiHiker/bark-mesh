@@ -242,7 +242,8 @@ def run():
     bind_pair(e)
     e.renewal = Renewal(e)
     e.record("Station started")
-    recovery = Recovery(e, lambda: export(e, e.wallet.last_balance)) if offline else None
+    e.publish = lambda: export(e, e.wallet.last_balance)
+    recovery = Recovery(e, e.publish) if offline else None
     export_at = sync_at = notice_at = 0
     with selectors.DefaultSelector() as listeners:
         for path in (CONTROL, "/report/demo.sock"):

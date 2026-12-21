@@ -43,6 +43,7 @@ class Engine:
         self.db.execute("UPDATE external_ark SET state='uncertain' WHERE state='sending'")
         self.external_review = None
         self.wallet, self.radio, self.clock = wallet, radio, clock
+        self.publish = None
         self.gateway = gateway
         self.recovering = set()
         self.challenge = None
@@ -50,6 +51,15 @@ class Engine:
 
     def now(self):
         return int(self.clock())
+
+    def publish_sending(self):
+        # Publish the committed debit intent before Bark can block on radio.
+        # An unavailable display must never trigger a repeat wallet call.
+        if self.publish is not None:
+            try:
+                self.publish()
+            except Exception as exc:
+                print("Report unavailable",type(exc).__name__)
 
     def record(self, event, ident="", direction="lab", size=0, rssi=None, snr=None):
         self.db.execute("INSERT INTO log VALUES (?,?,?,?,?,?,?)",
@@ -138,6 +148,7 @@ class Engine:
         self.db.execute("""INSERT INTO external_ark VALUES
             (?,'pay',?,?,'sending',?,NULL,?)""",
             (token,address,amount,json.dumps(list(prior)),self.now()))
+        self.publish_sending()
         try:
             movement = self.wallet.send(address, amount)
             if type(movement) is not int or movement <= 0 or movement in prior:
@@ -288,6 +299,7 @@ class Engine:
             (address, self.now(), ident, p["state"], self.now()))
         if changed.rowcount != 1:
             raise ValueError("Already consumed")
+        self.publish_sending()
         try:
             movement = self.wallet.send(address, p["sats"])
         except Exception:

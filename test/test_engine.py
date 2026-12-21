@@ -34,6 +34,29 @@ class Pair(unittest.TestCase):
         self.addCleanup(e.db.close)
         return e
 
+    def test_pending_send_is_published_to_monitor_before_bark_blocks(self):
+        from dashboard import read_side
+        from station import export
+        e=self.a
+        root=self.path.parent/"reports"
+        (root/"a").mkdir(parents=True)
+        e.wallet.external_history.return_value={}
+        e.publish=lambda:export(e,600)
+        address="tark1"+"q"*126
+        review=e.review_destination(address,11)
+        def before_debit(addr,sats):
+            report=read_side("a",root)
+            self.assertNotIn(address,json.dumps(report))
+            self.assertNotIn(review["ticket"],json.dumps(report))
+            line=report["external"][0]
+            self.assertEqual((line["role"],line["sats"],line["state"]),("pay",11,"sending"))
+            e.wallet.external_history.return_value={12:("successful",11)}
+            return 12
+        e.wallet.send.side_effect=before_debit
+        with patch.dict(os.environ,SIDE="a"),patch("station.REPORT",root/"a"/"status.json"):
+            self.assertEqual(e.send_external(review["ticket"])["state"],"sent")
+        e.wallet.send.assert_called_once()
+
     def test_external_payment_review_one_debit_and_reusable_destination(self):
         e=self.a
         address="tark1"+"q"*126
