@@ -1,4 +1,4 @@
-"""Regenerate the three GitHub charts from the adjacent aggregate CSVs."""
+"""Regenerate the GitHub charts from the adjacent aggregate CSVs."""
 import csv
 from html import escape
 from pathlib import Path
@@ -45,6 +45,62 @@ class Chart:
     def save(self, name):
         (ROOT / (name + ".svg")).write_text(
             "\n".join(self.svg + ["</g>", "</svg>", ""]), encoding="utf-8")
+
+
+def evolution():
+    """Keep historical estimates separate from per-direction trial medians."""
+    early = read("early-payments")
+    timed = read("payments")
+    chart = Chart(548, "SIGNET   /   11 SATS PER TRANSFER", "How payment times changed",
+                  "The first Long Fast return took about 270 seconds. The interrupted "
+                  "outbound send has no comparable time. Later Medium Fast medians "
+                  "were 39 seconds from A to B and 25 seconds from B to A.")
+    chart.key(666, 35, "A → B", MINT)
+    chart.key(793, 35, "B → A", SKY)
+    chart.text(32, 110, "A signs locally and reaches Ark by radio through B.")
+    left, scale = 270, 2
+    for seconds in range(0, 301, 60):
+        x = left + seconds*scale
+        chart.text(x, 149, f"{seconds} s", SOFT, 16, "middle")
+        chart.rect(x, 160, 1, 305, GRID)
+    stages = [
+        ("Original gateway", "Long Fast"),
+        ("Early compression", "Long Fast"),
+        ("Later trials", "Long Fast"),
+        ("Later trials", "Medium Fast"),
+    ]
+    for i, (stage, preset) in enumerate(stages):
+        y = 192 + i*79
+        estimated = i < 2
+        group = [r for r in (early if estimated else timed) if r["preset"] == preset
+                 and (not estimated or r["stage"] == stage)]
+        chart.text(32, y-4, preset, INK, 21, bold=True)
+        subtitle = stage + " · est." if estimated else f"Median · {len(group)//2} each way"
+        chart.text(32, y+20, subtitle, GOLD if estimated else SOFT, 17)
+        for j, (direction, color) in enumerate((("A to B", MINT), ("B to A", SKY))):
+            top = y-21 + j*27
+            samples = [r for r in group if r["direction"] == direction]
+            if estimated:
+                row, = samples
+                if not row["approx_seconds"]:
+                    chart.text(left+9, top+14, "A → B · " + row["measurement"], SOFT, 17)
+                    continue
+                seconds = int(row["approx_seconds"])
+            else:
+                seconds = median(int(r["offer_s"]) for r in samples)
+            width = seconds*scale
+            chart.rect(left, top, width, 16, color)
+            label = ("≈" if estimated else "") + f"{seconds:g} s"
+            chart.text(left+width+9, top+14, label, color, 18, bold=True)
+    chart.rect(32, 309, 856, 1, GRID)
+    chart.rect(32, 478, 856, 1, GRID)
+    best = [min(int(r["offer_s"]) for r in timed if r["direction"] == direction
+                and r["preset"] == "Medium Fast") for direction in ("A to B", "B to A")]
+    chart.text(32, 506, "Fastest Medium Fast transfers", INK, 18, bold=True)
+    chart.text(357, 506, f"A → B · {best[0]} s", MINT, 18, bold=True)
+    chart.text(542, 506, f"B → A · {best[1]} s", SKY, 18, bold=True)
+    chart.text(32, 532, "≈ marks an estimate. The later trials use offer creation to verification on both sides.", SOFT, 17)
+    chart.save("evolution")
 
 
 def payments():
@@ -139,6 +195,7 @@ def pairing():
 
 
 if __name__ == "__main__":
+    evolution()
     payments()
     mailbox()
     pairing()
