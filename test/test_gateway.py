@@ -702,8 +702,14 @@ class RelayTest(unittest.TestCase):
         sessions = []
         a, b, paired = self.managed_pair(sessions.append)
         initial = a.current.nonce
+        a.send("BM1|before-reconnect")
+        until = time.monotonic()+2
+        while b.events.empty() and time.monotonic()<until:
+            time.sleep(.01)
+        self.assertFalse(b.events.empty())
         a.current.close()
         paired(1)
+        self.assertEqual(b.events.get_nowait()[0],"BM1|before-reconnect")
         self.assertNotEqual(initial, a.current.nonce)
         # Replaying the old first fragment must not replace the fresh session.
         b.current.radio.events.put((a.current.radio.frames[0], -10, 8, 1))
@@ -717,6 +723,17 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(len(sessions), 6)
         b.send("BM1|after-second")
         self.assertEqual(a.events.get(timeout=2)[0], "BM1|after-second")
+
+    def test_application_queue_pressure_preserves_the_link(self):
+        a,b,_ = self.managed_pair(lambda link: None)
+        for n in range(32):
+            b.current.enqueue(str(n))
+        a.send("BM1|last")
+        time.sleep(.3)
+        self.assertTrue(b.ready())
+        self.assertEqual([b.events.get(timeout=2)[0] for _ in range(32)],list(map(str,range(32))))
+        self.assertEqual(b.events.get(timeout=2)[0],"BM1|last")
+        self.assertEqual(b.reconnects,0)
 
     def test_delayed_handshake_does_not_replace_active_authenticated_session(self):
         sessions = []

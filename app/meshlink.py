@@ -79,7 +79,8 @@ class MeshLink:
     """One TLS session. Every replacement has fresh state and its own RPCs."""
 
     def __init__(self, radio, side, directory="/transport", binary="/usr/local/bin/mesh-tls",
-                 ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None, window=1):
+                 ack_seconds=10, retired=(), relay=True, inbox=None, tx_lock=None, window=1,
+                 events=None):
         self.window = ack_window(window)
         self.incoming_window = self.last_window = self.outgoing_window = None
         self.radio, self.side = radio, side
@@ -89,7 +90,9 @@ class MeshLink:
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
         self.nonce = secrets.token_bytes(8) if side == "a" else None
         self.retired = retired
-        self.events, self.calls = queue.Queue(32), queue.Queue(4)
+        self.events = events if events is not None else queue.Queue(32)
+        self.calls = queue.Queue(4)
+        self.close_lock = threading.Lock()
         self.waiters = {}
         self.call_lock, self.send_lock = threading.Lock(), threading.Lock()
         self.tx_lock = tx_lock if tx_lock is not None else threading.Lock()
@@ -122,9 +125,10 @@ class MeshLink:
             self.close()
 
     def close(self):
-        if self.stopped.is_set():
-            return
-        self.stopped.set()
+        with self.close_lock:
+            if self.stopped.is_set():
+                return
+            self.stopped.set()
         self.connected.clear()
         self.ack.set()
         for conn in (self.wire, self.app):
@@ -135,7 +139,11 @@ class MeshLink:
             conn.close()
         if self.child.poll() is None:
             self.child.terminate()
-        self.child.wait(timeout=5)
+        try:
+            self.child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            self.child.kill()
+            self.child.wait()
 
     def ready(self):
         return self.connected.is_set() and not self.stopped.is_set() and self.radio.ready()
@@ -324,6 +332,15 @@ class MeshLink:
         finally:
             self.outgoing_window = None
 
+    def enqueue(self, text):
+        event = (text, *self.signal, int(time.time()))
+        while not self.stopped.is_set():
+            try:
+                self.events.put(event, timeout=.25)
+                return
+            except queue.Full:
+                continue
+
     def _decode(self):
         if exact(self.app, 1) != b"\x01":
             raise ConnectionError("TLS was not established")
@@ -338,9 +355,9 @@ class MeshLink:
                 raise ValueError("Frame too large")
             body = exact(self.app, size)
             if op == CHAT and ident == 0 and body.startswith((wire_prefix()+"|").encode()) and size <= 200:
-                self.events.put_nowait((body.decode("ascii"), *self.signal, int(time.time())))
+                self.enqueue(body.decode("ascii"))
             elif op == COMPACT and ident == 0 and size <= SINGLE:
-                self.events.put_nowait((unpack_message(body), *self.signal, int(time.time())))
+                self.enqueue(unpack_message(body))
             elif self.relay and self.side == "b" and op == CALL and ident:
                 self.calls.put_nowait((ident, body))
             elif self.relay and self.side == "a" and op in (RESULT, FAILURE, PACKED_RESULT, UNCHANGED) and ident:
@@ -396,6 +413,9 @@ class ReconnectingLink:
         self.reconnects = 0
         self.retired = deque(maxlen=32)
         self.tx_lock = threading.Lock()
+        # Only authenticated application events survive. Calls, pending
+        # replies, encrypted fragments and compression state are per session.
+        self.events = queue.Queue(32)
         self.current = self._new(radio, options)
         self.on_session(self.current)
         self.worker = threading.Thread(target=self._watch, args=(radio, delay, options), daemon=True)
@@ -403,7 +423,7 @@ class ReconnectingLink:
 
     def _new(self, radio, options):
         inbox = queue.Queue(32) if self.side == "b" else None
-        return MeshLink(radio, self.side, inbox=inbox, tx_lock=self.tx_lock,
+        return MeshLink(radio, self.side, inbox=inbox, tx_lock=self.tx_lock, events=self.events,
                         retired=tuple(self.retired), **options)
 
     def _serve_b(self, radio, options):
@@ -496,18 +516,14 @@ class ReconnectingLink:
         self.current.close()
         self.worker.join(timeout=6)
 
-    @property
-    def events(self):
-        return self.current.events
-
     def ready(self):
         return self.current.ready()
 
     def send(self, text):
         self.current.send(text)
 
-    def call(self, body):
-        return self.current.call(body)
+    def call(self, body, timeout=480, stage="chain"):
+        return self.current.call(body,timeout=timeout,stage=stage)
 
     def report(self):
         return dict(self.current.report(), reconnects=self.reconnects)

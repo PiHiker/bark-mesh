@@ -253,13 +253,14 @@ def run():
             listeners.register(server, selectors.EVENT_READ, path != CONTROL)
         while True:
             try:
+                if not e.radio.ready():
+                    raise queue.Empty
                 event = e.radio.events.get_nowait()
             except queue.Empty:
                 pass
             else:
                 try:
-                    if e.radio.ready():
-                        e.receive(*event)
+                    e.receive(*event)
                 except Exception as exc:
                     failure(e, "Packet", exc)
                 export_at = 0
