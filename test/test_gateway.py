@@ -8,7 +8,7 @@ import tempfile
 import time
 import unittest
 
-from meshlink import (CALL, CHAT, ACK_REQUEST, HEADER, WINDOW_ACK, WINDOW_DATA,
+from meshlink import (CALL, CHAT, ACK_REQUEST, HEADER, WINDOW_ACK, WINDOW_DATA, CHUNK, FRAME_BYTES,
                       MeshLink, ReconnectingLink, ack_window)
 from protocol import chat_frame, frame
 
@@ -269,7 +269,7 @@ class RelayTest(unittest.TestCase):
             src.send(text)
             self.assertEqual(dst.events.get(timeout=2)[0], text)
             self.assertTrue(dst.events.empty())
-            self.assertTrue(all(len(frame) <= 200 and b"test-payload" not in frame
+            self.assertTrue(all(len(frame) <= FRAME_BYTES and b"test-payload" not in frame
                                 for frame in src.radio.frames))
         self.assertGreater(self.a.retries, 0)
         print("Fixture handshake and chat", self.a.report())
@@ -769,7 +769,15 @@ class RelayTest(unittest.TestCase):
         for link in self.a, self.b:
             self.assertTrue(link.connected.wait(5))
             self.assertEqual(link.report()["ack_window"], width)
-            self.assertTrue(all(p[15] in (0, 1) for p in link.radio.frames))
+            # Only the 208-byte profile can pair with two-fragment windows.
+            ops = [p[15] for p in link.radio.frames]
+            if FRAME_BYTES == 208 and width > 1:
+                data = {WINDOW_DATA | 4 | i | flag for i in (0, 1) for flag in (0, ACK_REQUEST)}
+                acks = {WINDOW_ACK | 16 | bits for bits in (1, 2, 3)}
+                self.assertTrue(data.intersection(ops))
+                self.assertTrue(set(ops) <= {0, 1} | data | acks)
+            else:
+                self.assertTrue(all(op in (0, 1) for op in ops))
         self.drain_acks()
 
     def drain_acks(self):
@@ -797,7 +805,10 @@ class RelayTest(unittest.TestCase):
         reply, _ = PackingTests.mailbox(data+data[:512])
         op, body = arkrelay.encode_reply(arkrelay.READ, reply, arkrelay.RecentRegistrations())
         self.assertEqual(len(body), 2570)
-        for width, expected in ((1,15),(2,8),(3,5),(4,4)):
+        # The same 2,570 bytes fit in one fewer data packet at 208 bytes.
+        count = {200: 15, 208: 14}[FRAME_BYTES]
+        for width in (1, 2, 3, 4):
+            expected = (count+width-1)//width
             self.window_pair(width)
             self.a.waiters[3] = queue.Queue(1)
             # Warm Go's adaptive record sizing before measuring the reply.
@@ -805,15 +816,15 @@ class RelayTest(unittest.TestCase):
                 self.b.write(op, 3, body)
                 self.assertEqual(self.a.waiters[3].get(timeout=2), (op, body))
             self.drain_acks()
-            end = self.b.next_tx + 15
+            end = self.b.next_tx + count
             start = len(self.b.radio.frames)
             back = len(self.a.radio.frames)
             self.b.write(op, 3, body)
             self.assertEqual(self.a.waiters[3].get(timeout=2), (op, body))
             self.wait_sent(self.b, end)
             packets = self.b.radio.frames[start:]
-            self.assertEqual((len(packets),len(self.a.radio.frames)-back), (15,expected))
-            self.assertTrue(all(16 < len(p) <= 200 for p in packets))
+            self.assertEqual((len(packets),len(self.a.radio.frames)-back), (count,expected))
+            self.assertTrue(all(HEADER.size < len(p) <= FRAME_BYTES for p in packets))
             self.a.close()
             self.b.close()
 
@@ -865,7 +876,7 @@ class RelayTest(unittest.TestCase):
         self.window_pair(4)
         link = self.b
         start = link.next_rx
-        fragment = b"f"*184
+        fragment = b"f"*CHUNK
         op = WINDOW_DATA | ACK_REQUEST | (2 << 2)
         for seq, flag, body in ((start, WINDOW_DATA, fragment), (start, op, b""),
                                 (start, op, b"short"), (start+3, op|3, fragment),
@@ -879,7 +890,7 @@ class RelayTest(unittest.TestCase):
         link._receive_window(start, op, fragment, (0, 0))
         self.assertEqual(link.handshake_position(), partial)
         with self.assertRaisesRegex(ValueError, "Conflicting"):
-            link._receive_window(start, op, b"g"*184, (0, 0))
+            link._receive_window(start, op, b"g"*CHUNK, (0, 0))
         self.assertEqual(link.next_rx, start)
 
     def test_lost_complete_ack_only_probes_last_fragment(self):
