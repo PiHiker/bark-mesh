@@ -1,6 +1,6 @@
 # BarkMesh
 
-**Send, receive and renew Ark funds from a Bark wallet with only a radio link.** Station A signs locally. Station B carries selected wallet requests to Ark and Esplora, then sends the answers back over Meshtastic. Only B needs Internet access in Gateway mode.
+**Send and receive off-grid Bitcoin payments over Meshtastic with a Bark wallet.** In Gateway mode, Station A can sign payments locally and renew Ark funds over a two-way radio link. Only Station B needs Internet access. It relays selected requests to Ark and Esplora and sends the replies back over the mesh.
 
 The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, acknowledges fragments and recovers from packet loss. Both stations require mutually authenticated **hybrid TLS 1.3**. Internet traffic uses Tor by default. The gateway can read relayed requests, so choose a gateway you trust.
 
@@ -22,7 +22,7 @@ Open [Chat](http://127.0.0.1:18780/) and enter the code printed in your terminal
 ## Gateway mode and Mesh mode
 
 <p align="center">
-  <a href="docs/gateway-route.svg"><img src="docs/gateway-route.svg" width="588" alt="Gateway mode gives only Station B Internet access. In Mesh mode both wallets reach Ark independently. Both modes require hybrid TLS 1.3 over Meshtastic and use Tor by default for Internet access."></a>
+  <a href="docs/gateway-route.svg"><img src="docs/gateway-route.svg" width="588" alt="In Gateway mode, Station A at an off-grid cabin reaches Ark by radio through Station B. In Mesh mode both wallets reach Ark independently. Both modes require hybrid TLS 1.3 over Meshtastic and use Tor by default for Internet access."></a>
 </p>
 
 ## Lab results
@@ -72,7 +72,7 @@ These counts cover one direction of each exchange. The status sample used repeat
 
 ## What travels over the radio in Gateway mode?
 
-Imagine Station A is at a cabin with a radio and no Internet connection. A user wants to pay Station B.
+Imagine paying Station B from an off-grid cabin. Station A has a Bark wallet and a Meshtastic radio, but no Internet connection.
 
 1. **Ask for an address.** A sends the offer over Meshtastic. B's wallet returns a fresh Ark address.
 2. **Sign locally.** A's [Bark](https://gitlab.com/ark-bitcoin/bark) wallet prepares the payment. Its Ark and chain clients talk to adapters on loopback.

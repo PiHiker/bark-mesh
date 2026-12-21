@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="900" height="924" viewBox="0 0 600 616" role="img" aria-labelledby="title description">
-  <title id="title">BarkMesh radio links in Gateway mode and Mesh mode</title>
-  <desc id="description">In Gateway mode, A signs locally and has no Internet route. B relays its requests to Ark and Esplora. In Mesh mode both wallets reach those services independently. Both use hybrid TLS 1.3 over Meshtastic. The default Internet route uses Tor.</desc>
+  <title id="title">BarkMesh off-grid payments in Gateway mode and two connected wallets in Mesh mode</title>
+  <desc id="description">In Gateway mode, A signs locally at an off-grid cabin and has no Internet route. B relays its requests to Ark and Esplora. In Mesh mode both wallets reach those services independently. Both use hybrid TLS 1.3 over Meshtastic. The default Internet route uses Tor.</desc>
   <defs>
     <style>
       text {font:500 20px system-ui,sans-serif;fill:#c8dde7;text-anchor:middle}
@@ -68,6 +68,30 @@
       <rect x="79" y="147" width="26" height="16" rx="5" fill="#114b50" stroke="#95efd7" stroke-width="1.7"/>
       <circle cx="87" cy="155" r="3" fill="#ffdc8e"/>
     </g>
+    <g id="cabin">
+      <ellipse cx="87" cy="176" rx="68" ry="8" fill="#071a24"/>
+      <path d="M100 110V76" stroke="#c2e5eb" stroke-width="4"/>
+      <use xlink:href="#radio" x="100" y="67" color="#86ebd6"/>
+      <path d="M48 98V84h12v14" fill="#96583b" stroke="#381f22" stroke-width="2"/>
+      <path d="M47 84h14" class="line" stroke="#c29672" stroke-width="4"/>
+      <path d="M54 76c12-9-13-10-1-21" class="line" stroke="#b7dfe5" stroke-width="3" opacity=".65"/>
+      <path d="M31 134l36-42 36 42v38H31z" fill="#ad5c39" stroke="#351f23" stroke-width="3"/>
+      <path d="M103 134h35v38h-35z" fill="#693938" stroke="#351f23" stroke-width="3"/>
+      <path d="M33 142h103M33 151h103M33 160h103M38 133h57M49 123h36" stroke="#4b2926" stroke-width="2"/>
+      <path d="M67 92h42l36 44h-42z" fill="#227e79" stroke="#0a2934" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M83 95l31 38M96 95l31 38" stroke="#7bcebd" stroke-width="2"/>
+      <path d="M24 136l43-48h42l39 48h-39L67 88" stroke="#bbf4e9" stroke-width="5" class="line"/>
+      <path d="M27 173h115" class="line" stroke="#d99159" stroke-width="5"/>
+      <g fill="url(#gold)" stroke="#472822" stroke-width="3">
+        <circle cx="67" cy="117" r="8"/>
+        <rect x="40" y="137" width="21" height="21" rx="2"/>
+        <rect x="71" y="133" width="22" height="37" rx="2" fill="#422b29"/>
+        <rect x="74" y="136" width="16" height="15" rx="1"/>
+      </g>
+      <path d="M50 137v21m-10-11h21" stroke="#7f401e" stroke-width="2"/>
+      <circle cx="87" cy="159" r="2" fill="#ffd98b"/>
+      <use xlink:href="#wallet" transform="translate(81 80) scale(.56)"/>
+    </g>
     <g id="gateway">
       <ellipse cx="89" cy="176" rx="65" ry="8" fill="#071a24"/>
       <use xlink:href="#radio" transform="translate(71 84) scale(1.4)" color="#9cddff"/>
@@ -97,12 +121,12 @@
     <use xlink:href="#scene"/>
     <text x="286" y="32" class="heading">Gateway mode</text>
     <text x="286" y="58">Only B has Internet access.</text>
-    <use xlink:href="#wallet"/><use xlink:href="#gateway" x="394"/>
+    <use xlink:href="#cabin"/><use xlink:href="#gateway" x="394"/>
     <use xlink:href="#air"/>
     <text x="286" y="155" class="link">Wallet requests</text>
     <text x="286" y="178" class="link">and replies</text>
     <text x="89" y="209" class="station mint">A · Wallet</text>
-    <text x="89" y="233">Mesh only</text>
+    <text x="89" y="233">Off-grid</text>
     <text x="483" y="209" class="station blue">B · Gateway</text>
     <text x="483" y="233">Mesh + Tor</text>
   </g>
