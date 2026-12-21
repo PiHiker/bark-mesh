@@ -11,6 +11,14 @@ from dashboard import ASSETS, ThreadingHTTPServer, Viewer, read_side
 
 
 class DashboardTest(unittest.TestCase):
+    def test_scheduled_renewal_summary_shows_target_separately_from_expiry(self):
+        from ctl import station_summary
+        report = {"renewal":dict(state="scheduled", scheduled_height=426, expiry=450, auto_enabled=True)}
+        result = station_summary("a",report,100)
+        self.assertIn("scheduled at block 426 (auto enabled)", result)
+        self.assertIn("recorded expiry 450", result)
+        self.assertNotIn("renewed", result)
+
     def test_summary_uses_reports_without_wallet_calls_or_identifiers(self):
         from ctl import main
         from contextlib import redirect_stdout

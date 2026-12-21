@@ -164,3 +164,13 @@ test("fresh radio traffic remains visible during a blocking wallet call", () => 
   assert.equal(state(d,true).flow,"forward");
   assert.equal(state(d,false).flow,"");
 });
+
+test("a future renewal is distinct from a verified replacement",()=>{
+  const data={state:"scheduled",scheduled_height:426,expiry:450};
+  assert.equal(scope.renewalSchedule(data),"Scheduled at block 426 · expires at 450");
+  for (const state of ["submitting","checking","review","pending","renewed","expired"])
+    assert.equal(scope.renewalSchedule({...data,state}),"");
+  for (const scheduled_height of [null,0,"426",450,500])
+    assert.equal(scope.renewalSchedule({...data,scheduled_height}),"Check renewal schedule");
+  assert.equal(scope.renewalSchedule(null),"");
+});

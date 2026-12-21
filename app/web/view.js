@@ -25,12 +25,14 @@ function station(side, network) {
   const role = network[side];
   const renewal=s?.renewal;
   const renewed=renewal?.state==="renewed" && Number.isSafeInteger(renewal.new_expiry);
-  const renewalText=renewed?"Renewed · expires at block "+renewal.new_expiry:
+  const renewalText=renewalSchedule(renewal) || (renewed?"Renewed · expires at block "+renewal.new_expiry:
     renewal?.reason==="transaction-too-large"?"Funding transaction too large · review renewal":
     renewal?.state==="expired"?"Replacements expired · check wallet":
     renewal?.state==="review"?"Review renewal":renewal?.state==="pending"?"Awaiting renewal":
     renewal?.state==="rejected"?"Renewal rejected":renewal?.state==="abandoned"?"Renewal tracking cleared":
-    renewal?.state==="submitting"?"Checking submission":"No renewal tracked";
+    ["checking","submitting"].includes(renewal?.state)?"Checking submission":
+    renewal?.state==="changed"?"Outputs changed · check schedule":
+    renewal?.auto_enabled?"Automatic renewal enabled":"No renewal tracked");
   const signal = rx ? `${num(rx.rssi)} dBm · ${num(rx.snr)} dB SNR` : "No recent packets";
   const external=s?.external?.[0];
   const states={sent:"Sent",received:"Received",waiting:"Awaiting credit",sending:"Sending",
@@ -45,7 +47,7 @@ function station(side, network) {
     <div class="detail" title="Payments between the paired stations">Peer · Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
     ${outside?`<div class="detail">${esc(outside)}</div>`:""}
     ${s?.pending_debits>0?`<div class="detail">Pending debits · ${num(s.pending_debits)} · Do not resend</div>`:""}
-    <div class="detail">${renewalText}</div>
+    <div class="detail">${esc(renewalText)}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
     <div class="detail">${relay ? num(relay.tx_packets)+" TX · "+num(relay.rx_packets)+" RX · "+num(relay.retries)+(relay.retries===1?" retry":" retries") :
       (s?.paired ? "Peer paired" : "Waiting for peer")}</div>`;

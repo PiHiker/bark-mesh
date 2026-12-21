@@ -199,3 +199,11 @@ function showNetwork(state, status, data) {
   status.classList.toggle("ok", connected);
   if (status.textContent!==mode) status.innerHTML=(connected?networkIcon("lock"):"")+mode;
 }
+
+function renewalSchedule(info) {
+  if (info?.state!=="scheduled") return "";
+  const height=info.scheduled_height;
+  if (!Number.isSafeInteger(height) || !Number.isSafeInteger(info.expiry) ||
+      height<=0 || height>=info.expiry) return "Check renewal schedule";
+  return "Scheduled at block "+height+" · expires at "+info.expiry;
+}

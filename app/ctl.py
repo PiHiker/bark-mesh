@@ -40,8 +40,12 @@ def station_summary(side, report, now):
     info = report.get("renewal") or {}
     mode = label(link.get("role"),("offline","gateway","direct"))
     status = label(link.get("status"),("hybrid","pairing","down"))
-    state = label(info.get("state"),("idle","submitting","pending","checking","renewed",
+    state = label(info.get("state"),("idle","submitting","pending","checking","renewed","scheduled","changed",
                                      "rejected","review","abandoned","expired"))
+    if state == "scheduled":
+        state += " at block "+number(info.get("scheduled_height"))
+    if info.get("auto_enabled") is True:
+        state += " (auto enabled)"
     unresolved = sum(p.get("state") in ("uncertain","submitted","recovering","sending","claiming")
                      for group in ("payments","external") for p in report.get(group,[]))
     return (f"{side.upper()}  {mode}  {status} ({age(link.get('at'),12)})"

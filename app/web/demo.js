@@ -128,7 +128,10 @@ function render() {
   updateWait();
   const renewal=data[side].renewal?.state;
   $("renew").textContent=renewal==="expired"?"Check expiry":renewal==="renewed"?"Renewed ✓":
-    ["pending","submitting","review"].includes(renewal)?"Check renewal":"Renew funds";
+    renewal==="scheduled"?"Scheduled":
+    ["pending","submitting","checking","review"].includes(renewal)?"Check renewal":"Renew funds";
+  $("renew").title=renewalSchedule(data[side].renewal) ||
+    (data[side].renewal?.auto_enabled?"Automatic Signet renewal enabled":"Review renewal");
   const hybrid=network.hybrid;
   let ready=network.connected, updating=false;
   for (const k of ["a","b"]) {
@@ -291,13 +294,16 @@ async function submit(action,value) {
   }
 }
 function renewalDetails(info) {
+  if(info.state==="scheduled") return renewalSchedule(info)+
+    ". Keep the gateway available and reconnect before expiry to verify the replacements."+
+    (info.auto_enabled?"":" New schedules are off. The existing request is still tracked.");
   if(!info) return "";
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
   if(info.reason==="transaction-too-large") return "Funding transaction too large for the radio link. Spending is paused. Sync the existing round over a trusted maintenance connection before expiry, then check its status here. Do not resubmit.";
   if(info.reason==="tip-regressed") return "Chain height moved backwards. Verify the chain source. Spending stays paused.";
-  if(info.reason==="expiry-uncertain") return "Replacement expiry reached with wallet activity unresolved. Spending stays paused.";
+  if(info.reason==="expiry-uncertain") return "Expiry reached with wallet activity unresolved. Spending stays paused.";
   if(info.state==="expired" && info.replacement_expiry) return "The round completed, but its replacements expired at block "+
     info.replacement_expiry+". Spending is paused. Check the wallet over a trusted maintenance connection.";
   if(info.state==="expired") return "The earliest expiry was block "+info.expiry+
@@ -313,7 +319,7 @@ $("renew").onclick=async()=>{
   if(!data?.unlocked) return openDialog("pair");
   if(busy || !online) return;
   const last=data[side].renewal;
-  const tracking=["pending","submitting","review"].includes(last?.state);
+  const tracking=["pending","submitting","checking","scheduled","review"].includes(last?.state);
   busy=true;
   render();
   let info;
