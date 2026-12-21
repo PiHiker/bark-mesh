@@ -118,10 +118,10 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.e.get(REF)["state"], "submitted")
 
     def test_second_unresolved_journal_entry_and_other_network(self):
-        self.wallet.signet = Mock(side_effect=RuntimeError("offline"))
+        self.wallet.check_network = Mock(side_effect=RuntimeError("offline"))
         with self.assertRaises(RuntimeError):
             self.recovery.run()
-        self.wallet.signet = Mock()
+        self.wallet.check_network = Mock()
         self.e.add("cd"*16, "gift", "pay", 17, self.now+900, ADDR+"q", "uncertain")
         self.now += 100
         self.assertFalse(self.recovery.run())

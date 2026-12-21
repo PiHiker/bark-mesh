@@ -13,6 +13,7 @@ from bark import Bark, BarkError
 from engine import Engine
 from radio import Radio
 from recovery import Recovery
+from renewal import Renewal
 from routes import checked_host, require_loopback
 
 CONTROL = "/tmp/control.sock"
@@ -45,6 +46,7 @@ def snapshot(e, balance, full=False):
         transfers.append(p)
     events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
     return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
+                renewal=e.renewal.report() if hasattr(e, "renewal") else {"state":"idle"},
                 profile=os.getenv("LINK_MODE", "direct"),
                 payments=transfers, events=events)
 
@@ -77,6 +79,12 @@ def command(e, args):
             e.record("NodeInfo announced")
         case ["sync"]:
             e.sync()
+        case ["refresh-info"]:
+            return e.renewal.preview()
+        case ["refresh", "--delegate-all"]:
+            return e.renewal.start()
+        case ["refresh-status"]:
+            return e.renewal.poll()
         case [("gift" | "send" | "request") as kind, amount, *ttl] if len(ttl) <= 1:
             return {"id": e.start(kind, int(amount), int(ttl[0]) if ttl else 15)}
         case [("pickup" | "approve" | "resend") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
@@ -170,6 +178,7 @@ def run():
         servers = arkrelay.start(radio) if offline else None
     e = Engine("/state/lab.sqlite", Bark(), radio)
     bind_pair(e)
+    e.renewal = Renewal(e)
     e.record("Station started")
     balance = None
     recovery = Recovery(e, lambda: export(e, balance)) if offline else None
@@ -199,6 +208,12 @@ def run():
                     control(e, client, selected.data)
                 export_at = refresh_at = 0
             now = time.monotonic()
+            try:
+                if e.renewal.tick():
+                    export_at = refresh_at = 0
+            except Exception as exc:
+                failure(e, "Renewal check", exc)
+                export_at = 0
             if recovery:
                 try:
                     if recovery.run():

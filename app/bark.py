@@ -30,7 +30,7 @@ class Bark:
         finally:
             conn.close()
 
-    def signet(self):
+    def check_network(self):
         if self.call("wallet/ark-info").get("network") != "signet":
             raise RuntimeError("Signet required")
 
@@ -38,14 +38,14 @@ class Bark:
         if self.call("wallet").get("fingerprint"):
             raise RuntimeError("Wallet already present")
         self.call("wallet/create", {"network": "signet", "ark_server": "https://ark.signet.2nd.dev"})
-        self.signet()
+        self.check_network()
 
     def balance(self):
-        self.signet()
+        self.check_network()
         return self.call("wallet/balance")["spendable_sat"]
 
     def address(self):
-        self.signet()
+        self.check_network()
         address = self.call("wallet/addresses/next", {})["address"]
         if not valid_address(address):
             raise ValueError("Expected compact test Ark address")
@@ -54,7 +54,7 @@ class Bark:
     def check(self, address):
         if not valid_address(address):
             raise ValueError("Only plain test Ark addresses are supported")
-        self.signet()
+        self.check_network()
         parsed = self.call("wallet/parse-destination", {"destination": address})
         options = parsed["options"]
         if len(options) != 1 or options[0].get("kind") != "ark" or options[0]["errors"]:
@@ -68,12 +68,12 @@ class Bark:
                                          "method": "ark"})["movement_id"]
 
     def sync(self):
-        self.signet()
+        self.check_network()
         return self.call("wallet/sync/mailbox", {})["checkpoint"]
 
     def pending_send(self, payment):
         """Resume an existing outgoing operation only on a dedicated Signet wallet."""
-        self.signet()
+        self.check_network()
         if (payment["role"] != "pay" or payment["state"] not in ("uncertain", "submitted")
                 or not valid_address(payment["address"]) or not 1 <= payment["sats"] <= 500):
             return "review"
