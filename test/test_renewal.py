@@ -228,6 +228,78 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.job.poll()["reason"],"tip-regressed")
         self.assertEqual(len(self.submissions),1)
 
+    def test_auto_dust_uses_native_grouping_and_checks_all_inputs(self):
+        self.enable_schedule()
+        self.outputs.append(dict(self.coin("tiny", 435), amount_sat=11))
+        self.round.update(participation={"inputs":["old","tiny"]},scheduled_height=411)
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions,[dict(vtxos=["old"],height=411)])
+        self.assertEqual(self.job.report()["state"], "scheduled")
+        self.assertEqual(self.job.report()["count"],2)
+        self.assertNotIn("tiny",json.dumps(self.job.report()))
+
+    def test_partial_schedule_is_visible_durable_and_not_replayed(self):
+        self.enable_schedule()
+        self.outputs.append(dict(self.coin("tiny", 435),amount_sat=11))
+        self.round.update(scheduled_height=411)
+        self.lost=True
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"], "review")
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.job.check_spending()
+        info = self.job.poll()
+        self.assertEqual((info["state"],info["scheduled_height"],info["uncovered"]),("partial",411,1))
+        self.assertNotIn("new_expiry",info)
+        self.job.check_spending()
+        self.e.db.close()
+        self.open()
+        self.enable_schedule()
+        for _ in range(2):
+            self.time += 301
+            self.assertTrue(self.job.tick())
+            self.assertEqual(self.job.report()["state"],"partial")
+            self.job.check_spending()
+        self.assertEqual(len(self.submissions),1)
+        self.round["participation"]["inputs"].append("tiny")
+        self.assertEqual(self.job.poll()["state"],"scheduled")
+        self.assertNotIn("uncovered",self.job.report())
+
+    def test_earlier_small_receipt_can_join_a_future_participation(self):
+        self.enable_schedule()
+        self.outputs.append(dict(self.coin("tiny",435),amount_sat=11))
+        self.rounds=[dict(self.round)]
+        self.round.update(scheduled_height=411,participation={"inputs":["old","tiny"]})
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions, [dict(vtxos=["old"], height=411)])
+        self.assertEqual(self.job.report()["state"],"scheduled")
+
+    def test_partial_eligibility_requires_positive_evidence_and_clear_history(self):
+        self.enable_schedule()
+        self.outputs.append(dict(self.coin("tiny",435),amount_sat=11))
+        self.round.update(scheduled_height=411)
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.report()["state"],"checking")
+        for history,rounds in [
+                ([],[]),([dict(status="pending")],[self.round]),
+                ([dict(status="successful",input_vtxos=["tiny"])],[self.round]),
+                ([],[self.round, self.round])]:
+            self.history=history
+            self.rounds=rounds
+            self.assertNotIn(self.job.poll()["state"], ("scheduled","partial","changed"))
+            with self.assertRaisesRegex(ValueError,"active renewal"):
+                self.job.check_spending()
+        self.assertEqual(len(self.submissions),1)
+
+    def test_missing_refreshable_input_never_unlocks_spending(self):
+        self.enable_schedule()
+        self.outputs.append(dict(self.coin("other",435),amount_sat=330))
+        self.round.update(scheduled_height=411)
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.job.poll()["state"], "review")
+        with self.assertRaisesRegex(ValueError,"active renewal"):
+            self.job.check_spending()
+        self.assertEqual(len(self.submissions),1)
+
     def test_auto_partial_round_verifies_replacements_before_replanning(self):
         self.enable_schedule()
         self.outputs.append(self.coin("later", 510))

@@ -4,7 +4,10 @@ import secrets
 from bark import Bark, BarkError
 from routes import network
 
-ACTIVE = ("submitting", "pending", "checking", "review", "scheduled")
+FUTURE = ("scheduled", "partial")
+ACTIVE = ("submitting", "pending", "checking", "review", *FUTURE)
+# Bark 0.9.3 requires a refresh output of at least the P2TR dust amount.
+MIN_REFRESH_SATS = 330
 # Bark 0.9.3 Signet defaults: 36-block threshold less a 12-block margin.
 SIGNET_LEAD = 24
 
@@ -125,7 +128,7 @@ class Renewal:
         # the schedule, which the next local inventory check will reconcile.
         row = self.row()
         if row and row["state"] in ACTIVE:
-            if row["state"] != "scheduled" or self.e.now() >= row["due"]:
+            if row["state"] not in FUTURE or self.e.now() >= row["due"]:
                 raise ValueError("Check the active renewal before spending")
         if self.report()["state"] == "expired":
             # A finished round can be too old to protect the funds. Never
@@ -215,6 +218,15 @@ class Renewal:
         body = {"vtxos": missing}
         height = min(before[k][0] for k in missing) - SIGNET_LEAD
         if height > summary["tip"]:
+            # Explicitly named inputs cannot ride along with another expiry
+            # group in Bark 0.9.3. Leave small inputs to its planner. If only
+            # small receipts are new, an existing future input can carry them.
+            # Never take this path on an uncertain reply or unchanged partial.
+            primary = [k for k in missing if before[k][1] >= MIN_REFRESH_SATS]
+            if not primary and covered:
+                primary = [max(covered, key=lambda k: before[k][1])]
+            if primary:
+                body["vtxos"] = primary
             body["height"] = height
         self.submit(before, summary, body)
         return True
@@ -318,11 +330,21 @@ class Renewal:
             return "review"
         if any(after[k] != tuple(v) for k,v in before.items()):
             return "review"
-        if not before.keys() <= held.keys():
-            return "review"
+        missing = before.keys() - held.keys()
+        if missing:
+            # An explicit request may have partially succeeded. Never infer
+            # coverage or retry the POST. Only a verified future round plus
+            # an independently unrefreshable remainder permits normal spending.
+            if (not (before.keys() & held.keys())
+                    or sum(before[k][1] for k in missing) >= MIN_REFRESH_SATS
+                    or not history_clear(before, history)):
+                return "review"
         if self.automatic and after.keys() - before.keys():
             return "changed"
-        summary["scheduled_height"] = min(held[k] for k in before)
+        summary["scheduled_height"] = min(held[k] for k in before.keys() & held.keys())
+        if missing:
+            summary["uncovered"] = len(missing)
+            return "partial"
         return "scheduled"
 
     def poll(self, *, abandon=False):
@@ -339,6 +361,7 @@ class Renewal:
         before = json.loads(row["inputs"])
         summary = json.loads(row["summary"])
         summary.pop("reason", None)
+        summary.pop("uncovered", None)
         self.wallet.check_network()
         # Barkd 0.9.3 syncs each stored round here. Do not retry submission,
         # invoke a wallet-wide sync, or trust a submitted/confirmed flag alone.
@@ -399,6 +422,14 @@ class Renewal:
             if state == "scheduled":
                 self.remember_schedule(before, summary, summary["scheduled_height"])
                 return self.report()
+            if state == "partial":
+                if row["state"] != "partial":
+                    self.e.record("Partial schedule. Small outputs still need coverage")
+                # Check the uncovered deadline at least as often as the
+                # scheduled one, even when the latter is much further away.
+                target = min(summary["scheduled_height"], summary["expiry"] - SIGNET_LEAD)
+                self.store(state, before, summary, schedule_delay(summary["tip"], target))
+                return self.report()
             if state == "changed":
                 summary.pop("scheduled_height", None)
                 self.e.record("Spendable outputs changed. Recheck renewal schedule")
@@ -440,7 +471,7 @@ class Renewal:
             finally:
                 self.retry = self.e.now()+300
         if self.e.now() < row["due"]:
-            if row["state"] != "scheduled":
+            if row["state"] not in FUTURE:
                 return False
             self.retry = self.e.now()+300
             # Local inventory catches new receipts and spends between checks.
