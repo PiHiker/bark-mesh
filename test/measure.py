@@ -77,6 +77,10 @@ def examples():
     yield "Changed round status", len(changed), len(packed)
 
     path, body = header_fixture()
+    for name, query in (("Block header query", path), ("Raw transaction query", b"/tx/"+b"ab"*32+b"/raw")):
+        wire, _ = rpc.chain_query(None, query)
+        assert rpc.expand_path(wire[1:]) == query
+        yield name, 1+len(query), len(wire)
     raw = rpc.HTTP_OK + body
     op, packed = rpc.pack_chain(path, raw)
     assert rpc.unpack_chain(path, op, packed) == raw

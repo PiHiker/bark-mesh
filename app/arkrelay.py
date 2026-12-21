@@ -504,18 +504,50 @@ def remember_tx(link, path, response):
         link.last_tx = path, time.monotonic()+900, response
 
 
+TIP_HEIGHT = b"/blocks/tip/height"
+BLOCK_AT = b"/block-height/"
+TIP_PAIR = struct.Struct("!I32s")
+# Fixed read selectors. A binary ID is exactly 32 bytes. Numbers keep their
+# original decimal spelling, including any leading zeros.
+CHAIN_FIXED = {b"\x04": TIP_HEIGHT, b"\x05": b"/blocks/tip/hash", b"\x06": b"/fee-estimates"}
+CHAIN_IDS = {b"\x08": (b"/tx/", b"/raw"), b"\x09": (b"/tx/", b"/status"),
+             b"\x0a": (b"/block/", b"/header")}
+
+
+def short_path(path):
+    if not CHAIN.fullmatch(path):
+        raise ValueError("Unsupported chain path")
+    for tag, exact in CHAIN_FIXED.items():
+        if path == exact:
+            return tag
+    if path.startswith(BLOCK_AT):
+        return b"\x07"+path[len(BLOCK_AT):]
+    for tag, (prefix, suffix) in CHAIN_IDS.items():
+        if path.startswith(prefix) and path.endswith(suffix):
+            return tag+bytes.fromhex(path[len(prefix):-len(suffix)].decode("ascii"))
+    return path
+
+
+def expand_path(query):
+    if query in CHAIN_FIXED:
+        return CHAIN_FIXED[query]
+    if query.startswith(b"\x07") and re.fullmatch(rb"[0-9]{1,8}",query[1:]):
+        return BLOCK_AT+query[1:]
+    if query[:1] in CHAIN_IDS and len(query)==33:
+        prefix, suffix = CHAIN_IDS[query[:1]]
+        return prefix + query[1:].hex().encode("ascii") + suffix
+    if not CHAIN.fullmatch(query):
+        raise ValueError("Invalid chain selector")
+    return query
+
+
 def chain_query(link, path, *, bundle=False):
     if not TX_INFO.fullmatch(path):
-        return b"\x00"+path, None
+        return b"\x00"+short_path(path), None
     previous = tx_reference(link, path)
     digest = hashlib.sha256(previous).digest() if previous else b""
     tag = b"\x00\x02" if bundle else b"\x00\x01"
     return tag+bytes.fromhex(path[4:].decode("ascii"))+digest, previous
-
-
-TIP_HEIGHT = b"/blocks/tip/height"
-BLOCK_AT = b"/block-height/"
-TIP_PAIR = struct.Struct("!I32s")
 
 
 def paired_tip():
@@ -550,7 +582,7 @@ class TipReads:
                 return next_block[3]
         if path != TIP_HEIGHT:
             return None
-        query = b"\x00\x03" if paired else b"\x00"+path
+        query = b"\x00\x03" if paired else b"\x00"+short_path(path)
         op, data = link.call(query)
         block = None
         if paired and op == PACKED_RESULT:
@@ -582,7 +614,7 @@ def relay_chain(link, query):
         if last and hashlib.sha256(last).digest() == query[33:]:
             previous = last
     else:
-        path = query
+        path = expand_path(query)
     response = chain_get(path)  # Every check goes upstream, even on a match.
     result = pack_chain(path, response, previous)
     if bundle and response.startswith(HTTP_OK):

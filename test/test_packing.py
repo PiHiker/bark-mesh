@@ -235,6 +235,23 @@ class PackingTests(unittest.TestCase):
                     with self.assertRaises(ValueError):
                         r.unpack_chain(path,op,payload,raw,link=link)
 
+    def test_short_chain_paths_are_exact_and_allowlisted(self):
+        r = self.relay
+        tx = b"/tx/"+b"af"*32
+        for path in (r.TIP_HEIGHT,b"/blocks/tip/hash",b"/fee-estimates",r.BLOCK_AT+b"0007",
+                     tx+b"/raw",tx+b"/status",header_fixture()[0]):
+            query, previous = r.chain_query(None,path)
+            self.assertIsNone(previous)
+            self.assertLess(len(query),len(path)+1)
+            self.assertEqual(r.expand_path(query[1:]),path)
+            self.assertEqual(r.expand_path(path),path)
+        with patch.object(r,"chain_get") as upstream:
+            for bad in (b"", b"\x04x", b"\x07", b"\x07../", b"\x08"+bytes(31),
+                        b"\x09"+bytes(33), b"\x0a", b"/admin"):
+                with self.assertRaises(ValueError):
+                    r.relay_chain(None,bad)
+            upstream.assert_not_called()
+
     def test_tip_pair_is_one_use_exact_and_fresh(self):
         r = self.relay
         a = Mock()
