@@ -370,7 +370,7 @@ class Engine:
         self.wallet.check(address)
         if self.db.execute("SELECT 1 FROM external_ark WHERE role='pay' AND address=?",
                            (address,)).fetchone():
-            raise ValueError("Peer payment needs an unused Ark destination")
+            raise ValueError("Peer payment needs an unused Ark destination. Ask the peer for a fresh address")
         self.wallet.require_unused(address)
         if self.now() >= p["expires"] or not (self.radio.ready() or self.gateway and delivered):
             raise ValueError("Expired or disconnected")

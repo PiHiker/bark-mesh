@@ -122,7 +122,7 @@ class Bark:
         """A peer must give us a new destination for each payment."""
         history = self.call("history?" + urlencode({"type": "ark", "value": address}))
         if not isinstance(history, list) or history:
-            raise ValueError("Peer payment needs an unused Ark destination")
+            raise ValueError("Peer payment needs an unused Ark destination. Ask the peer for a fresh address")
 
     def send(self, address, amount):
         if type(amount) is not int or not 1 <= amount <= 500:

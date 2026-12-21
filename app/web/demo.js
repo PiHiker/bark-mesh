@@ -100,7 +100,7 @@ function payment(p,peer) {
   if ((me?p:match)?.state==="abandoned") {
     status="Tracking cleared · do not resend";
   } else if ((me?p:match)?.state==="failed") {
-    status="Payment failed";
+    status=me?"Payment failed · ask for a fresh address":"Payment failed · use a fresh address";
   } else if (!verified && p.kind==="request") {
     ({status,action}=requestCard(p,match));
   } else if (!verified && p.expires>data.now && p.sats<=100) {
