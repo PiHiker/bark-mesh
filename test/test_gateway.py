@@ -359,7 +359,7 @@ class RelayTest(unittest.TestCase):
                 relay, "checked_host", return_value="fixture.invalid"), patch.object(
                 relay, "chain_get", side_effect=esplora) as chain_reads:
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
-            a, _, paired = self.managed_pair(relay.attach)
+            a, b, paired = self.managed_pair(relay.attach)
             server, chain = relay.start(a, 17881, 17882)
             self.addCleanup(server.stop, 0)
             self.addCleanup(chain.server_close)
@@ -379,7 +379,12 @@ class RelayTest(unittest.TestCase):
                     if path == "wallet/rounds":
                         self.assertEqual(request("RoundParticipationStatus"), b"simulated")
                         # Bark uses get_tx_info, which reads /tx/<id>, before forfeiting.
-                        if not read(funding_path)["status"]["confirmed"]:
+                        frames = b.current.radio.frames
+                        start = len(frames)
+                        status = read(funding_path)["status"]
+                        packets = sum(frame[15] == 0 for frame in frames[start:])
+                        self.assertEqual(packets, 1 if confirmed else 4)
+                        if not status["confirmed"]:
                             return [dict(participation={"inputs":["old"]}, state="awaiting-confirmations",
                                          status={"status":"unconfirmed"})]
                         for method in ("RequestLeafVtxoCosign", "RequestForfeitNonces", "ForfeitVtxos"):

@@ -164,6 +164,46 @@ class PackingTests(unittest.TestCase):
         missing = (404).to_bytes(2,"big")+b"missing"
         self.assertEqual(r.unpack_chain(path,r.RESULT,missing),missing)
 
+    def test_funding_query_cold_changed_unchanged_and_session_loss(self):
+        from types import SimpleNamespace
+        r = self.relay
+        a, b = SimpleNamespace(), SimpleNamespace()
+        path, body = funding_fixture()
+        first = r.HTTP_OK+body
+        final = r.HTTP_OK+funding_fixture(True)[1]
+        with patch.object(r,"chain_get",side_effect=[first,final,final,final]) as upstream:
+            def exchange(peer, size, expected):
+                query, base = r.chain_query(a,path)
+                self.assertEqual(len(query),size)
+                self.assertEqual(query[0],0)
+                wire = r.relay_chain(peer,query[1:])
+                reply = r.unpack_chain(path,*wire,base)
+                self.assertEqual(reply,expected)
+                r.remember_tx(a,path,reply)
+                return wire
+
+            cold = exchange(b,34,first)
+            changed = exchange(b,66,final)
+            self.assertEqual(cold[1][:1],b"T")
+            self.assertEqual(changed[1][:1],b"D")
+            self.assertEqual(r.fragments(len(changed[1])),1)
+            self.assertEqual(exchange(b,66,final),(r.UNCHANGED,b""))
+            self.assertEqual(exchange(SimpleNamespace(),66,final)[1][:1],b"T")
+            self.assertEqual([c.args[0] for c in upstream.call_args_list],[path]*4)
+        with patch("arkrelay.time.monotonic",return_value=a.last_tx[1]):
+            self.assertEqual(r.chain_query(a,path)[1],None)
+        for q in (b"\x01",b"\x01"+bytes(31),b"\x01"+bytes(33),b"\x01"+bytes(65)):
+            with self.assertRaises(ValueError):
+                r.relay_chain(b,q)
+        for op,data,prior in (
+                (r.UNCHANGED,b"",None), (r.UNCHANGED,b"x",first),
+                (*changed,None), (*changed,final),
+                (r.PACKED_RESULT,changed[1]+b"x",first),
+                (r.PACKED_RESULT,b"D"+bytes(32)+changed[1][33:],first),
+                (r.PACKED_RESULT,r.pack_tx(bytes(r.LIMIT)),None)):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path,op,data,prior)
+
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay
         tx = b"/tx/" + b"a"*64

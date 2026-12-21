@@ -3,7 +3,7 @@ import json
 from random import Random
 import arkrelay as rpc
 import protocol
-from test_packing import PackingTests, header_fixture
+from test_packing import PackingTests, funding_fixture, header_fixture
 
 
 def examples():
@@ -58,6 +58,16 @@ def examples():
     op, packed = rpc.pack_chain(path, raw)
     assert rpc.unpack_chain(path, op, packed) == raw
     yield "Fee estimates", len(raw), len(packed)
+
+    path, first = funding_fixture()
+    initial = rpc.HTTP_OK+first
+    confirmed = rpc.HTTP_OK+funding_fixture(True)[1]
+    for name, body, prior in (("Round funding lookup", initial, None),
+                              ("Confirmation arrived", confirmed, initial),
+                              ("Same confirmation", confirmed, confirmed)):
+        op, packed = rpc.pack_chain(path, body, prior)
+        assert rpc.unpack_chain(path, op, packed, prior) == body
+        yield name, len(body), len(packed)
 
 
 if __name__ == "__main__":

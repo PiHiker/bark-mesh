@@ -302,6 +302,63 @@ def chain_get(path):
 
 HTTP_OK = struct.pack("!H", 200)
 
+# Public Esplora field names and common tokens only. A fresh DEFLATE
+# stream uses this preset for transaction JSON, never credentials or RPCs.
+TX_FIELDS = (
+    b'{"txid":"","version":2,"locktime":0,"vin":[{"txid":"","vout":0,"prevout":{'
+    b'"scriptpubkey":"5120","scriptpubkey_asm":"OP_PUSHNUM_1 OP_PUSHBYTES_32 ",'
+    b'"scriptpubkey_type":"v1_p2tr","scriptpubkey_address":"","value":0},'
+    b'"scriptsig":"","scriptsig_asm":"","witness":[""],"is_coinbase":false,"sequence":4294967295}],'
+    b'"vout":[{"scriptpubkey":"5120","scriptpubkey_type":"v1_p2tr","value":0}],'
+    b'"size":0,"weight":0,"fee":0,"status":{"confirmed":true,"block_height":0,'
+    b'"block_hash":"","block_time":0}}'
+)
+
+
+def pack_tx(body, previous=None):
+    base = previous[2:] if previous is not None else b""
+    encoder = zlib.compressobj(level=9, zdict=base+TX_FIELDS)
+    prefix = b"D"+hashlib.sha256(body).digest() if base else b"T"
+    return prefix + encoder.compress(body) + encoder.flush()
+
+
+def tx_reference(link, path):
+    # One bounded public chain response per TLS session. A race or eviction
+    # simply causes the two sides to fall back to the self-contained encoding.
+    last = getattr(link, "last_tx", None)
+    if last and last[0] == path and time.monotonic() < last[1]:
+        return last[2]
+
+
+def remember_tx(link, path, response):
+    if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK) and len(response) <= LIMIT:
+        link.last_tx = path, time.monotonic()+900, response
+
+
+def chain_query(link, path):
+    if not TX_INFO.fullmatch(path):
+        return b"\x00"+path, None
+    previous = tx_reference(link, path)
+    digest = hashlib.sha256(previous).digest() if previous else b""
+    return b"\x00\x01"+bytes.fromhex(path[4:].decode("ascii"))+digest, previous
+
+
+def relay_chain(link, query):
+    previous = None
+    if query.startswith(b"\x01"):
+        if len(query) not in (33,65):
+            raise ValueError("Invalid transaction query")
+        path = b"/tx/"+query[1:33].hex().encode("ascii")
+        last = tx_reference(link, path)
+        if last and hashlib.sha256(last).digest() == query[33:]:
+            previous = last
+    else:
+        path = query
+    response = chain_get(path)  # Every check goes upstream, even on a match.
+    result = pack_chain(path, response, previous)
+    remember_tx(link, path, response)
+    return result
+
 
 def transaction_info(path, body):
     # Bark 0.9.3 checks round confirmations using Esplora get_tx_info.
@@ -326,12 +383,19 @@ def chain_json(path):
             or TX_INFO.fullmatch(path) is not None)
 
 
-def pack_chain(path, response):
+def pack_chain(path, response, previous=None):
     """Only pack successful public reads. Leave raw transactions and errors alone."""
     if len(response) > LIMIT or not CHAIN.fullmatch(path):
         raise ValueError("Invalid chain reply")
     if response.startswith(HTTP_OK) and fragments(len(response)) > 1:
         body = response[2:]
+        if TX_INFO.fullmatch(path):
+            if previous == response:
+                return UNCHANGED, b""
+            candidates = [(RESULT, response), (PACKED_RESULT, pack_tx(body))]
+            if previous:
+                candidates.append((PACKED_RESULT, pack_tx(body, previous)))
+            return min(candidates, key=lambda pair: fragments(len(pair[1])))
         if path.endswith(b"/header") and re.fullmatch(b"[0-9a-f]{160}", body):
             return PACKED_RESULT, bytes.fromhex(body.decode("ascii"))
         if chain_json(path):
@@ -342,13 +406,26 @@ def pack_chain(path, response):
     return RESULT, response
 
 
-def unpack_chain(path, op, response):
+def unpack_chain(path, op, response, previous=None):
     if len(response) > LIMIT or not CHAIN.fullmatch(path):
         raise ValueError("Invalid chain reply")
     # PACKED_RESULT implies HTTP 200 for chain reads. All other statuses stay literal.
-    if op == PACKED_RESULT:
+    if op == UNCHANGED:
+        if not TX_INFO.fullmatch(path) or previous is None or response:
+            raise ValueError("Invalid unchanged transaction")
+        response = previous
+    elif op == PACKED_RESULT:
         if path.endswith(b"/header") and len(response) == 80:
             response = HTTP_OK + response.hex().encode("ascii")
+        elif TX_INFO.fullmatch(path) and response.startswith(b"T"):
+            response = HTTP_OK + inflate(response[1:], LIMIT-2, TX_FIELDS)
+        elif TX_INFO.fullmatch(path) and response.startswith(b"D"):
+            if previous is None or len(response) <= 33:
+                raise ValueError("Missing transaction history")
+            body = inflate(response[33:], LIMIT-2, previous[2:]+TX_FIELDS)
+            if hashlib.sha256(body).digest() != response[1:33]:
+                raise ValueError("Transaction reconstruction failed")
+            response = HTTP_OK + body
         elif chain_json(path):
             response = HTTP_OK + inflate(response, LIMIT-2)
         else:
@@ -381,7 +458,7 @@ def gateway(link):
             op = RESULT
             try:
                 if data.startswith(b"\x00"):
-                    op, response = pack_chain(data[1:], chain_get(data[1:]))
+                    op, response = relay_chain(link, data[1:])
                 else:
                     method, payload, metadata, digest = decode_call(data, recent)
                     name = method.split("/")[-1]
@@ -501,7 +578,12 @@ class LocalChain(BaseHTTPRequestHandler):
         if not CHAIN.fullmatch(path):
             return self.send_error(404)
         try:
-            result = unpack_chain(path, *self.server.link.call(b"\x00" + path))
+            link = self.server.link
+            if isinstance(link, ReconnectingLink):
+                link = link.current
+            query, previous = chain_query(link, path)
+            result = unpack_chain(path, *link.call(query), previous)
+            remember_tx(link, path, result)
             if len(result) < 2:
                 raise ValueError("Missing chain response")
             code = struct.unpack_from("!H", result)[0]
