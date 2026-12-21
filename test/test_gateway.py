@@ -769,13 +769,15 @@ class RelayTest(unittest.TestCase):
         for link in self.a, self.b:
             self.assertTrue(link.connected.wait(5))
             self.assertEqual(link.report()["ack_window"], width)
-            # Only the 208-byte profile can pair with two-fragment windows.
             ops = [p[15] for p in link.radio.frames]
             if FRAME_BYTES == 208 and width > 1:
-                data = {WINDOW_DATA | 4 | i | flag for i in (0, 1) for flag in (0, ACK_REQUEST)}
-                acks = {WINDOW_ACK | 16 | bits for bits in (1, 2, 3)}
-                self.assertTrue(data.intersection(ops))
+                # Each direction can finish a flight with a smaller group.
+                data = {WINDOW_DATA | ((n-1)<<2) | i | flag for n in range(2,width+1)
+                        for i in range(n) for flag in (0, ACK_REQUEST)}
+                acks = {WINDOW_ACK | ((n-1)<<4) | bits for n in range(2,width+1)
+                        for bits in range(1, 1<<n)}
                 self.assertTrue(set(ops) <= {0, 1} | data | acks)
+                self.assertTrue(any(op in data and (op >> 2 & 3)+1 == width for op in ops))
             else:
                 self.assertTrue(all(op in (0, 1) for op in ops))
         self.drain_acks()
@@ -1052,6 +1054,30 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(delayed, [a.current.nonce])
             self.assertEqual((a.reconnects, b.reconnects), (1, 1))
             self.assertNotIn(a.current.nonce, b.retired)
+
+    def test_wide_reconnect_probes_a_lost_trigger_before_candidate_expires(self):
+        import meshlink
+        from unittest.mock import patch
+        with patch.multiple(meshlink, FRAME_BYTES=208, CHUNK=192, SINGLE=161):
+            a, b, paired = self.managed_pair(lambda link: None, window=4)
+            radio = a.current.radio
+            send = radio.send
+            triggers = []
+            def drop_last(packet):
+                _, nonce, seq, op = HEADER.unpack_from(packet)
+                if seq == 4 and op == (WINDOW_DATA | ACK_REQUEST | 15):
+                    triggers.append(nonce)
+                    if len(triggers) == 1:
+                        return
+                send(packet)
+            radio.send = drop_last
+            a.current.close()
+            paired(1)
+            self.assertEqual(triggers, [a.current.nonce]*2)
+            self.assertEqual((a.reconnects, b.reconnects), (1, 1))
+            self.assertEqual(a.current.retries, 1)
+            a.send("BM1|paired")
+            self.assertEqual(b.events.get(timeout=2)[0], "BM1|paired")
 
     def test_delayed_handshake_does_not_replace_active_authenticated_session(self):
         sessions = []

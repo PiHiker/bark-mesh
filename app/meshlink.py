@@ -282,7 +282,7 @@ class MeshLink:
                     continue
                 seq, last = seq >> 16, seq & 0xffff
             if op > 1:
-                # The larger profile supports pairs during the TLS handshake.
+                # The larger profile supports windows during the TLS handshake.
                 # Only the TLS wire sees reassembled bytes before authentication.
                 if self.connected.is_set() or FRAME_BYTES == 208:
                     self._receive_window(seq, op, chunk, (rssi, snr), last)
@@ -354,8 +354,7 @@ class MeshLink:
     def _record(self, record):
         total = (len(record) + CHUNK - 1) // CHUNK
         retries = 0
-        width = self.window if self.connected.is_set() else (
-            min(2,self.window) if FRAME_BYTES == 208 else 1)
+        width = self.window if self.connected.is_set() or FRAME_BYTES == 208 else 1
         start = 0
         while start < total:
             offset = start * CHUNK
@@ -416,7 +415,10 @@ class MeshLink:
                     progress()
                     request = ACK_REQUEST if i == pending[-1] else 0
                     self._emit(base+i, data | i | request, chunks[i])
-                deadline = time.monotonic() + self.ack_seconds * len(pending)
+                # A replacement handshake expires after three idle intervals.
+                # Probe a lost trigger before then, even in a four-packet group.
+                intervals = len(pending) if self.connected.is_set() else min(2, len(pending))
+                deadline = time.monotonic() + self.ack_seconds * intervals
                 while not self.stopped.is_set():
                     remaining = deadline - time.monotonic()
                     if remaining <= 0:
