@@ -18,9 +18,13 @@ def examples():
         yield name, len(text), len(packed)
 
     plain = rpc.encode(rpc.READ, bytes(range(152)), meta)
-    packed = rpc.compact_read(plain)
+    packed = rpc.compact_rpc(plain)
     assert rpc.decode(packed) == rpc.decode(plain)
     yield "Mailbox read", len(plain), len(packed)
+    plain = rpc.encode(rpc.ARK+"RequestArkoorCosign",bytes(151),meta)
+    packed = rpc.compact_rpc(plain)
+    assert rpc.decode(packed) == rpc.decode(plain)
+    yield "Cosign request at packet boundary",len(plain),len(packed)
 
     recent = rpc.RecentRegistrations()
     method = rpc.REGISTRATIONS[0]
@@ -29,21 +33,21 @@ def examples():
     operation, packed = rpc.encode_reply(rpc.READ, reply, recent)
     assert rpc.decode_reply(rpc.READ, operation, packed, recent) == reply
     yield "Mailbox reply", len(reply), len(packed)
-    packed = rpc.encode(method, output, meta, recent)
+    packed = rpc.compact_rpc(rpc.encode(method, output, meta, recent))
     assert rpc.decode(packed, recent)[1] == output
     yield "Exact output registration", len(rpc.encode(method, output, meta)), len(packed)
 
     prefix = bytes(range(256))*10
     recent.remember(prefix+b"a"*400+prefix+b"b"*400)
     delivery = b"m"*40+prefix+b"a"*400
-    packed = rpc.encode(rpc.POST, delivery, meta, recent)
+    packed = rpc.compact_rpc(rpc.encode(rpc.POST, delivery, meta, recent))
     assert rpc.decode(packed, recent)[1] == delivery
     yield "Mailbox delivery", len(rpc.encode(rpc.POST, delivery, meta)), len(packed)
 
     recent = rpc.RecentRegistrations()
     previous, new = PackingTests.related_outputs()
     recent.remember(previous)
-    packed = rpc.encode(method, new, meta, recent)
+    packed = rpc.compact_rpc(rpc.encode(method, new, meta, recent))
     assert rpc.decode(packed, recent)[1] == new
     yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
 
@@ -55,14 +59,14 @@ def examples():
         batch.messages.add(checkpoint=i+1).arkoor.vtxos.append(item)
     assert incoming.incoming.remember(batch.SerializeToString())
     reorder = Outputs(vtxos=items[::-1]).SerializeToString()
-    packed = rpc.encode(method,reorder,meta,incoming)
+    packed = rpc.compact_rpc(rpc.encode(method,reorder,meta,incoming))
     assert rpc.decode(packed,incoming)[1] == reorder
     yield "Reordered payment outputs", len(rpc.encode(method,reorder,meta)), len(packed)
 
     before, after = PackingTests.boundary_outputs()
     history = rpc.RecentRegistrations()
     history.remember(before)
-    packed = rpc.encode(method,after,meta,history)
+    packed = rpc.compact_rpc(rpc.encode(method,after,meta,history))
     assert rpc.decode(packed,history)[1]==after
     yield "Raw registration delta", len(history.delta(after))+14, len(packed)
 

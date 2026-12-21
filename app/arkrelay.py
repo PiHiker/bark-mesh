@@ -66,6 +66,13 @@ READ_HEADERS = {
         (b"bark/0.9.3", 4), (b"bark/0.9.3", 5), (b"bark/0.9.3", 6),
     ), 16)
 }
+# In the second byte, only 0, 4, 5 and 6 are valid uncompressed versions.
+# Keep the first byte intact, including registration and reference flags.
+PUBLIC_HEADERS = {
+    marker | version: bytes([version, len(agent)]) + agent
+    for marker, agent in ((0x80, b"barkd/0.9.3"), (0x90, b"bark/0.9.3"))
+    for version in (0, 4, 5, 6)
+}
 SLICE = struct.Struct("!HH32s32s")
 OPTIONS = (("grpc.enable_retries", 0), ("grpc.enable_http_proxy", 0), ("grpc.max_receive_message_length", LIMIT),
            ("grpc.max_send_message_length", LIMIT))
@@ -199,11 +206,15 @@ def fragments(size):
     return (size + MESSAGE.size + 22 + CHUNK - 1) // CHUNK
 
 
-def compact_read(request):
-    """Replace only an exact header and only when it saves radio fragments."""
-    for code, header in READ_HEADERS.items():
-        if request.startswith(header) and fragments(len(request)-len(header)+1) < fragments(len(request)):
-            return bytes([code]) + request[len(header):]
+def compact_rpc(request):
+    """Substitute only exact public metadata before adding a status digest."""
+    if request[0] == METHOD_CODE[READ]:
+        for code, header in READ_HEADERS.items():
+            if request.startswith(header):
+                return bytes([code]) + request[len(header):]
+    for marker, header in PUBLIC_HEADERS.items():
+        if request.startswith(header, 1):
+            return bytes([request[0], marker]) + request[1+len(header):]
     return request
 
 
@@ -295,6 +306,8 @@ def encode(method, payload, metadata, recent=None):
 def decode(data, recent=None):
     if data and data[0] in READ_HEADERS:
         data = READ_HEADERS[data[0]] + data[1:]
+    elif len(data) >= 2 and data[1] in PUBLIC_HEADERS:
+        data = data[:1] + PUBLIC_HEADERS[data[1]] + data[2:]
     if len(data) < META.size or len(data) > LIMIT:
         raise ValueError("Bad request size")
     ix, version, size = META.unpack_from(data)
@@ -387,7 +400,7 @@ def conditional_status(request, previous):
 def decode_call(data, recent):
     digest = None
     if data[:1] == bytes([CONDITIONAL_STATUS]):
-        if not 32+META.size <= len(data) <= LIMIT:
+        if not 32+2 <= len(data) <= LIMIT:
             raise ValueError("Invalid conditional status")
         digest = data[1:33]
         data = bytes([METHOD_CODE[ROUND_STATUS]]) + data[33:]
@@ -839,6 +852,8 @@ class LocalArk(grpc.GenericRpcHandler):
             name = method.split("/")[-1]
             try:
                 request = encode(method, payload, dict(context.invocation_metadata()), self.recent)
+                raw_size = len(payload)+META.size+request[2]
+                request = compact_rpc(request)
                 if len(request) > LIMIT:
                     context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Radio size limit")
                 # Avoid spending airtime on repeated daemon version and info checks.
@@ -846,14 +861,11 @@ class LocalArk(grpc.GenericRpcHandler):
                     cached = self.cache.get(method)
                     if cached and cached[0] == request and cached[1] > time.monotonic():
                         return cached[2]
-                raw_size = len(payload)+META.size+request[2]
                 prior = None
                 if method == ROUND_STATUS:
                     cached = self.last_status
                     if cached and cached[0] > time.monotonic():
                         request, prior = conditional_status(request, cached[1])
-                if method == READ:
-                    request = compact_read(request)
                 print("Ark client", name, "raw", raw_size, "wire", len(request))
                 stage = {POST: "deliver", MAIL+"ReadMailbox": "mailbox",
                          ARK+"RequestArkoorCosign": "cosign"}.get(method, "ark")

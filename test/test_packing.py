@@ -65,7 +65,7 @@ class PackingTests(unittest.TestCase):
             for version in ("4", "5", "6"):
                 metadata = {"x-user-agent":agent, "pver":version}
                 request = r.encode(r.READ, payload, metadata)
-                compact = r.compact_read(request)
+                compact = r.compact_rpc(request)
                 self.assertEqual((r.fragments(len(request)), r.fragments(len(compact))), (2, 1))
                 self.assertEqual(compact[1:], payload)
                 self.assertEqual(r.decode(compact), r.decode(request))
@@ -125,15 +125,35 @@ class PackingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.restore_status(op,bad,base)
 
+    def test_compact_public_rpc_headers(self):
+        r = self.relay
+        for method in r.METHOD_CODE:
+            for client in ("barkd/0.9.3","bark/0.9.3"):
+                for version in (None,"4","5","6"):
+                    meta = {"x-user-agent":client}
+                    if version:
+                        meta["pver"] = version
+                    raw = r.encode(method, bytes(151), meta)
+                    wire = r.compact_rpc(raw)
+                    self.assertEqual(r.decode(wire), r.decode(raw))
+                    self.assertEqual((r.fragments(len(raw)), r.fragments(len(wire))), (2,1))
+        other = r.encode(r.POST,b"body",{"x-user-agent":"barkd/0.9.30"})
+        self.assertEqual(r.compact_rpc(other),other)
+        for data in (bytes([1,0x87]), bytes([1,0x84])+bytes(r.LIMIT-2)):
+            with self.assertRaises(ValueError):
+                r.decode(data)
+        raw = r.encode(r.ROUND_STATUS, bytes(119), self.meta)
+        wire, prior = r.conditional_status(r.compact_rpc(raw), bytes(600))
+        self.assertEqual(len(wire),153)
+        self.assertEqual(r.decode_call(wire,None), (*r.decode(raw), r.status_digest(prior)))
+
     def test_read_header_fallback(self):
         r = self.relay
         for method, size, meta in (
-                (r.READ, 139, self.meta), (r.READ, 153, self.meta),
-                (r.READ, 152, {"x-user-agent":"bark/0.9.3"}),
                 (r.READ, 152, dict(self.meta, **{"x-user-agent":"barkd/1.0.0"})),
-                (r.POST, 152, self.meta)):
+                (r.POST, 152, {"x-user-agent":"bark/1.0.0"})):
             request = r.encode(method, bytes(size), meta)
-            self.assertEqual(r.compact_read(request), request)
+            self.assertEqual(r.compact_rpc(request), request)
 
     def test_block_header_binary_is_exact_and_path_bound(self):
         r = self.relay
