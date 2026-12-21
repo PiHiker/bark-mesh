@@ -49,6 +49,12 @@ class RelayTest(unittest.TestCase):
             frames = self.b.radio.frames
             self.assertIn(208,map(len,frames))
             self.assertLessEqual(max(map(len,frames)),208)
+            self.drain_acks()
+            self.assertEqual(self.a.radio.frames[0][15],0)
+            self.assertTrue(any(p[15] & WINDOW_DATA and len(p)>16 for p in frames))
+            self.assertTrue(any(p[15] & WINDOW_ACK for p in self.a.radio.frames))
+            self.assertLess(sum(len(p)==16 for p in frames+self.a.radio.frames),
+                            self.a.next_tx+self.b.next_tx)
             self.a.send("BM1|"+"x"*157)
             self.assertEqual(self.b.events.get(timeout=2)[0],"BM1|"+"x"*157)
             self.assertEqual(self.a.report()["flight"]["total"],1)

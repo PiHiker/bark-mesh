@@ -189,7 +189,9 @@ class MeshLink:
             self.stats["rx_bytes"] += len(packet)
             chunk = packet[HEADER.size:]
             if op > 1:
-                if self.connected.is_set():
+                # The larger profile supports pairs during the TLS handshake.
+                # Only the TLS wire sees reassembled bytes before authentication.
+                if self.connected.is_set() or FRAME_BYTES == 208:
                     self._receive_window(seq, op, chunk, (rssi, snr))
                 continue
             if (op == 0) != bool(chunk):
@@ -255,14 +257,19 @@ class MeshLink:
     def _record(self, record):
         total = (len(record) + CHUNK - 1) // CHUNK
         retries = 0
-        width = self.window if self.connected.is_set() else 1
-        for offset in range(0, len(record), width*CHUNK):
-            start = offset // CHUNK
-            count = min(width, total-start)
+        width = self.window if self.connected.is_set() else (
+            min(2,self.window) if FRAME_BYTES == 208 else 1)
+        start = 0
+        while start < total:
+            offset = start * CHUNK
+            # A single ClientHello fragment establishes a new session nonce.
+            first = self.side == "a" and self.next_tx == 0
+            count = 1 if first else min(width, total-start)
             if count > 1:
                 chunks = [record[i*CHUNK:(i+1)*CHUNK] for i in range(start, start+count)]
                 retries = self._send_window(chunks, start, total, retries)
                 self.next_tx += count
+                start += count
                 continue
             chunk = record[offset:offset+CHUNK]
             self.ack.clear()
@@ -286,6 +293,7 @@ class MeshLink:
             else:
                 raise TimeoutError("Radio fragment unacknowledged")
             self.next_tx += 1
+            start += 1
             self.flight = dict(acked=offset//CHUNK+1, total=total, retries=retries, at=int(time.time()))
 
     def _send_window(self, chunks, start, total, retries):
@@ -303,7 +311,7 @@ class MeshLink:
         try:
             for attempt in range(5):
                 for i in pending:
-                    if not self.ready():
+                    if self.stopped.is_set() or not self.radio.ready():
                         raise ConnectionError("Peer unavailable")
                     if attempt:
                         retries += 1
