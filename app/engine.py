@@ -68,8 +68,8 @@ class Engine:
         return self.wallet.balance() - reserved
 
     def check_spending(self):
-        if hasattr(self, "renewal") and self.renewal.active():
-            raise ValueError("Check the active renewal before spending")
+        if hasattr(self, "renewal"):
+            self.renewal.check_spending()
 
     def remember(self, ident, direction, body):
         self.db.execute("INSERT OR IGNORE INTO messages VALUES (?,?,?,?)",

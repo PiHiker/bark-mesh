@@ -115,7 +115,7 @@ function render() {
   $("chain").disabled=busy;
   updateWait();
   const renewal=data[side].renewal?.state;
-  $("renew").textContent=renewal==="renewed"?"Renewed ✓":
+  $("renew").textContent=renewal==="expired"?"Check expiry":renewal==="renewed"?"Renewed ✓":
     ["pending","submitting","review"].includes(renewal)?"Check renewal":"Renew funds";
   const hybrid=network.hybrid;
   let ready=network.connected, updating=false;
@@ -272,6 +272,10 @@ function renewalDetails(info) {
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
+  if(info.reason==="tip-regressed") return "Chain height moved backwards. Verify the chain source. Spending stays paused.";
+  if(info.reason==="expiry-uncertain") return "Replacement expiry reached with wallet activity unresolved. Spending stays paused.";
+  if(info.state==="expired" && info.replacement_expiry) return "The round completed, but its replacements expired at block "+
+    info.replacement_expiry+". Check the wallet before spending.";
   if(info.state==="expired") return "The earliest expiry was block "+info.expiry+
     ". The reported tip is "+info.tip+". Check the wallet before proceeding.";
   if(info.state==="review") return "Result uncertain. Check the wallet before taking any further action.";

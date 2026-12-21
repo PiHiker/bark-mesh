@@ -89,7 +89,44 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual((result["state"], result["tip"]), ("review", 700))
         self.assertNotIn("new_expiry", result)
         self.assertTrue(self.job.active())
+        with self.assertRaisesRegex(ValueError, "unresolved"):
+            self.job.poll(abandon=True)
+        self.rounds = []
+        self.assertEqual(self.job.poll()["state"], "expired")
+        self.assertFalse(self.job.active())
+        self.e.db.close()
+        self.open()
+        self.assertEqual(self.job.report()["replacement_expiry"], 700)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.e.check_spending()
+        with self.assertRaisesRegex(ValueError, "unexpired"):
+            self.job.start()
+        self.tip = 699
+        with self.assertRaisesRegex(ValueError, "backwards"):
+            self.e.check_spending()
+        self.tip = 710
+        self.outputs = [self.coin("fresh",900)]
+        self.e.check_spending()
+        self.assertEqual(self.job.preview()["state"], "ready")
         self.assertEqual(len(self.submissions), 1)
+        self.round["participation"]["inputs"] = ["fresh"]
+        self.assertEqual(self.job.start()["state"], "pending")
+
+    def test_regressing_tip_cannot_release_renewal_guard(self):
+        self.job.start()
+        self.rounds = []
+        self.outputs = [self.coin("new",700)]
+        self.history = [dict(status="successful", subsystem={"name":"bark.round","kind":"refresh"},
+                             input_vtxos=["old"], output_vtxos=["new"])]
+        self.tip = 390
+        self.assertEqual(self.job.poll()["reason"], "tip-regressed")
+        with self.assertRaisesRegex(ValueError, "backwards"):
+            self.job.poll(abandon=True)
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.e.check_spending()
+        self.tip = 420
+        self.assertEqual(self.job.poll()["state"], "renewed")
+        self.assertNotIn("reason", self.job.report())
 
     def test_unrelated_or_ambiguous_history_never_verifies(self):
         move = dict(status="successful", subsystem={"name":"bark.round","kind":"refresh"},

@@ -86,6 +86,17 @@ class Renewal:
         row = self.row()
         return row is not None and row["state"] in ACTIVE
 
+    def check_spending(self):
+        if self.active():
+            raise ValueError("Check the active renewal before spending")
+        if self.report()["state"] == "expired":
+            # A finished round can be too old to protect the funds. Never
+            # let the wallet select an expired replacement for a new payment.
+            coins, info = self.inspect()
+            if (not coins or info["expiry"] <= info["tip"] or
+                    any(m["status"] == "pending" for m in self.wallet.call("history"))):
+                raise ValueError("Replacement expired. Verify spendable funds before paying")
+
     def store(self, state, before, summary, delay=300):
         # Commit before every side effect. A lost reply is never a reason to resubmit.
         self.db.execute("INSERT OR REPLACE INTO renewal VALUES (1,?,?,?,?,?)",
@@ -93,13 +104,16 @@ class Renewal:
 
     def chain_tip(self):
         tip = self.wallet.call("bitcoin/tip")["tip_height"]
-        if type(tip) is not int or tip <= 0:
+        if type(tip) is not int or not 0 < tip < 2**32:
             raise ValueError("Missing chain tip")
         return tip
 
     def inspect(self):
         self.wallet.check_network()
         tip = self.chain_tip()
+        last = self.report()
+        if last["state"] == "expired" and tip < last["tip"]:
+            raise ValueError("Chain height moved backwards. Check the chain source")
         coins = outputs(self.wallet)
         return coins, dict(tip=tip, expiry=min((v[0] for v in coins.values()), default=None),
                            count=len(coins), sats=sum(v[1] for v in coins.values()), checked=self.e.now())
@@ -171,6 +185,7 @@ class Renewal:
             return self.report()
         before = json.loads(row["inputs"])
         summary = json.loads(row["summary"])
+        summary.pop("reason", None)
         self.wallet.check_network()
         # Barkd 0.9.3 syncs each stored round here. Do not retry submission,
         # invoke a wallet-wide sync, or trust a submitted/confirmed flag alone.
@@ -185,14 +200,32 @@ class Renewal:
         if expiry:
             # The station may have been away for many blocks. A later
             # replacement deadline can itself have passed while offline.
-            summary["tip"] = self.chain_tip()
-            if expiry <= summary["tip"]:
+            tip = self.chain_tip()
+            if tip < summary["tip"]:
+                summary["reason"] = "tip-regressed"
                 self.store("review", before, summary)
-                self.e.record("Replacement expiry already reached")
+                if abandon:
+                    raise ValueError("Chain height moved backwards. Verify the chain source")
                 return self.report()
-            summary["new_expiry"] = expiry
-            state = "renewed"
-            self.e.record("Later expiry and spendable replacements verified")
+            summary["tip"] = tip
+            if expiry <= tip:
+                # Only a complete, successful movement can be terminal.
+                # An active round or ambiguous history still needs review.
+                if (any(m.get("status") not in ("successful","failed","canceled") for m in history)
+                        or any(r["status"]["status"] == "sync-error" for r in rounds)
+                        or any(r["status"]["status"] != "confirmed" for r in relevant)):
+                    summary["reason"] = "expiry-uncertain"
+                    self.store("review", before, summary)
+                    if abandon:
+                        raise ValueError("Replacement expired with unresolved wallet activity")
+                    return self.report()
+                summary["replacement_expiry"] = expiry
+                state = "expired"
+                self.e.record("Completed round has expired replacements")
+            else:
+                summary["new_expiry"] = expiry
+                state = "renewed"
+                self.e.record("Later expiry and spendable replacements verified")
         elif abandon:
             # A failed round alone proves nothing about the funds. Require all
             # tracked inputs to be present, unchanged and spendable right now.
