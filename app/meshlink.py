@@ -198,18 +198,21 @@ class MeshLink:
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
                     role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")
 
-    def _emit(self, seq, op, chunk=b""):
+    def _emit(self, seq, op, chunk=b"", *, last=None):
         with self.tx_lock:
-            if chunk and self.pending_ack and seq <= 0xffff:
+            if chunk and last is None and self.pending_ack and seq <= 0xffff:
+                last = self.pending_ack[2]
+                self.pending_ack = None
+            if last is not None:
                 # Encode two absolute sequence numbers. Never wrap or infer
                 # acknowledgement from unrelated traffic or TLS contents.
-                seq = (seq << 16) | self.pending_ack[2]
+                seq = (seq << 16) | last
                 op |= PIGGYBACK
-                self.pending_ack = None
                 self.bundled_acks += 1
             elif not chunk and self.pending_ack and self.pending_ack[:2] == (seq, op):
                 self.pending_ack = None
             self._send_packet(seq, op, chunk)
+            return last
 
     def _send_packet(self, seq, op, chunk=b""):
         packet = HEADER.pack(b"PQ2", self.nonce, seq, op) + chunk
@@ -369,6 +372,7 @@ class MeshLink:
                 continue
             chunk = record[offset:offset+CHUNK]
             self.ack.clear()
+            last = None
             for attempt in range(5):
                 if self.stopped.is_set():
                     return
@@ -379,7 +383,7 @@ class MeshLink:
                         if self.stopped.wait(1):
                             return
                 self.flight = dict(acked=offset//CHUNK, total=total, retries=retries, at=int(time.time()))
-                self._emit(self.next_tx, 0, chunk)
+                last = self._emit(self.next_tx, 0, chunk, last=last)
                 if self.ack.wait(self.ack_seconds):
                     if self.stopped.is_set():
                         return
@@ -404,6 +408,9 @@ class MeshLink:
                                retries=retries, at=int(time.time()))
 
         pending = list(range(count))
+        # A dropped data fragment also loses its receipt. Repeat it only on
+        # retries of the original fragment, even after a partial window ACK.
+        bundled = [None] * count
         try:
             for attempt in range(5):
                 for i in pending:
@@ -414,7 +421,7 @@ class MeshLink:
                         self.retries += 1
                     progress()
                     request = ACK_REQUEST if i == pending[-1] else 0
-                    self._emit(base+i, data | i | request, chunks[i])
+                    bundled[i] = self._emit(base+i, data | i | request, chunks[i], last=bundled[i])
                 # A replacement handshake expires after three idle intervals.
                 # Probe a lost trigger before then, even in a four-packet group.
                 intervals = len(pending) if self.connected.is_set() else min(2, len(pending))

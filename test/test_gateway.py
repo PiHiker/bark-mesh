@@ -173,6 +173,9 @@ class RelayTest(unittest.TestCase):
     def test_lost_combined_reply_and_duplicate_never_repeat_the_call(self):
         from meshlink import PIGGYBACK, RESULT
         self.receipt_pair()
+        # B can retry its reply before A would probe the original request.
+        self.a.ack_seconds = 1.2
+        first = self.a.retries
         lost = []
         send = self.b.radio.send
         def drop(packet):
@@ -188,11 +191,34 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(self.a.waiters[7].get(timeout=3),(RESULT,b"result"))
         self.drain_acks()
         self.assertEqual(len(lost),1)
+        self.assertIn(lost[0], self.b.radio.frames)
+        self.assertEqual(self.a.retries,first)
         send(lost[0])
         self.a.write(CALL,8,b"next")
         self.assertEqual(self.b.calls.get(timeout=2),(8,b"next"))
         self.drain_acks()
         self.assertTrue(self.b.calls.empty() and self.a.waiters[7].empty())
+
+    def test_window_retry_keeps_receipt_on_the_original_fragment(self):
+        from meshlink import PIGGYBACK, RESULT
+        self.receipt_pair()
+        first = self.a.retries
+        sent = []
+        emit = self.b.radio.send
+        def lose_first(frame):
+            sent.append(frame)
+            if len(sent)>1:
+                emit(frame)
+        self.b.radio.send = lose_first
+        self.a.waiters[3] = queue.Queue(1)
+        self.a.write(CALL,3,b"test")
+        self.assertEqual(self.b.calls.get(timeout=2),(3,b"test"))
+        self.b.write(RESULT,3,b"x"*500)
+        self.assertEqual(self.a.waiters[3].get(timeout=2),(RESULT,b"x"*500))
+        self.drain_acks()
+        self.assertEqual(self.a.retries,first)
+        self.assertEqual([bool(p[15]&PIGGYBACK) for p in sent], [True,False,False,True])
+        self.assertEqual(HEADER.unpack_from(sent[0])[2],HEADER.unpack_from(sent[-1])[2])
 
     def test_piggyback_sequence_limit_and_unrelated_ack(self):
         from meshlink import PIGGYBACK
