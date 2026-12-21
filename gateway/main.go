@@ -75,13 +75,20 @@ func config(dir string) (*tls.Config, error) {
 	if os.Getenv("BARKMESH_PROTOCOL") == "3" {
 		protocols = []string{"barkmesh/3", "barkmesh/2"}
 		mailbox := os.Getenv("BARKMESH_MAILBOX_DELTA") == "1"
+		compact := mailbox && os.Getenv("BARKMESH_MAILBOX_COMPACT") == "1"
 		if mailbox {
 			protocols = append([]string{"barkmesh/3m"}, protocols...)
+		}
+		if compact {
+			protocols = append([]string{"barkmesh/3c"}, protocols...)
 		}
 		if os.Getenv("BARKMESH_PIGGYBACK") == "1" {
 			protocols = append([]string{"barkmesh/3p"}, protocols...)
 			if mailbox {
 				protocols = append([]string{"barkmesh/3mp"}, protocols...)
+			}
+			if compact {
+				protocols = append([]string{"barkmesh/3cp"}, protocols...)
 			}
 		}
 	}
@@ -134,6 +141,7 @@ func run(side, dir string, wire, app net.Conn) error {
 	ready := map[string]byte{
 		"barkmesh/2": 1, "barkmesh/3": 3, "barkmesh/3p": 0x83,
 		"barkmesh/3m": 0x43, "barkmesh/3mp": 0xc3,
+		"barkmesh/3c": 0x63, "barkmesh/3cp": 0xe3,
 	}[st.NegotiatedProtocol]
 	if ready == 0 {
 		return errors.New("wrong relay protocol")

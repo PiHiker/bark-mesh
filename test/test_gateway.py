@@ -268,7 +268,23 @@ class RelayTest(unittest.TestCase):
                 self.receipt_pair()
                 for link in (self.a,self.b):
                     self.assertFalse(link.mailbox_delta)
+                    self.assertFalse(link.mailbox_compact)
                     self.assertTrue(link.piggyback)
+                    link.close()
+
+    def test_compact_mailbox_requires_both_helpers_and_keeps_old_delta(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        for older, sides in ((None,"ab"),(None,""),("a","ab"),("b","ab")):
+            def helper(args, **kwargs):
+                if args[1] == older:
+                    kwargs["env"].pop("BARKMESH_MAILBOX_COMPACT")
+                return launch(args, **kwargs)
+            with self.subTest(older=older,sides=sides), patch.object(subprocess,"Popen",side_effect=helper):
+                self.receipt_pair(sides)
+                for link in (self.a,self.b):
+                    self.assertTrue(link.mailbox_delta)
+                    self.assertEqual(link.mailbox_compact,older is None)
                     link.close()
 
     def test_direct_wallet_mode_still_requires_tls_and_disallows_relay(self):
