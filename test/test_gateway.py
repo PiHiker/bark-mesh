@@ -383,7 +383,7 @@ class RelayTest(unittest.TestCase):
                         start = len(frames)
                         status = read(funding_path)["status"]
                         packets = sum(frame[15] == 0 for frame in frames[start:])
-                        self.assertEqual(packets, 1 if confirmed else 4)
+                        self.assertEqual(packets, 1 if confirmed else 3)
                         if not status["confirmed"]:
                             return [dict(participation={"inputs":["old"]}, state="awaiting-confirmations",
                                          status={"status":"unconfirmed"})]

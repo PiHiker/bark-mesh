@@ -184,7 +184,7 @@ class PackingTests(unittest.TestCase):
 
             cold = exchange(b,34,first)
             changed = exchange(b,66,final)
-            self.assertEqual(cold[1][:1],b"T")
+            self.assertEqual(cold[1][:1],b"H")
             self.assertEqual(changed[1][:1],b"D")
             self.assertEqual(r.fragments(len(changed[1])),1)
             self.assertEqual(exchange(b,66,final),(r.UNCHANGED,b""))
@@ -203,6 +203,27 @@ class PackingTests(unittest.TestCase):
                 (r.PACKED_RESULT,r.pack_tx(bytes(r.LIMIT)),None)):
             with self.assertRaises(ValueError):
                 r.unpack_chain(path,op,data,prior)
+
+    def test_split_transaction_roundtrip_and_malformed_layouts(self):
+        r = self.relay
+        path, body = funding_fixture()
+        wire = r.split_tx(path,body)
+        self.assertEqual(r.join_tx(path,wire[1:]),body)
+        for bad in (wire[1:-1], wire[1:]+b"x", wire[1:3], wire[1:35]+b"x",
+                    wire[1:-1]+bytes([wire[-1]^1])):
+            with self.assertRaises(ValueError):
+                r.join_tx(path,bad)
+        with self.assertRaises(ValueError):
+            r.join_tx(b"/tx/"+b"0"*64,wire[1:])
+        for mark in (b"\xfe",b"\xff"):
+            self.assertIsNone(r.split_tx(path,body+mark))
+        encoder = zlib.compressobj(level=9,zdict=r.TX_FIELDS)
+        bomb = encoder.compress(b"\xfe"*300)+encoder.flush()
+        with self.assertRaisesRegex(ValueError, "layout"):
+            r.join_tx(path,r.TX_LAYOUT.pack(len(bomb),bytes(32))+bomb)
+        for tail in (b"a"*64,b"a"*95,b"a"*128,b"\xc3\xa9",path[4:]*2,b""):
+            template = body+tail
+            self.assertEqual(r.join_tx(path,r.split_tx(path,template)[1:]),template)
 
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay

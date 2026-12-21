@@ -315,6 +315,45 @@ TX_FIELDS = (
 )
 
 
+HEX_TAIL = re.compile(rb"[0-9a-f]{64}(?![0-9a-f])")
+TX_LAYOUT = struct.Struct("!H32s")
+
+
+def split_tx(path, body):
+    """Keep random-looking 32-byte values out of the JSON compression stream."""
+    # Neither marker can occur in UTF-8. Preserve common script prefixes.
+    if b"\xfe" in body or b"\xff" in body:
+        return None
+    values = bytearray()
+    def split(match):
+        if match[0] == path[4:]:
+            return b"\xfe"
+        values.extend(bytes.fromhex(match[0].decode("ascii")))
+        return b"\xff"
+    layout = HEX_TAIL.sub(split, body)
+    encoder = zlib.compressobj(level=9, zdict=TX_FIELDS)
+    packed = encoder.compress(layout)+encoder.flush()
+    return b"H"+TX_LAYOUT.pack(len(packed),hashlib.sha256(body).digest())+packed+values
+
+
+def join_tx(path, data):
+    if len(data) < TX_LAYOUT.size:
+        raise ValueError("Truncated transaction layout")
+    size, digest = TX_LAYOUT.unpack_from(data)
+    end = TX_LAYOUT.size+size
+    layout = inflate(data[TX_LAYOUT.size:end], LIMIT-2, TX_FIELDS)
+    values = data[end:]
+    count = layout.count(b"\xff")
+    if (len(values) != count*32 or
+            len(layout)+63*(count+layout.count(b"\xfe")) > LIMIT-2):
+        raise ValueError("Invalid transaction layout")
+    chunks = iter(values[i:i+32].hex().encode("ascii") for i in range(0,len(values),32))
+    body = re.sub(b"\xff", lambda _: next(chunks), layout.replace(b"\xfe", path[4:]))
+    if hashlib.sha256(body).digest() != digest:
+        raise ValueError("Transaction reconstruction failed")
+    return body
+
+
 def pack_tx(body, previous=None):
     base = previous[2:] if previous is not None else b""
     encoder = zlib.compressobj(level=9, zdict=base+TX_FIELDS)
@@ -395,6 +434,10 @@ def pack_chain(path, response, previous=None):
             candidates = [(RESULT, response), (PACKED_RESULT, pack_tx(body))]
             if previous:
                 candidates.append((PACKED_RESULT, pack_tx(body, previous)))
+            if all(fragments(len(data)) > 1 for _, data in candidates):
+                split = split_tx(path, body)
+                if split:
+                    candidates.append((PACKED_RESULT, split))
             return min(candidates, key=lambda pair: fragments(len(pair[1])))
         if path.endswith(b"/header") and re.fullmatch(b"[0-9a-f]{160}", body):
             return PACKED_RESULT, bytes.fromhex(body.decode("ascii"))
@@ -419,6 +462,8 @@ def unpack_chain(path, op, response, previous=None):
             response = HTTP_OK + response.hex().encode("ascii")
         elif TX_INFO.fullmatch(path) and response.startswith(b"T"):
             response = HTTP_OK + inflate(response[1:], LIMIT-2, TX_FIELDS)
+        elif TX_INFO.fullmatch(path) and response.startswith(b"H"):
+            response = HTTP_OK + join_tx(path, response[1:])
         elif TX_INFO.fullmatch(path) and response.startswith(b"D"):
             if previous is None or len(response) <= 33:
                 raise ValueError("Missing transaction history")
