@@ -254,8 +254,36 @@ def output_sweep(*, split=False):
           f"({saved/fragments:.2%} fewer), {saved_bytes:,} payload bytes saved")
 
 
+def mailbox_sweep():
+    """Compare the two negotiated mailbox formats with the same history."""
+    from contextlib import redirect_stdout
+    from io import StringIO
+    print("Messages | Raw bytes | Previous bytes | Compact bytes | 208 B data fragments")
+    with patch.object(rpc,"CHUNK",192):
+        for count in range(1,5):
+            history, raw = PackingTests.mailbox_batch(count)
+            a, b = rpc.RecentRegistrations(), rpc.RecentRegistrations()
+            for payload in history:
+                a.remember(payload)
+                b.remember(payload)
+            sizes = []
+            with redirect_stdout(StringIO()):
+                for compact in (False,True):
+                    op, body = rpc.encode_reply(rpc.READ,raw,b,protocol=3,
+                        mailbox_sources=b.mailbox_sources(),compact=compact)
+                    decoded = rpc.decode_reply(rpc.READ,op,body,a,protocol=3,
+                        mailbox_sources=a.mailbox_sources(),compact=compact)
+                    assert decoded == raw
+                    sizes.append(len(body))
+            assert sizes[1] <= sizes[0]
+            print(count,len(raw),*sizes," → ".join(str(rpc.fragments(n)) for n in sizes),sep=" | ")
+
+
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["--mailbox-sweep"]:
+        mailbox_sweep()
+        raise SystemExit
     if sys.argv[1:] in (["--output-sweep"], ["--split-sweep"]):
         output_sweep(split=sys.argv[1]=="--split-sweep")
         raise SystemExit
