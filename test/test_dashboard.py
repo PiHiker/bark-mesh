@@ -42,6 +42,30 @@ class DashboardTest(unittest.TestCase):
                 self.assertEqual(len(ids), len(set(ids)), "Duplicate HTML id")
             self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
 
+    def test_monitor_and_actions_require_one_loopback_host(self):
+        for method, path in (("GET","/api/status"),("GET","/api/demo"),("POST","/api/pair")):
+            for hosts in ([], ["wrong.invalid"], ["localhost.invalid:8780"], ["localhost:65536"],
+                          ["localhost", "127.0.0.1"]):
+                c = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+                try:
+                    c.putrequest(method, path, skip_host=True)
+                    for host in hosts:
+                        c.putheader("Host", host)
+                    c.putheader("Origin", "http://"+(hosts[0] if hosts else "localhost"))
+                    c.putheader("Content-Type","application/json")
+                    c.putheader("Content-Length","2")
+                    c.endheaders(b"{}")
+                    self.assertEqual(c.getresponse().status,403)
+                finally:
+                    c.close()
+        for host in ("localhost:8780","127.0.0.1","[::1]:18780"):
+            c = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+            try:
+                c.request("GET", "/", headers={"Host":host})
+                self.assertEqual(c.getresponse().status,200)
+            finally:
+                c.close()
+
     @patch("dashboard.read_side", side_effect=[{"side": "a"}, None])
     def test_missing_station(self, _read):
         code, body, headers = self.request("/api/status")

@@ -3,6 +3,7 @@ from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import re
 from pathlib import Path
 import socket
 import time
@@ -50,6 +51,19 @@ def station_action(side, payload):
 
 class Viewer(BaseHTTPRequestHandler):
     preview = False
+
+    def parse_request(self):
+        if not super().parse_request():
+            return False
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) == 1:
+            # The deployment and offline preview are published on loopback.
+            match = re.fullmatch(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?",
+                                 hosts[0].lower())
+            if match and 0 < int(match[1] or 80) <= 65535:
+                return True
+        self.send_error(403)
+        return False
 
     def settings(self):
         return dict(network=network(), egress=egress(), preview=self.preview)
