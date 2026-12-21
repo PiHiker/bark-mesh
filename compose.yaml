@@ -14,6 +14,7 @@ x-limits: &limits
 x-settings: &settings
   BM_NETWORK: signet
   BM_EGRESS: ${BM_EGRESS:-tor}
+  BM_ACK_WINDOW: ${BM_ACK_WINDOW:-1}
 
 x-bark: &bark
   <<: *limits

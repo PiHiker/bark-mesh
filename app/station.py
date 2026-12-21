@@ -208,10 +208,12 @@ def run():
         checked_host("chain")
     REPORT.with_name("link.json").unlink(missing_ok=True)
     import arkrelay
-    from meshlink import ReconnectingLink
+    from meshlink import ReconnectingLink, ack_window
+    window = ack_window(os.getenv("BM_ACK_WINDOW", "1"))
     relay = mode == "hybrid"
     radio = ReconnectingLink(Radio(), os.environ["SIDE"],
-                             arkrelay.attach if relay else lambda link: None, relay=relay)
+                             arkrelay.attach if relay else lambda link: None, relay=relay,
+                             window=window)
     threading.Thread(target=relay_stats, args=(radio,), daemon=True).start()
     servers = arkrelay.start(radio) if offline else None
     e = Engine("/state/lab.sqlite", Bark(), radio, gateway=relay and os.environ["SIDE"] == "b")
