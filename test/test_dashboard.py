@@ -11,6 +11,24 @@ from dashboard import ASSETS, ThreadingHTTPServer, Viewer, read_side
 
 
 class DashboardTest(unittest.TestCase):
+    def test_summary_uses_reports_without_wallet_calls_or_identifiers(self):
+        from ctl import main
+        from contextlib import redirect_stdout
+        import io
+        report = dict(as_of=50,balance=0,payments=[dict(state="submitted",id="hidden")],
+                      external=[dict(state="uncertain",address="hidden")],
+                      renewal=dict(state="renewed",new_expiry=200),
+                      transport=dict(at=99,role="offline",status="hybrid",snr=0,frame_bytes=208))
+        buf = io.StringIO()
+        with patch("dashboard.read_side",side_effect=[report,None]), patch("ctl.time.time",return_value=100), \
+                patch("ctl.socket.socket",side_effect=AssertionError),redirect_stdout(buf):
+            main(["--reports"])
+        text = buf.getvalue()
+        for expected in ("A  offline  hybrid (1s ago)","0 sats (stale 50s ago)","208 B",
+                         "SNR 0 dB","recorded expiry 200","unresolved in report 2","B  no report"):
+            self.assertIn(expected,text)
+        self.assertNotIn("hidden",text)
+
     @classmethod
     def setUpClass(cls):
         cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Viewer)

@@ -19,9 +19,50 @@ import json
 import os
 import socket
 import sys
+import time
+
+
+def station_summary(side, report, now):
+    """Format public telemetry only. Link and wallet reports have independent ages."""
+    if not report:
+        return side.upper()+"  no report"
+    def number(value, suffix=""):
+        return str(value)+suffix if type(value) in (int,float) else "?"
+    def age(when, limit):
+        if type(when) is not int or now < when:
+            return "unknown age"
+        elapsed = now-when
+        return ("stale " if elapsed >= limit else "")+str(elapsed)+"s ago"
+    def label(value, allowed):
+        return value if value in allowed else "unknown"
+    link = report.get("transport") or {}
+    info = report.get("renewal") or {}
+    mode = label(link.get("role"),("offline","gateway","direct"))
+    status = label(link.get("status"),("hybrid","pairing","down"))
+    state = label(info.get("state"),("idle","submitting","pending","checking","renewed",
+                                     "rejected","review","abandoned","expired"))
+    unresolved = sum(p.get("state") in ("uncertain","submitted","recovering","sending","claiming")
+                     for group in ("payments","external") for p in report.get(group,[]))
+    return (f"{side.upper()}  {mode}  {status} ({age(link.get('at'),12)})"
+            f"  TX {number(link.get('tx_packets'))}  RX {number(link.get('rx_packets'))}"
+            f"  retries {number(link.get('retries'))}  reconnects {number(link.get('reconnects'))}"
+            f"  {number(link.get('frame_bytes'),' B')}  ACK window {number(link.get('ack_window'))}"
+            f"  {number(link.get('rssi'),' dBm')}  SNR {number(link.get('snr'),' dB')}\n"
+            f"   {number(report.get('balance'),' sats')} ({age(report.get('as_of'),16)})"
+            f"  pending round {number(report.get('pending_round'))}  renewal {state}"
+            f"  recorded expiry {number(info.get('new_expiry') or info.get('expiry'))}"
+            f"  unresolved in report {unresolved}")
 
 
 def main(args):
+    if args == ["--reports"]:
+        from dashboard import read_side
+        from routes import network, egress
+        print(network(),egress(),"| last reports only")
+        now = int(time.time())
+        for side in "ab":
+            print(station_summary(side,read_side(side),now))
+        return
     if not args or args == ["--help"]:
         print(__doc__)
         return

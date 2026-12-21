@@ -57,11 +57,14 @@ case "${1:-}" in
         printf '%s · %s (%s)\n' "$chain" "$profile" "$mode"
         exit 0 ;;
     doctor) exec python3 -B app/doctor.py ;;
+    status)
+        test "$#" -eq 1 || { echo "Usage: $0 status" >&2; exit 2; }
+        exec docker compose exec -T dashboard python3 -B - --reports < app/ctl.py ;;
     compose) shift; exec docker compose "$@" ;;
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | doctor | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|check-external|external [args...]" >&2
+    *) echo "Usage: $0 network | doctor | status | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|check-external|external [args...]" >&2
        exit 2 ;;
 esac
 shift
