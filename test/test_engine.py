@@ -38,7 +38,7 @@ class Pair(unittest.TestCase):
         from dashboard import read_side
         from station import export
         e=self.a
-        root=self.path.parent/"reports"
+        root=self.path/"reports"
         (root/"a").mkdir(parents=True)
         e.wallet.external_history.return_value={}
         e.publish=lambda:export(e,600)
