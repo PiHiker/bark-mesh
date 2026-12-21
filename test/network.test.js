@@ -76,6 +76,9 @@ test("route shows the configured group only for valid opt-in windows", () => {
   const link={...health,tx_packets:9,rx_packets:6,tx_bytes:1024,rx_bytes:512,rssi:-72,snr:0};
   assert.match(scope.stationHealth("a",link),/9 TX \/ 6 RX · 1.5 KiB · -72 dBm · SNR 0 dB/);
   assert.doesNotMatch(scope.stationHealth("a",{...link,rssi:null}),/dBm/);
+  assert.match(scope.stationHealth("b",{...link,protocol:3,oversized_frames:2}),
+    /BarkMesh v3 · 2 oversized · check frame sizes/);
+  assert.doesNotMatch(scope.stationHealth("a",{...link,oversized_frames:0}),/oversized/);
 });
 
 test("payment timing ends when both histories agree and excludes time awaiting approval", () => {

@@ -159,6 +159,7 @@ class MeshLink:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     ack_window=self.window, frame_bytes=FRAME_BYTES, protocol=self.protocol,
+                    oversized_frames=getattr(self.radio, "oversized_frames", 0),
                     rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     stage_since=self.stage_since,

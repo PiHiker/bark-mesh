@@ -18,6 +18,17 @@ class DoctorTests(unittest.TestCase):
         for version in (b"2.24.3", b"1.29.0", b"invalid"):
             self.assertFalse(doctor.version_ok(version))
 
+    def test_radio_profiles_validate_both_sizes_and_each_window(self):
+        a = {"environment": {}}
+        b = {"environment": {"BM_FRAME_BYTES":"208","BM_ACK_WINDOW":"2"}}
+        self.assertFalse(doctor.radio_profile_ok([a,b]))
+        a["environment"]["BM_FRAME_BYTES"] = "208"
+        self.assertTrue(doctor.radio_profile_ok([a,b]))
+        for key, value in (("BM_FRAME_BYTES","215"), ("BM_ACK_WINDOW","5"), ("BM_ACK_WINDOW","0")):
+            for station in (a,b):
+                with patch.dict(station["environment"], {key:value}), self.assertRaises(ValueError):
+                    doctor.radio_profile_ok([a,b])
+
     def test_pairing_check_does_not_print_input(self):
         def side(s, peer):
             return {"environment":{"OWN":s*8, "PIN":peer*64, "PEER":peer*8}}

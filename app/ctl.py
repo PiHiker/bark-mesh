@@ -48,6 +48,7 @@ def station_summary(side, report, now):
             f"  retries {number(link.get('retries'))}  reconnects {number(link.get('reconnects'))}"
             f"  protocol {number(link.get('protocol'))}"
             f"  {number(link.get('frame_bytes'),' B')}  ACK window {number(link.get('ack_window'))}"
+            f"  oversized RX {number(link.get('oversized_frames'))}"
             f"  {number(link.get('rssi'),' dBm')}  SNR {number(link.get('snr'),' dB')}\n"
             f"   {number(report.get('balance'),' sats')} ({age(report.get('as_of'),16)})"
             f"  pending round {number(report.get('pending_round'))}  renewal {state}"

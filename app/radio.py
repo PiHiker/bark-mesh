@@ -33,6 +33,8 @@ def directed(packet, own, peer, pin):
 
 
 class Radio:
+    oversized_frames = 0
+
     def __init__(self):
         from meshtastic.serial_interface import SerialInterface
         from meshtastic.protobuf import portnums_pb2
@@ -79,7 +81,10 @@ class Radio:
             if not self.ready() or not directed(packet, self.own, self.peer, self.pin):
                 return
             raw = d.get("payload")
-            if isinstance(raw, bytes) and raw.startswith(b"PQ2") and 16 <= len(raw) <= FRAME_BYTES:
+            if isinstance(raw, bytes) and raw.startswith(b"PQ2") and len(raw) >= 16:
+                if len(raw) > FRAME_BYTES:
+                    self.oversized_frames += 1
+                    return
                 self.events.put_nowait((raw, packet.get("rxRssi"), packet.get("rxSnr"), int(time.time())))
         except (ValueError, queue.Full):
             return

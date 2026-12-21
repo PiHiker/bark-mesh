@@ -125,7 +125,10 @@ function stationHealth(side, link) {
     ((link.tx_bytes+link.rx_bytes)/1024).toFixed(1)+" KiB":"";
   const signal=Number.isFinite(link.rssi) && Number.isFinite(link.snr)?
     " · "+link.rssi+" dBm · SNR "+link.snr+" dB":"";
-  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group;
+  const mismatch=Number.isSafeInteger(link.oversized_frames) && link.oversized_frames>0?
+    " · "+link.oversized_frames+" oversized · check frame sizes on both stations":"";
+  const protocol=[2,3].includes(link.protocol)?" · BarkMesh v"+link.protocol:"";
+  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+mismatch;
 }
 
 function showNetwork(state, status, data) {

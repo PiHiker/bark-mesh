@@ -31,6 +31,18 @@ def pair_ok(stations):
     return a["OWN"] == b["PEER"] and b["OWN"] == a["PEER"]
 
 
+def radio_profile_ok(stations):
+    # Use the same parsers as station startup, without opening the radios.
+    from radio import frame_bytes
+    from meshlink import ack_window
+    sizes = set()
+    for station in stations:
+        env = station["environment"]
+        sizes.add(frame_bytes(env.get("BM_FRAME_BYTES", "200")))
+        ack_window(env.get("BM_ACK_WINDOW", "1"))
+    return len(sizes) == 1
+
+
 def devices_ok(stations):
     paths = [Path(next(d["source"] for d in s["devices"] if d["target"] == "/dev/radio"))
              for s in stations]
@@ -116,6 +128,8 @@ def main():
         return False
     print("Network", chain)
     ok = check("Distinct station IDs and peer fingerprints", lambda: pair_ok(stations))
+    ok &= check("Matching BM_FRAME_BYTES (200 or 208) and valid BM_ACK_WINDOW (1–4)",
+                lambda: radio_profile_ok(stations))
     ok &= check("Two serial devices present", lambda: devices_ok(stations))
     root = Path("data" if chain=="signet" else "data/mainnet")/"transport"
     ok &= certificates(root)

@@ -119,6 +119,10 @@ class WireTest(unittest.TestCase):
                     self.assertTrue(radio.radio.sendData.call_args.kwargs["pkiEncrypted"])
                 else:
                     self.assertTrue(radio.events.empty())
+                    self.assertEqual(radio.oversized_frames,1)
+                    radio.receive({**packet,"viaMqtt":True,
+                                   "decoded":dict(packet["decoded"],payload=frame_data)},radio.radio)
+                    self.assertEqual(radio.oversized_frames,1)
                     with self.assertRaises(ValueError):
                         radio.send(frame_data)
         radio.pin = "1"*64
