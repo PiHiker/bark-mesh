@@ -228,6 +228,96 @@ class RelayTest(unittest.TestCase):
                 self.assertGreaterEqual(counts[i], relay.fragments(len(response)))
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_mesh_request_gateway_payment_and_receipt_after_reconnect(self):
+        """Real encrypted request and mailbox path, simulated Bark and Ark."""
+        from unittest.mock import patch
+        import arkrelay as relay
+        from bark import Bark
+        from engine import Engine
+        import grpc
+        from station import demo_command
+
+        address = "tark1" + "q"*126
+        destination = dict(type="ark", value=address)
+        sends, reads = [], []
+
+        def rpc(method):
+            def answer(payload, **kwargs):
+                reads.append((method, payload))
+                return b"fixture"
+            return answer
+
+        with patch.object(grpc, "secure_channel") as upstream, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
+            a, b, paired = self.managed_pair(relay.attach)
+            server, chain = relay.start(a, 17891, 17892)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            client = grpc.insecure_channel("127.0.0.1:17891")
+            self.addCleanup(client.close)
+
+            def wallet(incoming):
+                def call(path, body=None):
+                    if path == "wallet/ark-info":
+                        return {"network":"signet"}
+                    if path == "wallet/addresses/next" and incoming:
+                        return {"address":address}
+                    if path == "wallet/sync/mailbox" and incoming:
+                        meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
+                        client.unary_unary(relay.READ)(b"mailbox", metadata=meta, timeout=5)
+                        return {"checkpoint":len(reads)}
+                    if path == "wallet/parse-destination" and not incoming:
+                        self.assertEqual(body, {"destination":address})
+                        return {"options":[dict(kind="ark", errors=[])]}
+                    if path == "wallet/balance" and not incoming:
+                        return {"spendable_sat":100}
+                    if path == "wallet/send" and not incoming:
+                        sends.append(body)
+                        return {"movement_id":2}
+                    if path == "history?type=ark&value=" + address:
+                        # A notification with a different amount is insufficient.
+                        amount = 41 if incoming and len(reads) < 2 else 42
+                        key = "received_on" if incoming else "sent_to"
+                        return [{"id":3 if incoming else 2, "status":"successful",
+                                 key:[dict(destination=destination, amount_sat=amount)]}]
+                    self.fail("Unexpected fixture call " + path)
+                w = Bark()
+                w.call = call
+                return w
+
+            requester = Engine(":memory:", wallet(True), a)
+            payer = Engine(":memory:", wallet(False), b, gateway=True)
+            self.addCleanup(requester.db.close)
+            self.addCleanup(payer.db.close)
+            frames = a.current.radio.frames
+            start = len(frames)
+            ref = demo_command(requester, dict(action="request", value=42, nonce="1"*32))["id"]
+            request = b.events.get(timeout=2)
+            payer.receive(*request)
+            self.assertEqual(sum(packet[15] == 0 for packet in frames[start:]), 1)
+            self.assertFalse(any(address.encode() in packet for packet in frames[start:]))
+            self.assertFalse(sends)
+            self.assertEqual(payer.get(ref)["state"], "review")
+            with patch.object(b, "ready", return_value=False):
+                demo_command(payer, dict(action="approve", value=ref, nonce="2"*32))
+            self.assertEqual(payer.get(ref)["state"], "sent")
+            self.assertFalse(reads)
+            a.current.close()
+            paired(1)
+            payer.flush_notice()
+            requester.receive(*a.events.get(timeout=2))
+            self.assertEqual(requester.get(ref)["state"], "requested")
+            demo_command(requester, dict(action="check-receipt", value=ref, nonce="3"*32))
+            self.assertEqual(requester.get(ref)["state"], "received")
+            self.assertEqual(reads, [(relay.READ, b"mailbox")]*2)
+            payer.receive(*request)
+            with self.assertRaises(ValueError):
+                demo_command(payer, dict(action="approve", value=ref, nonce="4"*32))
+            self.assertEqual(sends, [dict(destination=address, amount_sat=42, method="ark")])
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_renewal_across_a_new_tls_session(self):
         """Simulate Bark and Ark around the real journal and radio relay."""
         from unittest.mock import patch, Mock
