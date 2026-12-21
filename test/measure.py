@@ -1,4 +1,5 @@
 """Offline size report. Use deterministic fixtures and count one unpadded TLS record."""
+import json
 from random import Random
 import arkrelay as rpc
 import protocol
@@ -50,6 +51,13 @@ def examples():
     op, packed = rpc.pack_chain(path, raw)
     assert rpc.unpack_chain(path, op, packed) == raw
     yield "Bitcoin block header", len(raw), len(packed)
+
+    path = b"/fee-estimates"
+    rates = {str(n): round(1 + 25/n, 3) for n in [*range(1,26), 144,504,1008]}
+    raw = rpc.HTTP_OK + json.dumps(rates, separators=(",",":")).encode()
+    op, packed = rpc.pack_chain(path, raw)
+    assert rpc.unpack_chain(path, op, packed) == raw
+    yield "Fee estimates", len(raw), len(packed)
 
 
 if __name__ == "__main__":

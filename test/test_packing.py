@@ -94,7 +94,7 @@ class PackingTests(unittest.TestCase):
         path = b"/block/" + b"0"*64 + b"/header"
         raw = r.HTTP_OK + bytes(range(80)).hex().encode()
         wire = r.pack_chain(path, raw)
-        self.assertEqual((wire[0], len(wire[1])), (r.PACKED_RESULT, 82))
+        self.assertEqual((wire[0], len(wire[1])), (r.PACKED_RESULT, 80))
         self.assertEqual(r.unpack_chain(path, *wire), raw)
         for literal in (raw.upper(), raw+b"\n", raw[:-1], b"\x01\x94"+raw[2:]):
             self.assertEqual(r.pack_chain(path, literal), (r.RESULT, literal))
@@ -104,6 +104,23 @@ class PackingTests(unittest.TestCase):
         for bad in (wire[1][:-1], wire[1]+b"x", bytes(82)):
             with self.assertRaises(ValueError):
                 r.unpack_chain(path, r.PACKED_RESULT, bad)
+
+    def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
+        r = self.relay
+        tx = b"/tx/" + b"a"*64
+        raw = r.HTTP_OK + b"0"*(r.LIMIT-2)
+        for path in (b"/fee-estimates", tx+b"/status", tx+b"/outspend/23"):
+            wire = r.pack_chain(path, raw)
+            self.assertEqual(wire[0], r.PACKED_RESULT)
+            self.assertEqual(r.unpack_chain(path, *wire), raw)
+            for plain in (raw[:153], b"\x01\x94"+raw[2:], r.HTTP_OK+Random(1).randbytes(500)):
+                self.assertEqual(r.pack_chain(path, plain), (r.RESULT, plain))
+            for bad in (wire[1][:-1], wire[1]+b"x", zlib.compress(raw)):
+                with self.assertRaises(ValueError):
+                    r.unpack_chain(path, r.PACKED_RESULT, bad)
+        self.assertEqual(r.pack_chain(tx+b"/raw", raw), (r.RESULT, raw))
+        with self.assertRaises(ValueError):
+            r.pack_chain(b"/fee-estimates", raw+b"x")
 
     def test_no_other_compression_context(self):
         for method in set(self.relay.METHODS) - set(self.relay.REGISTRATIONS):

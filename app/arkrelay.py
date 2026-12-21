@@ -301,6 +301,10 @@ def chain_get(path):
 HTTP_OK = struct.pack("!H", 200)
 
 
+def chain_json(path):
+    return path == b"/fee-estimates" or path.endswith(b"/status") or b"/outspend/" in path
+
+
 def pack_chain(path, response):
     """Only pack successful public reads. Leave raw transactions and errors alone."""
     if len(response) > LIMIT or not CHAIN.fullmatch(path):
@@ -308,16 +312,24 @@ def pack_chain(path, response):
     if response.startswith(HTTP_OK) and fragments(len(response)) > 1:
         body = response[2:]
         if path.endswith(b"/header") and re.fullmatch(b"[0-9a-f]{160}", body):
-            return PACKED_RESULT, HTTP_OK + bytes.fromhex(body.decode("ascii"))
+            return PACKED_RESULT, bytes.fromhex(body.decode("ascii"))
+        if chain_json(path):
+            # Each response gets a fresh dictionary. No shared state or reserialization.
+            packed = zlib.compress(body, 9)
+            if fragments(len(packed)) < fragments(len(response)):
+                return PACKED_RESULT, packed
     return RESULT, response
 
 
 def unpack_chain(path, op, response):
     if op == RESULT and len(response) <= LIMIT:
         return response
-    if (op == PACKED_RESULT and response.startswith(HTTP_OK) and CHAIN.fullmatch(path)
-            and path.endswith(b"/header") and len(response) == 82):
-        return HTTP_OK + response[2:].hex().encode("ascii")
+    # PACKED_RESULT implies HTTP 200 for chain reads. All other statuses stay literal.
+    if op == PACKED_RESULT and len(response) <= LIMIT and CHAIN.fullmatch(path):
+        if path.endswith(b"/header") and len(response) == 80:
+            return HTTP_OK + response.hex().encode("ascii")
+        if chain_json(path):
+            return HTTP_OK + inflate(response, LIMIT-2)
     raise ValueError("Invalid chain encoding")
 
 
