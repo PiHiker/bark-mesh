@@ -629,6 +629,89 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(sends, [dict(destination=address, amount_sat=42, method="ark")])
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_pay_both_ways_while_scheduled_then_reconcile_change_over_radio(self):
+        """Real paired TLS and radio queues with simulated wallet and upstream."""
+        import json
+        import grpc
+        from unittest.mock import patch
+        from engine import Engine
+        from preview import Wallet
+        from renewal import Renewal
+        import arkrelay as relay
+
+        clock = [int(time.time())]
+        ledger, plans, held, movements = [], [], [], []
+        current = ["original"]
+        def rpc(method):
+            def answer(payload, **kwargs):
+                self.assertEqual(method, relay.ARK+"SubmitRoundParticipation")
+                plans.append(json.loads(payload))
+                return b"accepted"
+            return answer
+
+        with patch.dict(os.environ, SIDE="a", LINK_MODE="hybrid", BM_NETWORK="signet"), patch.object(
+                grpc, "secure_channel") as upstream, patch.object(
+                relay, "checked_host", return_value="fixture.invalid"):
+            upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
+            a, b, paired = self.managed_pair(relay.attach, window=4)
+            server, chain = relay.start(a, 17891, 17892)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            client = grpc.insecure_channel("127.0.0.1:17891")
+            self.addCleanup(client.close)
+            wa, wb = Wallet("a", ledger), Wallet("c", ledger)
+            wa.initialized = True
+            def rest(path, body=None):
+                if path == "wallet/refresh/delegated/vtxos":
+                    meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
+                    result = client.unary_unary(relay.ARK+"SubmitRoundParticipation")(
+                        json.dumps(body).encode(), metadata=meta, timeout=5)
+                    self.assertEqual(result, b"accepted")
+                    held.append(dict(id=len(plans), scheduled_height=body["height"],
+                                     participation=dict(inputs=body["vtxos"]),
+                                     state="delegated-pending", status=dict(status="pending")))
+                    return held[-1]
+                coins = [dict(id=current[0], amount_sat=wa.balance(), expiry_height=200,
+                              state={"type":"spendable"})]
+                return {"bitcoin/tip":dict(tip_height=100), "wallet/vtxos":coins,
+                        "wallet/rounds":held, "history":movements}[path]
+            wa.call = rest
+            ea = Engine(":memory:",wa,a,lambda:clock[0])
+            eb = Engine(":memory:",wb,b,lambda:clock[0],gateway=True)
+            self.addCleanup(ea.db.close)
+            self.addCleanup(eb.db.close)
+            ea.renewal = job = Renewal(ea, automatic=True)
+            self.assertTrue(job.tick())
+            self.assertEqual(job.report()["state"], "scheduled")
+            def payment(payer, receiver, amount):
+                ref = payer.start("send", amount)
+                receiver.receive(*receiver.radio.events.get(timeout=3))
+                payer.receive(*payer.radio.events.get(timeout=3))
+                receiver.receive(*receiver.radio.events.get(timeout=3))
+                self.assertEqual(payer.get(ref)["state"], "sent")
+                self.assertEqual(receiver.get(ref)["state"], "received")
+            payment(ea, eb, 11)
+            self.assertEqual((wa.balance(),wb.balance()),(989,1011))
+            held.clear()
+            current[0] = "change"
+            movements.append(dict(status="successful",subsystem=dict(name="bark.arkoor",kind="send"),
+                                  input_vtxos=["original"]))
+            a.current.close()
+            paired(1)
+            payment(eb, ea, 7)
+            self.assertEqual((wa.balance(),wb.balance()),(996,1004))
+            clock[0] += 301
+            self.assertTrue(job.tick())
+            self.assertEqual(job.report()["state"], "changed")
+            clock[0] += 301
+            self.assertTrue(job.tick())
+            self.assertEqual(job.report()["state"], "scheduled")
+            self.assertEqual(plans,[{"vtxos":["original"],"height":176},
+                                    {"vtxos":["change"],"height":176}])
+            self.assertEqual(len(ledger),2)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_renewal_across_a_new_tls_session(self):
         self.renewal_flow("signet")
 
@@ -644,7 +727,13 @@ class RelayTest(unittest.TestCase):
         with patch.dict(os.environ,BM_NETWORK="mainnet"):
             self.renewal_flow("mainnet", window=4)
 
-    def renewal_flow(self, network, window=1):
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_scheduled_refresh_recovers_lost_submission_through_new_tls_session(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, BM_NETWORK="signet", SIDE="a", LINK_MODE="hybrid"):
+            self.renewal_flow("signet", window=4, automatic=True)
+
+    def renewal_flow(self, network, window=1, automatic=False):
         """Simulate Bark and Ark around the real journal and radio relay."""
         import http.client
         import json
@@ -665,10 +754,11 @@ class RelayTest(unittest.TestCase):
             return answer
 
         funding_path, _ = funding_fixture()
-        confirmed = False
+        confirmed = submitted = False
+        tip = 105
         def esplora(path):
             if path == b"/blocks/tip/height":
-                return relay.HTTP_OK + b"105"
+                return relay.HTTP_OK + str(tip).encode()
             if path == b"/block-height/100":
                 return relay.HTTP_OK + json.loads(funding_fixture(True)[1])["status"]["block_hash"].encode()
             self.assertEqual(path, funding_path)
@@ -700,12 +790,21 @@ class RelayTest(unittest.TestCase):
 
                 finished = False
                 def simulated_bark(path, body=None):
-                    nonlocal finished
+                    nonlocal finished, submitted
                     if path == "wallet/refresh/delegated/vtxos":
-                        self.assertEqual(body, {"vtxos":["old"]})
+                        expected = {"vtxos":["old"]}
+                        if automatic:
+                            expected["height"] = 136
+                        self.assertEqual(body, expected)
                         request("SubmitRoundParticipation")
+                        submitted = True
                         raise TimeoutError("Lost local reply after submission")
                     if path == "wallet/rounds":
+                        if not submitted:
+                            return []
+                        if automatic and tip < 136:
+                            return [dict(id=1, participation={"inputs":["old"]}, state="delegated-pending",
+                                         scheduled_height=136, status={"status":"pending"})]
                         self.assertEqual(request("RoundParticipationStatus"), b"simulated")
                         # Bark uses get_tx_info, which reads /tx/<id>, before forfeiting.
                         frames = b.current.radio.frames
@@ -737,24 +836,36 @@ class RelayTest(unittest.TestCase):
                 wallet.call = Mock(side_effect=simulated_bark)
                 engine = Engine(":memory:", wallet, a)
                 self.addCleanup(engine.db.close)
-                engine.renewal = job = Renewal(engine)
+                wallet.initialized = True
+                engine.renewal = job = Renewal(engine, automatic=automatic)
                 args = ["refresh","--delegate-all"]
                 if network == "mainnet":
                     with self.assertRaisesRegex(ValueError,"confirm-mainnet"):
                         command(engine,args)
                     self.assertFalse(calls)
                     args.append("--confirm-mainnet")
-                self.assertEqual(command(engine,args)["state"], "review")
+                if automatic:
+                    self.assertTrue(job.tick())
+                    self.assertEqual(job.report()["state"], "review")
+                else:
+                    self.assertEqual(command(engine,args)["state"], "review")
                 a.current.close()
                 paired(1)
+                if automatic:
+                    self.assertEqual(job.poll()["state"], "scheduled")
+                    self.assertEqual(job.report()["scheduled_height"],136)
+                    tip = 136
                 self.assertEqual(job.poll()["state"], "pending")
                 self.assertNotIn(relay.ARK+"ForfeitVtxos", calls)
                 confirmed = True
                 self.assertEqual(job.poll()["state"], "renewed")
                 self.assertEqual(job.report()["new_expiry"], 600)
-                self.assertEqual([c.args[0] for c in chain_reads.call_args_list],
-                                 [b"/blocks/tip/height", funding_path, funding_path,
-                                  b"/blocks/tip/height", b"/block-height/100", b"/blocks/tip/height"])
+                height_path = b"/blocks/tip/height"
+                expected_reads = [height_path, funding_path, funding_path,
+                                  height_path, b"/block-height/100", height_path]
+                if automatic:
+                    expected_reads[1:2] = [height_path, funding_path, height_path]
+                self.assertEqual([c.args[0] for c in chain_reads.call_args_list],expected_reads)
                 self.assertEqual(calls.count(relay.ARK+"SubmitRoundParticipation"), 1)
 
     def test_wrong_peer_fails_closed(self):
