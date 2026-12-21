@@ -136,6 +136,7 @@ function render() {
     if (!good && hybrid) updating=true;
     $(k).querySelector("small").textContent=good?sats(s.balance):
       Number.isFinite(s.balance)?"Last "+sats(s.balance):hybrid?"Updating…":"Stale";
+    if (s.pending_round>0) $(k).querySelector("small").textContent+=" · "+sats(s.pending_round)+" in a round";
     if (!good || !s.paired) ready=false;
   }
   $("lock").textContent=data.unlocked?"Lock":"Unlock";

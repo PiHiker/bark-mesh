@@ -40,6 +40,7 @@ function station(side, network) {
   byId(side).innerHTML = `<div class="station"><b class="${side}">${side.toUpperCase()}</b>${role}
     <span class="dot ${alive ? "ok":""}" title="${alive?"Current report":"Stale report"}"></span></div>
     <h2>${esc(name)}</h2><div class="amount">${num(s?.balance)} <small>sats</small></div>
+    ${s?.pending_round>0?`<div class="detail">${num(s.pending_round)} sats in a round</div>`:""}
     <div class="detail reportAge ${alive?"current":"delayed"}">${esc(report.label)}</div>
     <div class="detail" title="Recent BarkMesh transfers in sats, excluding faucet funding">Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
     ${outside?`<div class="detail">${esc(outside)}</div>`:""}
@@ -143,7 +144,7 @@ function render() {
   const rows = payments();
   const events = keys.flatMap(side=>(data[side]?.events||[]).map(e=>({...e,side}))).sort((a,b)=>b.at-a.at);
   const stats = [
-    ["Combined balance",alive && funded ? data.a.balance+data.b.balance : null,"sats"],
+    ["Combined spendable",alive && funded ? data.a.balance+data.b.balance : null,"sats"],
     ["Verified transfers",rows.filter(p=>p.done).length,""],
     ["Ready for pickup",rows.filter(p=>p[p.to]?.state === "available" && p.expires > data.now).length,""],
     ["Recent packets received",events.filter(e=>e.direction === "rx").length,""]
