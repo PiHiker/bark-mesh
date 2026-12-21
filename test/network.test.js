@@ -7,6 +7,17 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("elapsed time belongs only to the active Ark call",()=>{
+  const view={};
+  vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/progress.js"), "utf8"), view);
+  const link={stage:"register",stage_since:100};
+  assert.equal(view.stageElapsed(link,118)," · 18s");
+  assert.equal(view.stageElapsed(link,174)," · 1m 14s");
+  assert.equal(view.stageElapsed(link,80),"");
+  assert.equal(view.stageElapsed({...link,stage:null},174),"");
+  assert.equal(view.stageElapsed({stage:"chain"},174),"");
+});
+
 test("a wallet error ends startup even during the pairing grace period",()=>{
   const station={transport:{role:"offline"},events:[{at:5,event:"Station started"}]};
   assert.equal(scope.walletStarting(station,100),true);

@@ -102,7 +102,7 @@ class MeshLink:
         self.started = time.monotonic()
         self.signal = None, None
         self.setup_seconds = None
-        self.flight = self.stage = None
+        self.flight = self.stage = self.stage_since = None
         self.stats = {"tx_bytes": 0, "rx_bytes": 0, "tx_packets": 0, "rx_packets": 0}
         self.wire, wire = socket.socketpair()
         self.app, app = socket.socketpair()
@@ -156,6 +156,7 @@ class MeshLink:
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
                     ack_window=self.window, rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
+                    stage_since=self.stage_since,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
                     role="direct" if not self.relay else "offline" if self.side == "a" else "gateway")
 
@@ -390,6 +391,7 @@ class MeshLink:
             ident = secrets.randbelow(0xffffffff) + 1
             waiter = self.waiters[ident] = queue.Queue(1)
             try:
+                self.stage_since = int(time.time())
                 self.stage = stage
                 self.write(CALL, ident, body)
                 deadline = time.monotonic() + timeout
@@ -400,7 +402,7 @@ class MeshLink:
                         pass
                 raise TimeoutError("No relay response")
             finally:
-                self.stage = None
+                self.stage = self.stage_since = None
                 self.waiters.pop(ident, None)
 
 

@@ -238,7 +238,6 @@ class RelayTest(unittest.TestCase):
         with patch.object(grpc, "secure_channel") as channel, patch.object(
                 relay, "checked_host", return_value="fixture.invalid"):
             rpc = channel.return_value.__enter__.return_value.unary_unary.return_value
-            rpc.side_effect = answers
             a, b, paired = self.managed_pair(relay.attach)
             server, chain = relay.start(a, 17871, 17872)
             self.addCleanup(server.stop, 0)
@@ -248,6 +247,12 @@ class RelayTest(unittest.TestCase):
             def packets():
                 return sum(f[15] == 0 for f in b.current.radio.frames)
             counts = []
+            def answer(*args, **kwargs):
+                report = a.report()
+                self.assertEqual(report["stage"],"renew")
+                self.assertIsInstance(report["stage_since"],int)
+                return answers[len(counts)]
+            rpc.side_effect = answer
             with grpc.insecure_channel("127.0.0.1:17871") as c:
                 for i, expected in enumerate(answers):
                     if i == 3:
@@ -258,6 +263,7 @@ class RelayTest(unittest.TestCase):
                     result = c.unary_unary(relay.ROUND_STATUS)(query, metadata=meta, timeout=5)
                     self.assertEqual(result, expected)
                     self.assertEqual(rpc.call_args.args[0], query)
+                    self.assertIsNone(a.report()["stage_since"])
                     counts.append(packets()-start)
             self.assertEqual(rpc.call_count, 4)
             print("Synthetic round response data packets", counts)

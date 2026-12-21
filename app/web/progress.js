@@ -1,5 +1,12 @@
 "use strict";
 
+function stageElapsed(link, now) {
+  if (!link?.stage || !Number.isSafeInteger(link.stage_since) || !Number.isSafeInteger(now)) return "";
+  const s=now-link.stage_since;
+  if(s<1) return "";
+  return " · "+(s>=60 ? Math.floor(s/60)+"m "+s%60 : s)+"s";
+}
+
 // Always scope percentages to one radio record. A wallet transfer can use
 // several records and several calls whose number is unknown in advance.
 function showTransfer(box, data, submitting=false) {
@@ -23,7 +30,8 @@ function showTransfer(box, data, submitting=false) {
     f.total>=1 && f.total<=100 && f.acked>=0 && f.acked<=f.total && f.retries>=0 &&
     (f.acked<f.total || Math.abs(data.now-f.at)<5))
     .sort((a,b)=>Number(a.f.acked===a.f.total)-Number(b.f.acked===b.f.total) || b.f.at-a.f.at)[0];
-  const stage=links.find(t=>t?.stage)?.stage;
+  const active=links.find(t=>t?.stage);
+  const stage=active?.stage;
   const operation=Object.hasOwn(stages, stage) ? stages[stage] : "";
   box.hidden=!data || !(current || waiting || operation || recovering || submitting || confirming);
   if (box.hidden) return;
@@ -35,7 +43,7 @@ function showTransfer(box, data, submitting=false) {
   const bar=box.querySelector("progress");
   const phase=waiting ? "Pairing radios" : recovering ? "Recovering payment" :
     operation || (current ? "Radio transfer" : confirming ? "Checking wallet receipts" : "Waiting for station");
-  box.querySelector("b").textContent=phase;
+  box.querySelector("b").textContent=phase+(phase===operation?stageElapsed(active,data.now):"");
   let detail=waiting ? "Establishing a secure link…" : "Waiting for a response…";
   let percent="";
   if (current) {
