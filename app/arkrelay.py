@@ -98,8 +98,61 @@ def delta_commitment(method, key, digest):
     return hashlib.sha256(b"registration-delta-v1"+bytes([METHOD_CODE[method]])+key+digest).digest()
 
 
+def repeated_span(data, source):
+    """Find one long match in a registration dictionary or this message."""
+    # Probe just once. A miss costs one bounded search, even on random data.
+    # For a pair of outputs, look for a second copy of the first one's middle.
+    base = data if source is None else source
+    if min(len(data), len(base)) < 128:
+        return None
+    i = len(base)//(4 if source is None else 2)
+    j = data.find(base[i:i+32], i+32 if source is None else 0)
+    if j < 0:
+        return None
+
+    # Extend the anchor in both directions with bounded slice comparisons.
+    lo, hi = 0, min(i, j)
+    while lo < hi:
+        n = (lo+hi+1)//2
+        if data[j-n:j] == base[i-n:i]:
+            lo = n
+        else:
+            hi = n-1
+    start = j-lo
+    lo, hi = 32, min(len(base)-i, len(data)-j)
+    while lo < hi:
+        n = (lo+hi+1)//2
+        if data[j:j+n] == base[i:i+n]:
+            lo = n
+        else:
+            hi = n-1
+    end = j+lo
+    return (start, end) if end-start >= 128 else None
+
+
+def split_blocks(data, packed, overhead, source=None):
+    """Isolate a long match so adjacent random bytes can use stored blocks."""
+    count = fragments(len(packed)+overhead)
+    if count == 1:
+        return packed
+    span = repeated_span(data, source)
+    # Keep a short prefix in the match block. Never flush after the last byte.
+    cuts = [p for p in span or () if 32 < p < len(data)]
+    if not cuts:
+        return packed
+    options = {} if source is None else {"zdict": source}
+    encoder = zlib.compressobj(level=9, **options)
+    candidate = b""
+    start = 0
+    for end in cuts:
+        candidate += encoder.compress(data[start:end]) + encoder.flush(zlib.Z_BLOCK)
+        start = end
+    candidate += encoder.compress(data[start:]) + encoder.flush()
+    return candidate if fragments(len(candidate)+overhead) < count else packed
+
+
 def pack_outputs(data, overhead, source=None):
-    """Compare two zlib block sizes without adding another wire format."""
+    """Compare compatible DEFLATE encodings including the actual header."""
     # Short blocks can isolate new bytes from a repeated output history.
     # A dictionary already supplies that history, so try smaller blocks.
     options = {} if source is None else {"zdict": source}
@@ -110,12 +163,11 @@ def pack_outputs(data, overhead, source=None):
 
     standard = stream(8)
     count = fragments(len(standard)+overhead)
-    # A second pass only pays near a packet boundary. Restrict the
-    # search to the first 64 bytes of the final packet.
-    if count == 1 or fragments(len(standard)+overhead-64) == count:
-        return standard
-    alternate = stream(5 if source is None else 2)
-    return alternate if fragments(len(alternate)+overhead) < count else standard
+    if count > 1 and fragments(len(standard)+overhead-64) < count:
+        alternate = stream(5 if source is None else 2)
+        if fragments(len(alternate)+overhead) < count:
+            standard = alternate
+    return split_blocks(data, standard, overhead, source)
 
 
 class RecentRegistrations:

@@ -974,7 +974,7 @@ class PackingTests(unittest.TestCase):
         a, b = r.RecentRegistrations(), r.RecentRegistrations()
         for cache in (a,b):
             cache.remember(Outputs(vtxos=[source]).SerializeToString())
-        for chunk, length in ((184,67),(192,74)):
+        for chunk, length in ((184,67),(192,75)):
             with patch.object(r, "CHUNK", chunk):
                 raw = Outputs(vtxos=[source+tail[:length]]).SerializeToString()
                 for method in r.REGISTRATIONS:
@@ -985,6 +985,45 @@ class PackingTests(unittest.TestCase):
                     other = {"x-user-agent":"other/1.0","pver":"6"}
                     self.assertEqual(r.encode(method,raw,other,a,compact=True),
                                      r.encode(method,raw,other,a))
+
+    def test_split_deflate_preserves_dictionary_and_saves_a_registration_packet(self):
+        r = self.relay
+        for chunk, length in ((184,78),(192,85)):
+            before, after = self.boundary_outputs(length)
+            a, b = r.RecentRegistrations(), r.RecentRegistrations()
+            a.remember(before)
+            b.remember(before)
+            with patch.object(r, "CHUNK", chunk):
+                for method in r.REGISTRATIONS:
+                    def encode():
+                        return r.encode(method, after, self.meta, a, protocol=3, compact=True)
+                    with patch.object(r, "split_blocks", lambda data, packed, *args: packed):
+                        prior = encode()
+                    current = encode()
+                    self.assertEqual((r.fragments(len(prior)), r.fragments(len(current))), (2,1))
+                    for request in (prior, current):
+                        self.assertEqual(r.decode(request,b,protocol=3)[:2], (method,after))
+                    with self.assertRaises(ValueError):
+                        r.decode(current,r.RecentRegistrations(),protocol=3)
+                    with self.assertRaises(ValueError):
+                        r.decode(current[:-1],b,protocol=3)
+
+    def test_split_blocks_match_interior_and_keep_original_on_ties(self):
+        r = self.relay
+        rng = Random(917)
+        shared = rng.randbytes(2345)
+        base = rng.randbytes(192)+shared+rng.randbytes(321)
+        raw = rng.randbytes(128)+shared+rng.randbytes(336)
+        self.assertEqual(r.repeated_span(raw,base), (128,2473))
+        self.assertIsNone(r.repeated_span(b"x"*127,base))
+        self.assertIsNone(r.repeated_span(rng.randbytes(256),base))
+        self.assertIsNone(r.repeated_span(b"b"*90+b"a"*40+b"b"*90,b"a"*220))
+        self.assertEqual(r.repeated_span(shared+shared,None), (2345,4690))
+        with patch.object(r,"CHUNK",192):
+            same = zlib.compress(shared+shared,9)
+            self.assertIs(r.split_blocks(shared+shared, same, 0), same)
+            with patch.object(r,"repeated_span",side_effect=AssertionError):
+                self.assertEqual(r.split_blocks(raw,b"tiny",2), b"tiny")
 
     def test_alternate_deflate_saves_a_packet_at_both_frame_sizes(self):
         from vtxocache import Outputs
