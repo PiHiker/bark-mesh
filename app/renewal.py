@@ -278,6 +278,8 @@ class Renewal:
         row = self.row()
         if not row or row["state"] not in ACTIVE or self.e.now() < row["due"]:
             return False
+        if self.report().get("reason") == "transaction-too-large":
+            return False  # Resume only on an explicit operator check.
         try:
             self.poll()
         finally:

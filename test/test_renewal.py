@@ -157,6 +157,9 @@ class RenewalTests(unittest.TestCase):
         self.e.db.close()
         self.open()
         self.assertEqual(self.job.report()["reason"], "transaction-too-large")
+        self.time += 601
+        self.assertFalse(self.job.tick())
+        self.assertEqual(self.job.report()["reason"], "transaction-too-large")
         with self.assertRaisesRegex(ValueError, "active renewal"):
             self.e.check_spending()
         self.assertEqual(self.job.poll()["state"], "pending")
