@@ -1,6 +1,7 @@
 """Offline size report. Use deterministic fixtures and count one unpadded TLS record."""
 import json
 from random import Random
+from unittest.mock import Mock, patch
 import arkrelay as rpc
 import protocol
 from test_packing import PackingTests, funding_fixture, header_fixture
@@ -110,7 +111,37 @@ def examples():
         yield name, len(confirmed), len(wire[1])
 
 
+def tip_exchange():
+    height, block = b"123456", b"ab"*32
+    path = rpc.BLOCK_AT+height
+    replies = {rpc.TIP_HEIGHT:rpc.HTTP_OK+height,path:rpc.HTTP_OK+block}
+    link, reads = Mock(), rpc.TipReads()
+    wires = []
+    def send(request):
+        op, result = rpc.relay_chain(None, request[1:])
+        wires.extend((len(request),len(result)))
+        return op, result
+    link.call.side_effect = send
+    with patch.object(rpc,"chain_get",side_effect=replies.__getitem__) as upstream:
+        for _ in range(2):
+            wires.clear()
+            for query in replies:
+                result = reads.read(link,query)
+                if result is None:
+                    result = rpc.unpack_chain(query,*send(rpc.chain_query(link,query)[0]))
+                assert result == replies[query]
+        assert upstream.call_count == 4
+    return [n for q in replies for n in (len(q)+1,len(replies[q]))], wires
+
+
 if __name__ == "__main__":
     print("Message | Before (B) | After (B) | Minimum data fragments")
+    original, packed = tip_exchange()
+    print(f"Learned height and block ID | {sum(original)} | {sum(packed)} | "
+          f"{sum(map(rpc.fragments,original))} → {sum(map(rpc.fragments,packed))}")
     for name, before, after in examples():
         print(f"{name} | {before} | {after} | {rpc.fragments(before)} → {rpc.fragments(after)}")
+        original.append(before)
+        packed.append(after)
+    print(f"All synthetic examples | {sum(original)} | {sum(packed)} | "
+          f"{sum(map(rpc.fragments,original))} → {sum(map(rpc.fragments,packed))}")
