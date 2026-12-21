@@ -3,7 +3,7 @@
   python3 ctl.py status | sync | probe
   python3 ctl.py chat "short message"
   python3 ctl.py (gift | send | request) SATS [MINUTES]
-  python3 ctl.py (pickup | approve | resend) FULL_ID
+  python3 ctl.py (pickup | approve | resend | check-receipt) FULL_ID
   python3 ctl.py refresh-info | refresh --delegate-all | refresh-status
   python3 ctl.py refresh --abandon   (clear review only when all inputs are free)
 

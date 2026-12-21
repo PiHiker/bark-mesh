@@ -49,7 +49,7 @@ def snapshot(e, balance, full=False):
             p["state"] = "recovering"
         if not full:
             p["id"] = p["id"][:8]
-        if p["expires"] <= now and p["state"] in ("offered", "available", "review"):
+        if p["expires"] <= now and p["state"] in ("offered", "available", "review", "requested"):
             p["state"] = "expired"
         transfers.append(p)
     events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
@@ -98,7 +98,7 @@ def command(e, args):
             return e.renewal.poll()
         case [("gift" | "send" | "request") as kind, amount, *ttl] if len(ttl) <= 1:
             return {"id": e.start(kind, int(amount), int(ttl[0]) if ttl else 15)}
-        case [("pickup" | "approve" | "resend") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
+        case [("pickup" | "approve" | "resend" | "check-receipt") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
             e.action(action, ident)
         case _:
             raise ValueError("See ctl.py --help")
@@ -128,7 +128,7 @@ def demo_command(e, request):
     action, value, nonce = request["action"], request["value"], request["nonce"]
     if not isinstance(nonce, str) or not re.fullmatch("[0-9a-f]{32}", nonce):
         raise ValueError("Missing action ID")
-    if not e.radio.ready():
+    if not e.radio.ready() and not (action == "approve" and e.gateway):
         raise ValueError("Radio unavailable")
     if action in ("gift", "send", "request") and type(value) is int and 1 <= value <= 100:
         args = [action, str(value)]
@@ -138,14 +138,19 @@ def demo_command(e, request):
         args = ["refresh", "--delegate-all"]
     elif action in ("refresh-info", "refresh-status") and value is None:
         args = [action]
-    elif action in ("approve", "pickup") and isinstance(value, str):
+    elif action in ("approve", "pickup", "check-receipt", "resend-request") and isinstance(value, str):
         row = e.get(value)
         if not row or row["sats"] > 100:
             raise ValueError("Outside demo limit")
-        args = [action, value]
+        if action == "resend-request":
+            if row["kind"] != "request" or row["role"] != "receive" or row["state"] != "requested":
+                raise ValueError("Only waiting requests can be resent")
+            args = ["resend", value]
+        else:
+            args = [action, value]
     else:
         raise ValueError("Demo limit is 1–100 sats")
-    if network() == "mainnet" and args[0] in ("gift", "send", "approve", "refresh"):
+    if network() == "mainnet" and args[0] in ("gift", "send", "approve", "refresh", "resend"):
         if confirm != "MAINNET":
             raise ValueError("Confirm real bitcoin on Mainnet")
         args.append("--confirm-mainnet")
@@ -206,13 +211,13 @@ def run():
                              arkrelay.attach if relay else lambda link: None, relay=relay)
     threading.Thread(target=relay_stats, args=(radio,), daemon=True).start()
     servers = arkrelay.start(radio) if offline else None
-    e = Engine("/state/lab.sqlite", Bark(), radio)
+    e = Engine("/state/lab.sqlite", Bark(), radio, gateway=relay and os.environ["SIDE"] == "b")
     bind_pair(e)
     e.renewal = Renewal(e)
     e.record("Station started")
     balance = None
     recovery = Recovery(e, lambda: export(e, balance)) if offline else None
-    refresh_at = export_at = sync_at = 0
+    refresh_at = export_at = sync_at = notice_at = 0
     with selectors.DefaultSelector() as listeners:
         for path in (CONTROL, "/report/demo.sock"):
             Path(path).unlink(missing_ok=True)
@@ -238,6 +243,9 @@ def run():
                     control(e, client, selected.data)
                 export_at = refresh_at = 0
             now = time.monotonic()
+            if now >= notice_at:
+                e.flush_notice()
+                notice_at = now + 15
             try:
                 if e.renewal.tick():
                     export_at = refresh_at = 0

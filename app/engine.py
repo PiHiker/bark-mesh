@@ -7,7 +7,7 @@ from routes import wire_prefix
 
 
 class Engine:
-    def __init__(self, path, wallet, radio, clock=time.time):
+    def __init__(self, path, wallet, radio, clock=time.time, *, gateway=False):
         self.db = sqlite3.connect(path, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -16,6 +16,12 @@ class Engine:
                 address TEXT, state TEXT, movement INTEGER, updated INTEGER);
             CREATE UNIQUE INDEX IF NOT EXISTS destinations ON payments(address)
                 WHERE address != '';
+            CREATE TABLE IF NOT EXISTS request_notices (id TEXT PRIMARY KEY);
+            CREATE TRIGGER IF NOT EXISTS queue_request_notice AFTER UPDATE OF state ON payments
+                WHEN NEW.kind='request' AND NEW.role='pay' AND NEW.state='sent' AND OLD.state!='sent'
+                BEGIN
+                    INSERT OR IGNORE INTO request_notices VALUES (NEW.id);
+                END;
             CREATE TABLE IF NOT EXISTS log (
                 at INTEGER, direction TEXT, event TEXT, ref TEXT, bytes INTEGER,
                 rssi REAL, snr REAL);
@@ -24,6 +30,7 @@ class Engine:
         """)
         self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
         self.wallet, self.radio, self.clock = wallet, radio, clock
+        self.gateway = gateway
         self.recovering = set()
         self.challenge = None
         self.last_reply = 0
@@ -83,13 +90,14 @@ class Engine:
         if not self.radio.ready():
             raise ValueError("Pair the radios first")
         ident = secrets.token_hex(16)
-        exp = self.now() + 60 * minutes
         if kind == "request":
             addr, role, state = self.wallet.address(), "receive", "requested"
         else:
             if self.available() < sats:
                 raise ValueError("Insufficient available balance")
             addr, role, state = "", "pay", "offered"
+        # Getting the address can involve a slow round trip over radio.
+        exp = self.now() + 60 * minutes
         packet = frame(START[kind], ident, sats, exp, addr)
         self.add(ident, kind, role, sats, exp, addr, state)
         self.transmit(packet)
@@ -97,6 +105,12 @@ class Engine:
 
     def action(self, name, ident):
         p = self.get(ident)
+        if (name == "check-receipt" and p and p["kind"] == "request"
+                and p["role"] == "receive" and p["state"] == "requested"):
+            # The payer may have paid before expiry while we were away.
+            self.wallet.sync()
+            self.reconcile(p)
+            return
         if not p or p["expires"] <= self.now():
             raise ValueError("Unknown or expired payment")
         if name == "pickup" and p["state"] == "available":
@@ -104,7 +118,9 @@ class Engine:
             msg = frame("C", ident, p["sats"], p["expires"], address)
             self.change(ident, "claiming", address)
             self.transmit(msg)
-        elif name == "approve" and p["state"] == "review":
+        elif name == "approve" and p["state"] == "review" and p["kind"] == "request":
+            if not self.gateway and not self.radio.ready():
+                raise ValueError("Radio unavailable")
             if self.available() < p["sats"]:
                 raise ValueError("Insufficient available balance")
             self.pay(p, p["address"])
@@ -120,8 +136,11 @@ class Engine:
         ident = p["id"]
         if p["role"] != "pay" or p["state"] not in ("offered", "review"):
             raise ValueError("Payment not authorized")
+        delivered = p["kind"] == "request" and p["state"] == "review" and address == p["address"]
+        if p["kind"] == "request" and not delivered:
+            raise ValueError("Request destination changed")
         self.wallet.check(address)
-        if self.now() >= p["expires"] or not self.radio.ready():
+        if self.now() >= p["expires"] or not (self.radio.ready() or self.gateway and delivered):
             raise ValueError("Expired or disconnected")
         # SQLite autocommit makes the reservation durable before calling Barkd.
         changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?
@@ -153,8 +172,26 @@ class Engine:
         else:
             self.change(p["id"], "sent", movement=move)
             self.record("Send verified", p["id"])
-            if self.now() < p["expires"]:
+            if p["kind"] == "request":
+                self.flush_notice()
+            elif self.now() < p["expires"]:
                 self.transmit(frame("S", p["id"], p["sats"], p["expires"]))
+
+    def flush_notice(self):
+        """Retry only a receipt hint. The debit is already durable and verified."""
+        self.db.execute("""DELETE FROM request_notices WHERE EXISTS
+            (SELECT 1 FROM payments WHERE payments.id=request_notices.id AND expires<=?)""",
+            (self.now(),))
+        if not self.radio.ready():
+            return
+        p = self.db.execute("""SELECT p.* FROM request_notices n JOIN payments p USING(id)
+            WHERE p.state='sent' ORDER BY n.rowid LIMIT 1""").fetchone()
+        if p:
+            try:
+                self.transmit(frame("S", p["id"], p["sats"], p["expires"]))
+            except OSError:
+                return  # A reconnect can interrupt the local TLS socket write.
+            self.db.execute("DELETE FROM request_notices WHERE id=?", (p["id"],))
 
     def sync(self):
         self.wallet.sync()
@@ -210,7 +247,8 @@ class Engine:
             else:
                 raise ValueError("No matching local payment")
             return
-        if (amount, exp) != (p["sats"], p["expires"]):
+        if ((amount, exp) != (p["sats"], p["expires"]) or
+                (op == "R" and (p["kind"] != "request" or addr != p["address"]))):
             raise ValueError("Terms changed")
         if (op == "S" and p["role"] == "receive" and p["address"]
                 and p["state"] in ("requested", "claiming", "waiting")):
