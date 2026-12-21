@@ -412,6 +412,8 @@ class RelayTest(unittest.TestCase):
                         sends.append(body)
                         return {"movement_id":2}
                     if path == "history?type=ark&value=" + address:
+                        if not incoming and not sends:
+                            return []
                         # A notification with a different amount is insufficient.
                         amount = 41 if incoming and len(reads) < 2 else 42
                         key = "received_on" if incoming else "sent_to"
