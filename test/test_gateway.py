@@ -229,6 +229,15 @@ class RelayTest(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_mesh_request_gateway_payment_and_receipt_after_reconnect(self):
+        self.request_flow("signet")
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_simulated_mainnet_request_requires_confirmation_after_disconnect(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            self.request_flow("mainnet")
+
+    def request_flow(self, network):
         """Real encrypted request and mailbox path, simulated Bark and Ark."""
         from unittest.mock import patch
         import arkrelay as relay
@@ -237,7 +246,8 @@ class RelayTest(unittest.TestCase):
         import grpc
         from station import demo_command
 
-        address = "tark1" + "q"*126
+        mainnet = network == "mainnet"
+        address = ("ark1" if mainnet else "tark1") + "q"*126
         destination = dict(type="ark", value=address)
         sends, reads = [], []
 
@@ -261,7 +271,7 @@ class RelayTest(unittest.TestCase):
             def wallet(incoming):
                 def call(path, body=None):
                     if path == "wallet/ark-info":
-                        return {"network":"signet"}
+                        return {"network":"bitcoin" if mainnet else "signet"}
                     if path == "wallet/addresses/next" and incoming:
                         return {"address":address}
                     if path == "wallet/sync/mailbox" and incoming:
@@ -293,7 +303,7 @@ class RelayTest(unittest.TestCase):
             self.addCleanup(payer.db.close)
             frames = a.current.radio.frames
             start = len(frames)
-            ref = demo_command(requester, dict(action="request", value=42, nonce="1"*32))["id"]
+            ref = demo_command(requester, dict(action="request", value=42, network=network, nonce="1"*32))["id"]
             request = b.events.get(timeout=2)
             payer.receive(*request)
             self.assertEqual(sum(packet[15] == 0 for packet in frames[start:]), 1)
@@ -301,7 +311,13 @@ class RelayTest(unittest.TestCase):
             self.assertFalse(sends)
             self.assertEqual(payer.get(ref)["state"], "review")
             with patch.object(b, "ready", return_value=False):
-                demo_command(payer, dict(action="approve", value=ref, nonce="2"*32))
+                approval = dict(action="approve", value=ref, nonce="2"*32,network=network)
+                if mainnet:
+                    with self.assertRaisesRegex(ValueError,"Confirm real bitcoin"):
+                        demo_command(payer,approval)
+                    self.assertFalse(sends)
+                    approval["confirm"] = "MAINNET"
+                demo_command(payer,approval)
             self.assertEqual(payer.get(ref)["state"], "sent")
             self.assertFalse(reads)
             a.current.close()
@@ -309,16 +325,25 @@ class RelayTest(unittest.TestCase):
             payer.flush_notice()
             requester.receive(*a.events.get(timeout=2))
             self.assertEqual(requester.get(ref)["state"], "requested")
-            demo_command(requester, dict(action="check-receipt", value=ref, nonce="3"*32))
+            demo_command(requester, dict(action="check-receipt", value=ref, network=network, nonce="3"*32))
             self.assertEqual(requester.get(ref)["state"], "received")
             self.assertEqual(reads, [(relay.READ, b"mailbox")]*2)
             payer.receive(*request)
             with self.assertRaises(ValueError):
-                demo_command(payer, dict(action="approve", value=ref, nonce="4"*32))
+                demo_command(payer, dict(approval, nonce="4"*32))
             self.assertEqual(sends, [dict(destination=address, amount_sat=42, method="ark")])
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_renewal_across_a_new_tls_session(self):
+        self.renewal_flow("signet")
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_simulated_mainnet_renewal_waits_for_approval_and_confirmation(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            self.renewal_flow("mainnet")
+
+    def renewal_flow(self, network):
         """Simulate Bark and Ark around the real journal and radio relay."""
         import http.client
         import json
@@ -327,6 +352,7 @@ class RelayTest(unittest.TestCase):
         from bark import Bark
         from engine import Engine
         from renewal import Renewal
+        from station import command
         import arkrelay as relay
         import grpc
 
@@ -399,7 +425,7 @@ class RelayTest(unittest.TestCase):
                         return {"tip_height":read(b"/blocks/tip/height")}
                     movement = dict(status="successful", subsystem=dict(name="bark.round", kind="refresh"),
                                     input_vtxos=["old"], output_vtxos=["new"])
-                    return {"wallet/ark-info":{"network":"signet"},
+                    return {"wallet/ark-info":{"network":"bitcoin" if network=="mainnet" else "signet"},
                             "wallet/vtxos":[dict(id="new" if finished else "old", amount_sat=500,
                                                  expiry_height=600 if finished else 160,
                                                  state={"type":"spendable"})],
@@ -409,8 +435,14 @@ class RelayTest(unittest.TestCase):
                 wallet.call = Mock(side_effect=simulated_bark)
                 engine = Engine(":memory:", wallet, a)
                 self.addCleanup(engine.db.close)
-                job = Renewal(engine)
-                self.assertEqual(job.start()["state"], "review")
+                engine.renewal = job = Renewal(engine)
+                args = ["refresh","--delegate-all"]
+                if network == "mainnet":
+                    with self.assertRaisesRegex(ValueError,"confirm-mainnet"):
+                        command(engine,args)
+                    self.assertFalse(calls)
+                    args.append("--confirm-mainnet")
+                self.assertEqual(command(engine,args)["state"], "review")
                 a.current.close()
                 paired(1)
                 self.assertEqual(job.poll()["state"], "pending")
