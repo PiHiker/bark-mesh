@@ -14,7 +14,7 @@ import zlib
 
 import grpc
 
-from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, LIMIT, CHUNK, MESSAGE, ReconnectingLink
+from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, FRESH_RESULT, LIMIT, CHUNK, MESSAGE, ReconnectingLink
 from vtxocache import IncomingOutputs, output_list
 from routes import checked_host, network
 
@@ -374,6 +374,12 @@ def status_reply(response, digest, cached):
     if len(response) > LIMIT:
         raise ValueError("Oversize round status")
     if digest is None:
+        # A first poll cannot refer to earlier replies. Use an independent
+        # stream only if it removes a packet, including after a reconnect.
+        if fragments(len(response)) > 1:
+            packed = pack_fresh(response)
+            if fragments(len(packed)) < fragments(len(response)):
+                return FRESH_RESULT, packed
         return RESULT, response
     # Preserve exact matches from older clients. Never send them a delta.
     if digest in (hashlib.sha256(response).digest(), status_digest(response)):
@@ -391,6 +397,8 @@ def restore_status(op, data, previous):
         raise ValueError("Oversize round status")
     if op == RESULT:
         return data
+    if op == FRESH_RESULT and previous is None:
+        return unpack_fresh(data, LIMIT)
     if previous and op == UNCHANGED and not data:
         return previous
     if previous and op == PACKED_RESULT and len(data) > 32:

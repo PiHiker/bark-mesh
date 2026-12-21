@@ -71,6 +71,10 @@ def examples():
     assert rpc.decode(packed,history)[1]==after
     yield "Raw registration delta", len(history.delta(after))+14, len(packed)
 
+    cold = bytes(range(256))*12
+    op, packed = rpc.status_reply(cold,None,None)
+    assert rpc.restore_status(op,packed,None)==cold
+    yield "First round status with repeating bytes",len(cold),len(packed)
     previous = Random(14).randbytes(3036)
     changed = previous[:-1]+bytes([previous[-1]^1])
     op, packed = rpc.status_reply(changed,rpc.status_digest(previous),(float("inf"),previous))

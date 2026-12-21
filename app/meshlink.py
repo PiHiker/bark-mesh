@@ -19,6 +19,7 @@ MESSAGE = struct.Struct("!BII")
 LIMIT = 16384
 CHAT, CALL, RESULT, FAILURE, PACKED_RESULT, COMPACT = range(6)
 UNCHANGED = 6
+FRESH_RESULT = 7
 # TLS 1.3 header, inner content type and AEAD tag on an unpadded record.
 SINGLE = CHUNK - MESSAGE.size - 22
 # Window data carries (count - 1, index) in the low four bits. An ACK
@@ -371,7 +372,8 @@ class MeshLink:
                 self.enqueue(unpack_message(body))
             elif self.relay and self.side == "b" and op == CALL and ident:
                 self.calls.put_nowait((ident, body))
-            elif self.relay and self.side == "a" and op in (RESULT, FAILURE, PACKED_RESULT, UNCHANGED) and ident:
+            elif self.relay and self.side == "a" and op in (
+                    RESULT, FAILURE, PACKED_RESULT, UNCHANGED, FRESH_RESULT) and ident:
                 waiter = self.waiters.get(ident)
                 if waiter is not None:
                     waiter.put_nowait((op, body))

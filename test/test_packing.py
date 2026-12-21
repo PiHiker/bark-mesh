@@ -101,6 +101,19 @@ class PackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.decode_call(bytes([r.CONDITIONAL_STATUS])+bytes(33), None)
 
+    def test_first_round_status_is_bounded_and_independent(self):
+        r = self.relay
+        raw = bytes(range(256))*12
+        op, wire = r.status_reply(raw,None,None)
+        self.assertEqual((op,r.fragments(len(wire))),(r.FRESH_RESULT,2))
+        self.assertEqual(r.restore_status(op,wire,None),raw)
+        for bad,base in ((wire,b"prior"),(wire[:-1],None),(wire+b"x",None),
+                         (r.pack_fresh(bytes(r.LIMIT+1)),None)):
+            with self.assertRaises(ValueError):
+                r.restore_status(op,bad,base)
+        for plain in (bytes(151),Random(222).randbytes(3072)):
+            self.assertEqual(r.status_reply(plain,None,None),(r.RESULT,plain))
+
     def test_changed_status_bounded_delta_and_fallback(self):
         import hashlib, time
         r = self.relay

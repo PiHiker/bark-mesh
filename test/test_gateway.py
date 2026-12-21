@@ -295,7 +295,8 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(counts[1], 1)
             self.assertEqual(counts[2], 1)
             for i in (0, 3):
-                self.assertGreaterEqual(counts[i], relay.fragments(len(response)))
+                self.assertGreaterEqual(counts[i], relay.fragments(len(relay.pack_fresh(response))))
+                self.assertLess(counts[i], relay.fragments(len(response)))
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_mesh_request_gateway_payment_and_receipt_after_reconnect(self):
