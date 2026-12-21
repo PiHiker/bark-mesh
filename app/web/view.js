@@ -74,7 +74,22 @@ function payments() {
   });
 }
 
+function externalTransfer(p) {
+  const incoming=p.role==="receive";
+  const side=`<b class="${p.side}">${p.side.toUpperCase()}</b>`;
+  const done=p.state===(incoming?"received":"sent");
+  const label=done?(incoming?"Received":"Debit verified"):
+    p.state==="waiting"?"Awaiting credit":states[p.state] || "Check history";
+  return `<div class="row">
+    <span class="type"><i class="${incoming?"request":"send"}">${icon(incoming?"request":"send")}</i>External Ark</span>
+    <span class="route">${incoming?"Ark → "+side:side+" → Ark"}</span>
+    <span class="value">${num(p.sats)} <small>sats</small></span>
+    <span class="pill ${done?"ok":""}">${done?icon("check"):""}${esc(label)}</span>
+    <span class="time" title="${stamp(p.updated)}">${time(p.updated)}</span></div>`;
+}
+
 function transfer(p) {
+  if (p.kind==="external") return externalTransfer(p);
   const badge = side => `<b class="${side}">${side.toUpperCase()}</b>`;
   const open = expanded === p.id;
   const detail = side => {
@@ -151,7 +166,8 @@ function render() {
   ];
   byId("summary").innerHTML = stats.map(([label,value,unit])=>
     `<div class="metric">${label}<b>${num(value)} <small>${unit}</small></b></div>`).join("");
-  entries(rows,events);
+  const external=keys.flatMap(side=>(data[side]?.external||[]).map(p=>({...p,side,kind:"external"})));
+  entries([...rows,...external].sort((a,b)=>b.updated-a.updated),events);
   byId("updated").textContent = "Updated " + time(data.now);
 }
 
