@@ -1,0 +1,217 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const other = side => side === "a" ? "b" : "a";
+const esc = text => String(text).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
+const sats = n => (Number.isFinite(n) ? n.toLocaleString("en-US") : "—")+" sats";
+const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const label = k => "Station "+k.toUpperCase();
+const drafts = {a:"",b:""};
+const icons = {send:"Direct send",gift:"Gift",request:"Request"};
+const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.toString(16).padStart(2,"0")).join("");
+let data, side="a", mode, pending, busy=false, online=false, lastView="", version=0, notice="", until=0;
+
+function tell(message) {
+  notice=message;
+  until=Date.now()+5000;
+  $("note").textContent=message;
+}
+function switchTo(k) {
+  if (busy || !data) return;
+  drafts[side]=$("body").value;
+  side=k;
+  $("body").value=drafts[k];
+  lastView="";
+  until=0;
+  render();
+}
+function line(mine,at,html,detail) {
+  const who = mine ? "You" : label(other(side));
+  return `<div class="line ${mine?"mine":""}"><div class="bubble">${html}</div><small>${esc(who)} · ${clock(at)} · ${esc(detail)}</small></div>`;
+}
+function payment(p,peer) {
+  if (!Object.hasOwn(icons,p.kind) || !/^[a-f0-9]{8}([a-f0-9]{24})?$/.test(p.id)) return "";
+  const me = p.role==="pay";
+  const mine = p.kind==="request" ? !me : me;
+  const match=peer.payments.find(x=>x.id===p.id && x.sats===p.sats && x.kind===p.kind &&
+    x.expires===p.expires && x.role!==p.role);
+  const verified = (me ? p : match)?.state==="sent" && (me ? match : p)?.state==="received";
+  const names={offered:"On the way",available:"Ready for pickup",review:"Needs approval",
+    requested:"Awaiting approval",claiming:"Picking up",waiting:"Waiting for payment",
+    submitted:"Checking receipt",sending:"Sending",received:"Received",sent:"Sent",
+    recovering:"Checking original payment…",uncertain:"Check Monitor",expired:"Expired"};
+  let status = verified ? "✓ Verified" : names[p.state] || "Pending";
+  if (match?.state==="recovering") status=names.recovering;
+  let action="";
+  if (!verified && p.expires>data.now && p.sats<=100) {
+    if (p.state==="available" || p.state==="review") {
+      const pickup=p.state==="available";
+      action=`<button data-id="${p.id}" data-op="${pickup?"pickup":"approve"}">${pickup?"Pick up gift":"Review request"}</button>`;
+    } else if (["available","review"].includes(match?.state) && mine) {
+      status = match.state==="review" ? "Waiting for approval" : "Ready for pickup";
+      action=`<button data-op="switch">Switch to ${esc(label(other(side)))} →</button>`;
+    }
+  }
+  const desc = verified ? (me ? "Sent":"Received")+(p.kind==="gift"?" gift":p.kind==="request"?" · Request":"") : icons[p.kind];
+  const card=`<div class="pay"><i class="${p.kind}"><svg><use href="#i-${p.kind}"/></svg></i><b>${sats(p.sats)}</b><span>${desc}</span>${action}</div>`;
+  return line(mine,p.updated,card,status);
+}
+function render() {
+  if (!data) return;
+  const submitting=busy && $("dialog").open && mode!=="pair";
+  showTransfer($("transfer"), online && !submitting ? data : null);
+  showTransfer($("pendingTransfer"), online && submitting ? data : null, submitting);
+  const network=networkState(data,online);
+  showNetwork(network,$("link"));
+  const hybrid=network.hybrid;
+  let ready=network.connected, updating=false;
+  for (const k of ["a","b"]) {
+    const s=data[k];
+    $(k).setAttribute("aria-pressed",k===side);
+    $(k).querySelector("span").textContent=label(k);
+    $(k).querySelector("em").textContent=network[k];
+    const good=online && s.as_of && Math.abs(s.as_of-data.now)<16;
+    if (!good && hybrid) updating=true;
+    $(k).querySelector("small").textContent=good?sats(s.balance):hybrid?"Updating…":"Stale";
+    if (!good || !s.paired) ready=false;
+  }
+  $("lock").textContent=data.unlocked?"Lock":"Unlock";
+  $("body").placeholder="Message "+label(other(side));
+  const own=data[side], peer=data[other(side)];
+  const items=own.payments.map(p=>({at:p.updated,html:payment(p,peer)}));
+  for (const m of own.messages||[]) {
+    const mine=m.direction==="tx";
+    const delivered=peer.messages?.some(n=>n.direction==="rx" && n.id===m.id && n.body===m.body);
+    items.push({at:m.at,html:line(mine,m.at,esc(m.body),mine?(delivered?"Delivered":"Sent to radio"):"Received")});
+  }
+  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message or a Signet gift to get started.</div>';
+  const thread=$("thread");
+  if (html!==lastView) {
+    const bottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<70 || !lastView;
+    thread.innerHTML=html;
+    lastView=html;
+    if (bottom) thread.scrollTop=thread.scrollHeight;
+  }
+  $("note").textContent=!online?"Reconnecting…":updating && $("transfer").hidden?"Radio link active. Waiting for wallet updates…":
+    busy?"Sending to station…":Date.now()<until?notice:
+    !data.unlocked?"Unlock to chat and try Signet payments.":!ready?"Check the stations in Monitor.":"";
+}
+async function refresh() {
+  const n=++version;
+  try {
+    const r=await fetch("/api/demo",{signal:AbortSignal.timeout(6000)});
+    if(!r.ok) throw Error();
+    const next=await r.json();
+    if(n!==version) return;
+    if (data?.unlocked && !next.unlocked) {
+      drafts.a=drafts.b=$("body").value="";
+      $("dialog").close();
+    }
+    data=next; online=true;
+  } catch {
+    if(n!==version) return;
+    online=false;
+    if (!data) $("link").textContent="Offline";
+  }
+  render();
+}
+async function post(path,body) {
+  let result;
+  try {
+    const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify(body),signal:AbortSignal.timeout(620000)});
+    result=await r.json();
+    if(!r.ok && !result.error) throw Error();
+  } catch {
+    throw Error("No reply. Check Monitor before trying again.");
+  }
+  if (result.error) throw Error(result.error);
+}
+function openDialog(action, payment=null) {
+  if (!online || !data || busy) return;
+  mode=data.unlocked?action:"pair";
+  pending=payment;
+  const pair=mode==="pair", peer=label(other(side));
+  const amount=["gift","send","request"].includes(mode);
+  const titles={pair:"Unlock demo",send:"Send to "+peer,request:"Request from "+peer,gift:"Gift to "+peer,
+    pickup:"Pick up gift",approve:"Pay "+peer+"?"};
+  const hints={pair:"Enter the one-use code from ./bm demo on the VM. This browser controls both test stations for one hour.",
+    send:"Pay from "+label(side)+" over Ark. Choose 1–100 Signet sats.",
+    request:"Ask the other station to approve a payment to you. Choose 1–100 Signet sats.",
+    gift:"The other station has 15 minutes to pick it up. Choose 1–100 Signet sats.",
+    pickup:"Receive "+sats(payment?.sats)+" from "+peer+".",
+    approve:"Send "+sats(payment?.sats)+" from "+label(side)+" to "+peer+" on Signet."};
+  $("title").textContent=titles[mode];
+  $("hint").textContent=hints[mode];
+  $("error").textContent="";
+  $("entry").hidden=!(pair||amount);
+  $("entry").value="";
+  $("entry").maxLength=pair?8:3;
+  $("entry").placeholder=pair?"8-digit code":"Signet sats";
+  $("entry").required=pair||amount;
+  $("quick").hidden=!amount;
+  $("submit").textContent={pair:"Unlock",send:"Send sats",gift:"Drop gift",request:"Request sats",
+    approve:"Approve payment",pickup:"Pick up"}[mode];
+  $("dialog").showModal();
+  (pair||amount ? $("entry"):$("submit")).focus();
+}
+async function submit(action,value) {
+  if(busy) return;
+  busy=true;
+  $("submit").disabled=true;
+  render();
+  try {
+    if(action==="pair") await post("pair",{code:value});
+    else if(action==="lock") await post("lock",{});
+    else await post("action",{side,action,value,nonce:nonce()});
+    if(action==="chat") {
+      $("body").value=drafts[side]="";
+      $("body").focus();
+    }
+    $("dialog").close();
+    until=0;
+    $("thread").scrollTop=$("thread").scrollHeight;
+    await refresh();
+    if(action==="pair") tell("Unlocked for one hour. Tap a station to switch sides.");
+  } catch (err) {
+    if($("dialog").open) $("error").textContent=err.message;
+    else tell(err.message);
+  } finally {
+    busy=false;
+    $("submit").disabled=false;
+    render();
+  }
+}
+for(const k of ["a","b"]) $(k).onclick=()=>switchTo(k);
+for(const op of ["send","request","gift"]) $(op).onclick=()=>openDialog(op);
+$("lock").onclick=()=>data?.unlocked?submit("lock"):openDialog("pair");
+$("dialog").querySelector(".close").onclick=()=>{if(!busy)$("dialog").close();};
+$("dialog").oncancel=e=>{if(busy)e.preventDefault();};
+$("quick").onclick=e=>{if(e.target.matches("button"))$("entry").value=e.target.textContent;};
+$("confirm").onsubmit=e=>{
+  e.preventDefault();
+  const text=$("entry").value;
+  if(mode==="pair") return submit(mode,text);
+  if(pending) return submit(mode,pending.id);
+  if(!/^[1-9]\d{0,2}$/.test(text) || +text>100) {
+    $("error").textContent="Choose 1–100 Signet sats.";
+    return;
+  }
+  submit(mode,+text);
+};
+$("thread").onclick=e=>{
+  const btn=e.target.closest("button");
+  if(!btn) return;
+  if(btn.dataset.op==="switch") return switchTo(other(side));
+  const p=data[side].payments.find(x=>x.id===btn.dataset.id);
+  if(p) openDialog(btn.dataset.op,p);
+};
+$("composer").onsubmit=e=>{
+  e.preventDefault();
+  if(!data?.unlocked) return openDialog("pair");
+  const message=$("body").value.trim();
+  if(!message) return;
+  if(new TextEncoder().encode(message).length>108) return tell("Shorten the message to 108 UTF-8 bytes.");
+  if(online) submit("chat",message);
+};
+refresh();
+setInterval(refresh,2000);

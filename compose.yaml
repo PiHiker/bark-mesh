@@ -1,0 +1,65 @@
+name: barkmesh
+
+x-limits: &limits
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  user: "10001:10001"
+  tmpfs: ["/tmp:size=16m,nosuid,nodev,noexec"]
+  pids_limit: 96
+  logging:
+    options: {max-size: "2m", max-file: "2"}
+
+# Each lab daemon only listens inside its own network namespace.
+# Its radio sidecar can reach loopback. No other service joins it.
+x-bark: &bark
+  <<: *limits
+  image: secondark/bark:0.9.3@sha256:349bcd7e01bf0b5ff06bc82a8a4e4b353f2ef36e14fbb363f9e46c1588f50870
+  entrypoint: ["/usr/local/bin/barkd"]
+  command: ["--datadir", "/wallet", "--host", "127.0.0.1", "--port", "3535",
+            "--no-ui", "--no-auth", "--no-logfile", "--quiet"]
+  mem_limit: 384m
+
+x-node: &node
+  <<: *limits
+  image: barkmesh-lab:local
+  group_add: ["20"]
+  mem_limit: 160m
+  command: ["station.py"]
+
+services:
+  bark-a:
+    <<: *bark
+    networks: [ridge]
+    volumes: ["./data/a/wallet:/wallet"]
+  bark-b:
+    <<: *bark
+    networks: [valley]
+    volumes: ["./data/b/wallet:/wallet"]
+  station-a:
+    <<: *node
+    network_mode: service:bark-a
+    devices: ["${RADIO_A:-/dev/radio-a}:/dev/radio:rw"]
+    environment: {SIDE: a, OWN: "${NODE_A:-}", PEER: "${NODE_B:-}", PIN: "${PIN_B:-}"}
+    volumes: ["./data/a/state:/state", "./data/a/report:/report"]
+  station-b:
+    <<: *node
+    network_mode: service:bark-b
+    devices: ["${RADIO_B:-/dev/radio-b}:/dev/radio:rw"]
+    environment: {SIDE: b, OWN: "${NODE_B:-}", PEER: "${NODE_A:-}", PIN: "${PIN_A:-}"}
+    volumes: ["./data/b/state:/state", "./data/b/report:/report"]
+  dashboard:
+    <<: *limits
+    image: barkmesh-lab:local
+    build: .
+    command: ["dashboard.py"]
+    mem_limit: 96m
+    ports: ["${DASH_IP:-127.0.0.1}:8780:8080"]
+    networks: [view]
+    volumes: ["./data/a/report:/reports/a:ro", "./data/b/report:/reports/b:ro"]
+
+networks:
+  ridge: {}
+  valley: {}
+  view: {}

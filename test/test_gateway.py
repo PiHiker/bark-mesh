@@ -1,0 +1,261 @@
+"""Integration checks use disposable TLS identities and a lossy serial substitute."""
+import os
+from importlib.util import find_spec
+from pathlib import Path
+import queue
+import subprocess
+import tempfile
+import time
+import unittest
+
+from meshlink import CHAT, MeshLink, ReconnectingLink
+from protocol import chat_frame, frame
+
+BINARY = Path(os.environ.get("MESH_TLS", "output/mesh-tls")).resolve()
+
+
+class Serial:
+    model = firmware = "test"
+    preset = 0
+
+    def __init__(self):
+        self.frames = []
+        self.events = queue.Queue()
+
+    def ready(self):
+        return True
+
+    def send(self, frame):
+        self.frames.append(frame)
+        # First transmission drops. Duplicate the next frame at each end.
+        if len(self.frames) == 1:
+            return
+        self.peer.events.put((frame, -12, 7, int(time.time())))
+        if len(self.frames) == 2:
+            self.peer.events.put((frame, -12, 7, int(time.time())))
+
+
+@unittest.skipUnless(BINARY.is_file(), "build gateway/ into output/mesh-tls first")
+class RelayTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        subprocess.run([BINARY, "provision", self.root], check=True)
+
+    def pair(self, wrong=False):
+        first, second = Serial(), Serial()
+        first.peer, second.peer = second, first
+        root = self.root
+        if wrong:
+            root = self.root / "other"
+            root.mkdir()
+            subprocess.run([BINARY, "provision", root], check=True)
+        self.b = MeshLink(second, "b", root / "b", BINARY, .08)
+        self.addCleanup(self.b.close)
+        self.a = MeshLink(first, "a", self.root / "a", BINARY, .08)
+        self.addCleanup(self.a.close)
+
+    def test_fragmented_handshake_and_chat(self):
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        for src, dst in ((self.a, self.b), (self.b, self.a)):
+            text = "BM1|" + "test-payload-"*15
+            src.send(text)
+            self.assertEqual(dst.events.get(timeout=2)[0], text)
+            self.assertTrue(dst.events.empty())
+            self.assertTrue(all(len(frame) <= 200 and b"test-payload" not in frame
+                                for frame in src.radio.frames))
+        self.assertGreater(self.a.retries, 0)
+        print("Fixture handshake and chat", self.a.report())
+
+    def test_long_messages_fit_one_data_fragment(self):
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+
+        def sent():
+            return sum(packet[15] == 0 for packet in self.a.radio.frames)
+
+        for text in (frame("R", "a"*32, 75, 1800000000, "tark1"+"q"*126),
+                     chat_frame("b"*32, 1800000000, "雪"*36)):
+            before = sent()
+            self.a.write(CHAT, 0, text.encode("ascii"))
+            self.assertEqual(self.b.events.get(timeout=2)[0], text)
+            plain = sent()
+            self.a.send(text)
+            self.assertEqual(self.b.events.get(timeout=2)[0], text)
+            self.assertEqual((plain-before, sent()-plain), (2, 1))
+
+    def test_progress_only_counts_acknowledged_fragments(self):
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        original = self.a.radio.send
+        reports = []
+
+        def intercept(packet):
+            if packet[15] == 0:
+                status = self.a.report()
+                reports.append(status["flight"])
+                if len(reports) == 2:  # lose the second data fragment once
+                    return
+            original(packet)
+
+        self.a.radio.send = intercept
+        self.a.send("BM1|"+"z"*190)
+        self.assertTrue(self.b.events.get(timeout=2)[0].startswith("BM1|"))
+        for _ in range(100):
+            if self.a.report()["flight"]["acked"] == 2:
+                break
+            time.sleep(.01)
+        final = self.a.report()["flight"]
+        self.assertEqual([(f["acked"], f["retries"]) for f in reports],
+                         [(0, 0), (1, 0), (1, 1)])
+        self.assertEqual((final["acked"], final["total"], final["retries"]), (2, 2, 1))
+        self.assertEqual(set(final), {"acked", "total", "retries", "at"})
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_registration_and_mailbox_reconstruct_originals(self):
+        from unittest.mock import patch
+        import arkrelay
+        import grpc
+        observed = []
+        from test_packing import PackingTests
+        mailbox, output = PackingTests.mailbox(bytes(range(256))*12)
+        before, after = PackingTests.related_outputs()
+
+        def rpc(method):
+            def invoke(payload, **kwargs):
+                observed.append((method, payload))
+                return mailbox if method == arkrelay.READ else b""
+            return invoke
+
+        # Only the external Signet RPC endpoint is replaced.
+        with patch.object(grpc, "secure_channel") as upstream:
+            upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
+            a, _, paired = self.managed_pair(arkrelay.attach)
+            server, chain = arkrelay.start(a, 17861, 17862)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            meta = (("x-user-agent","barkd/0.9.3"), ("pver","6"))
+            prefix = bytes(range(256))*10
+            registration = prefix + b"a"*400 + prefix + b"b"*400
+            delivery = b"m"*40 + prefix + b"a"*400
+            inputs = [(arkrelay.REGISTRATIONS[0], registration), (arkrelay.POST, delivery),
+                      (arkrelay.REGISTRATIONS[0], before), (arkrelay.REGISTRATIONS[0], after),
+                      (arkrelay.READ, bytes(range(152))), (arkrelay.REGISTRATIONS[0], output)]
+            def sent_packets():
+                # Count actual data fragments from the TLS helper, excluding ACKs.
+                return sum(frame[15] == 0 for frame in a.current.radio.frames)
+
+            with grpc.insecure_channel("127.0.0.1:17861") as c:
+                for method, payload in inputs:
+                    start = sent_packets()
+                    self.assertEqual(c.unary_unary(method)(payload, metadata=meta, timeout=5),
+                                     mailbox if method == arkrelay.READ else b"")
+                    if payload == after:
+                        hot = sent_packets() - start
+                    if method == arkrelay.READ:
+                        self.assertEqual(sent_packets()-start, 1)
+                # Keep the local RPC socket open across a complete re-pair.
+                # A stale registration reference would fail at the new gateway.
+                a.current.close()
+                paired(1)
+                self.assertEqual(c.unary_unary(method)(payload, metadata=meta, timeout=5), b"")
+                start = sent_packets()
+                self.assertEqual(c.unary_unary(method)(after, metadata=meta, timeout=5), b"")
+                cold = sent_packets() - start
+                print("Synthetic TLS registration packets without/with history", cold, hot)
+                self.assertLess(hot, cold)
+            self.assertEqual(observed, inputs + [inputs[-1], (method, after)])
+
+    def test_wrong_peer_fails_closed(self):
+        self.pair(wrong=True)
+        self.assertTrue(self.a.stopped.wait(4))
+        self.assertFalse(self.b.ready())
+        with self.assertRaises(ConnectionError):
+            self.a.send("BM1|test")
+
+    def managed_pair(self, on_session):
+        first, second = Serial(), Serial()
+        first.peer, second.peer = second, first
+        def managed(serial, side):
+            link = ReconnectingLink(serial, side, on_session, delay=.035,
+                                    directory=self.root/side, binary=BINARY, ack_seconds=.1)
+            self.addCleanup(link.close)
+            return link
+
+        b, a = managed(second, "b"), managed(first, "a")
+
+        def paired(n):
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                if a.ready() and b.ready() and a.reconnects >= n and b.reconnects >= n:
+                    return
+                time.sleep(.01)
+            self.fail("Pair did not recover")
+
+        paired(0)
+        return a, b, paired
+
+    def test_fresh_session_after_failure_at_either_end_without_replay(self):
+        sessions = []
+        a, b, paired = self.managed_pair(sessions.append)
+        initial = a.current.nonce
+        a.current.close()
+        paired(1)
+        self.assertNotEqual(initial, a.current.nonce)
+        # Replaying the old first fragment must not replace the fresh session.
+        b.current.radio.events.put((a.current.radio.frames[0], -10, 8, 1))
+        a.send("BM1|after-first")
+        self.assertEqual(b.events.get(timeout=2)[0], "BM1|after-first")
+        b.current.close()
+        with self.assertRaises((TimeoutError, ConnectionError)):
+            a.call(b"interrupted")
+        paired(2)
+        self.assertTrue(b.current.calls.empty())
+        self.assertEqual(len(sessions), 6)
+        b.send("BM1|after-second")
+        self.assertEqual(a.events.get(timeout=2)[0], "BM1|after-second")
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway/requirements.txt to test RPCs")
+    def test_rpc_allowlist(self):
+        import arkrelay
+        for path in (b"/", b"/tx/not-a-tx/raw", b"//host", b"/blocks/tip/height?x=1"):
+            with self.assertRaises(ValueError):
+                arkrelay.chain_get(path)
+        for method in ("/bark_server.WalletAdminService/WalletStatus", "/other", "/api/v1/wallet"):
+            with self.assertRaises(ValueError):
+                arkrelay.encode(method, b"", {"x-user-agent": "bark/0.9.3"})
+        for data in (b"", b"\x00\x00\x00", b"\x01\x06\x01\x00"):
+            with self.assertRaises(ValueError):
+                arkrelay.decode(data)
+
+    @unittest.skipUnless(os.environ.get("SIGNET_PUBLIC_PROBE") == "yes", "online test disabled")
+    def test_public_signet_over_relay(self):
+        import grpc
+        import arkrelay
+        import http.client
+        self.pair()
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        arkrelay.start(self.b)
+        server, chain = arkrelay.start(self.a, 17851, 17852)
+        self.addCleanup(server.stop, 0)
+        self.addCleanup(chain.server_close)
+        self.addCleanup(chain.shutdown)
+        with grpc.insecure_channel("127.0.0.1:17851") as c:
+            meta = (("x-user-agent","bark/0.9.3"),)
+            hello = c.unary_unary(arkrelay.ARK+"Handshake")(b"", metadata=meta, timeout=15)
+            self.assertGreater(len(hello), 0)
+            info = c.unary_unary(arkrelay.ARK+"GetArkInfo")(b"", metadata=meta+(("pver","6"),), timeout=15)
+            self.assertIn(b"signet", info)
+        http = http.client.HTTPConnection("127.0.0.1", 17852, timeout=20)
+        http.request("GET", "/blocks/tip/height")
+        response = http.getresponse()
+        self.assertEqual(response.status, 200)
+        self.assertGreater(int(response.read()), 0)
+        http.close()

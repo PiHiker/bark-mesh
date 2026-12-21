@@ -1,0 +1,249 @@
+"""Synthetic registration sizes. No lab data, stored secrets or real transactions."""
+from concurrent.futures import ThreadPoolExecutor
+from importlib.util import find_spec
+from random import Random
+from threading import Event
+import unittest
+from unittest.mock import Mock, patch
+import zlib
+
+
+def sample(shared):
+    random = Random(1)
+    history = random.randbytes(shared)
+    return history + random.randbytes(2816-shared) + history + random.randbytes(2816-shared)
+
+
+@unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+class PackingTests(unittest.TestCase):
+    def setUp(self):
+        import arkrelay
+        self.relay = arkrelay
+        self.reg = arkrelay.REGISTRATIONS[0]
+        self.meta = {"pver":"6", "x-user-agent":"barkd/0.9.3"}
+
+    def test_lossless_only_when_smaller(self):
+        sizes = []
+        for length in (0, 1200, 2400, 2700):
+            payload = sample(length)
+            request = self.relay.encode(self.reg, payload, self.meta)
+            name, decoded, meta = self.relay.decode(request)
+            self.assertEqual((name, decoded, dict(meta)), (self.reg, payload, self.meta))
+            self.assertLessEqual(len(request), 5646)
+            sizes.append(len(request))
+        self.assertEqual(sizes[0], 5646)
+        self.assertLess(sizes[-1], 3400)
+        self.assertEqual(sizes, sorted(sizes, reverse=True))
+
+    def test_read_header_round_trip(self):
+        r = self.relay
+        self.assertLess(len(r.METHODS), min(r.READ_HEADERS))
+        payload = Random(7).randbytes(152)
+        for agent in ("barkd/0.9.3", "bark/0.9.3"):
+            for version in ("4", "5", "6"):
+                metadata = {"x-user-agent":agent, "pver":version}
+                request = r.encode(r.READ, payload, metadata)
+                compact = r.compact_read(request)
+                self.assertEqual((r.fragments(len(request)), r.fragments(len(compact))), (2, 1))
+                self.assertEqual(compact[1:], payload)
+                self.assertEqual(r.decode(compact), r.decode(request))
+                self.assertEqual(dict(r.decode(compact)[2]), metadata)
+        with self.assertRaises(ValueError):
+            r.decode(compact[:1] + bytes(r.LIMIT-1))
+        with self.assertRaises(ValueError):
+            r.decode(bytes([22])+payload)
+
+    def test_read_header_fallback(self):
+        r = self.relay
+        for method, size, meta in (
+                (r.READ, 139, self.meta), (r.READ, 153, self.meta),
+                (r.READ, 152, {"x-user-agent":"bark/0.9.3"}),
+                (r.READ, 152, dict(self.meta, **{"x-user-agent":"barkd/1.0.0"})),
+                (r.POST, 152, self.meta)):
+            request = r.encode(method, bytes(size), meta)
+            self.assertEqual(r.compact_read(request), request)
+
+    def test_no_other_compression_context(self):
+        for method in set(self.relay.METHODS) - set(self.relay.REGISTRATIONS):
+            request = self.relay.encode(method, b"x"*5000, self.meta)
+            self.assertEqual(len(request), 5014)
+            self.assertFalse(request[0] & self.relay.PACKED)
+            with self.assertRaises(ValueError):
+                self.relay.decode(bytes([request[0] | self.relay.PACKED])+request[1:])
+
+    def test_post_reference_exact_match_or_fail_closed(self):
+        r = self.relay
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        source = sample(2400)
+        delivery = b"D"*40 + source[6:2816]
+        a.remember(source)
+        encoded = r.encode(r.POST, delivery, self.meta, a)
+        self.assertLessEqual(len(encoded)+31, 184)
+        with self.assertRaises(ValueError):
+            r.decode(encoded, b)
+        b.remember(source)
+        self.assertEqual(r.decode(encoded, b)[1], delivery)
+        with self.assertRaises(ValueError):
+            r.decode(encoded[:-1]+bytes([encoded[-1]^1]), b)
+        changed = delivery+b"x"
+        self.assertEqual(r.decode(r.encode(r.POST, changed, self.meta, a))[1], changed)
+        for i in range(5):
+            b.remember(bytes([i])*1000)
+        self.assertLessEqual(len(b.entries), 4)
+        with self.assertRaises(ValueError):
+            r.decode(encoded, b)
+
+    def test_bounded_decode(self):
+        request = self.relay.encode(self.reg, b"r"*5000, self.meta)
+        for bad in (request[:-1], request+b"x", request[:14]+b"bad",
+                    request[:14]+zlib.compress(b"a"*(self.relay.LIMIT+1))):
+            with self.assertRaises(ValueError):
+                self.relay.decode(bad)
+        with self.assertRaises(ValueError):
+            self.relay.encode(self.reg, b"x"*self.relay.LIMIT, self.meta)
+
+    @staticmethod
+    def mailbox(payload):
+        from vtxocache import Mailbox
+        mailbox = Mailbox()
+        record = mailbox.messages.add(checkpoint=42)
+        record.arkoor.vtxos.append(payload)
+        return mailbox.SerializeToString(), record.arkoor.SerializeToString()
+
+    def test_receive_then_register_with_exact_reference(self):
+        r = self.relay
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        data = Random(3).randbytes(2500)
+        reply, registration = self.mailbox(data+data[:512])
+        op, wire = r.encode_reply(r.READ, reply, b)
+        self.assertEqual(op, r.PACKED_RESULT)
+        self.assertLess(r.fragments(len(wire)), r.fragments(len(reply)))
+        self.assertEqual(r.decode_reply(r.READ, op, wire, a), reply)
+        request = r.encode(self.reg, registration, self.meta, a)
+        self.assertEqual(len(request), 46)
+        self.assertEqual(r.fragments(len(request)), 1)
+        self.assertEqual(r.decode(request, b)[1], registration)
+        self.assertEqual(r.decode(r.encode(self.reg, registration+b"x", self.meta, a))[1],
+                         registration+b"x")
+        with self.assertRaises(ValueError):
+            r.decode(request, r.RecentRegistrations())
+        with self.assertRaises(ValueError):
+            r.decode(request[:-1]+bytes([request[-1]^1]), b)
+        with self.assertRaises(ValueError):
+            r.decode(bytes([request[0] | r.PACKED])+request[1:], b)
+        with patch("vtxocache.time.monotonic", return_value=10**12):
+            self.assertIsNone(a.incoming.reference(registration))
+            with self.assertRaises(ValueError):
+                r.decode(request, b)
+
+    @staticmethod
+    def related_outputs():
+        from vtxocache import Outputs
+        # Use two synthetic outputs with 3 KiB of shared history.
+        gen = Random(50)
+        history = gen.randbytes(2304)
+        shared = history + history[:768]
+        before = gen.randbytes(96) + shared + gen.randbytes(224)
+        after = gen.randbytes(128) + shared + gen.randbytes(448)
+        return tuple(Outputs(vtxos=[p]).SerializeToString() for p in (before, after))
+
+    def test_registration_delta_saves_whole_packets_only(self):
+        r = self.relay
+        previous, new = self.related_outputs()
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        plain = r.encode(self.reg, new, self.meta, a)
+        self.assertEqual(r.fragments(len(plain)), 17)
+        a.remember(previous)
+        a.remember(self.mailbox(Random(9).randbytes(2300))[1])
+        delta = r.encode(self.reg, new, self.meta, a)
+        self.assertTrue(delta[0] & r.DELTA)
+        self.assertLessEqual(r.fragments(len(delta)), 5)
+        with self.assertRaises(ValueError):
+            r.decode(delta, b)
+        b.remember(previous)
+        self.assertEqual(r.decode(delta, b)[1], new)
+        # Unrelated data and non-canonical fields never use a shared dictionary.
+        for payload in (new+b"\x10\x01", self.mailbox(Random(2).randbytes(3648))[1]):
+            self.assertEqual(r.encode(self.reg, payload, self.meta, a),
+                             r.encode(self.reg, payload, self.meta))
+        with patch("arkrelay.time.monotonic", return_value=10**12):
+            self.assertEqual(r.encode(self.reg, new, self.meta, a), plain)
+            with self.assertRaises(ValueError):
+                r.decode(delta, b)
+
+    def test_delta_rejects_confusion_corruption_and_large_expansion(self):
+        import hashlib
+        from vtxocache import Outputs
+        r = self.relay
+        previous, new = self.related_outputs()
+        cache = r.RecentRegistrations()
+        cache.remember(previous)
+        delta = r.encode(self.reg, new, self.meta, cache)
+        with self.assertRaises(ValueError):
+            r.decode(delta)
+        for flag in (r.REFERENCE, r.PACKED):
+            with self.assertRaises(ValueError):
+                r.decode(bytes([delta[0] | flag])+delta[1:], cache)
+        for method in set(r.METHODS)-set(r.REGISTRATIONS):
+            with self.assertRaises(ValueError):
+                r.decode(bytes([r.DELTA | (r.METHODS.index(method)+1)])+delta[1:], cache)
+        for offset in (14, 46, 78, len(delta)-1):
+            with self.assertRaises(ValueError):
+                r.decode(delta[:offset]+bytes([delta[offset]^1])+delta[offset+1:], cache)
+        for bad in (delta[:40], delta[:-1], delta+b"junk"):
+            with self.assertRaises(ValueError):
+                r.decode(bad, cache)
+        for bad in (Outputs(vtxos=[b"f"*r.LIMIT]).SerializeToString(), new+b"\x10\x01"):
+            encoder = zlib.compressobj(zdict=previous)
+            packed = encoder.compress(bad) + encoder.flush()
+            with self.assertRaises(ValueError):
+                r.decode(delta[:46]+hashlib.sha256(bad).digest()+packed, cache)
+
+    def test_opaque_or_unrelated_mailbox_data_goes_unmodified(self):
+        r = self.relay
+        recent = r.RecentRegistrations()
+        raw, _ = self.mailbox(b"f"*900)
+        for method, payload in ((r.POST, raw), (r.READ, b"bad"*400),
+                                (r.READ, raw+b"\x18\x01"), (r.READ, b"")):
+            self.assertEqual(r.encode_reply(method, payload, recent), (r.RESULT, payload))
+            with self.assertRaises(ValueError):
+                r.decode_reply(method, r.PACKED_RESULT, zlib.compress(payload), recent)
+        self.assertFalse(recent.incoming.entries)
+        packed = zlib.compress(raw)
+        for bad in (packed[:-1], packed+packed, zlib.compress(b"x"*(r.LIMIT+1))):
+            with self.assertRaises(ValueError):
+                r.decode_reply(r.READ, r.PACKED_RESULT, bad, recent)
+        for seed in range(6):
+            reply, _ = self.mailbox(Random(seed).randbytes(1000))
+            self.assertEqual(r.encode_reply(r.READ, reply, recent), (r.RESULT, reply))
+        self.assertEqual(len(recent.incoming.entries), 4)
+
+    def test_concurrent_registration(self):
+        link = Mock()
+        started, done = Event(), Event()
+
+        def forward(_request, stage):
+            self.assertEqual(stage, "register")
+            started.set()
+            self.assertTrue(done.wait(3))
+            return self.relay.RESULT, b""
+
+        link.call.side_effect = forward
+        handler = self.relay.LocalArk(link)
+        with ThreadPoolExecutor(2) as pool:
+            first = pool.submit(handler.register_once, b"registration")
+            self.assertTrue(started.wait(1))
+            shared = handler.registrations[b"registration"]
+            original = shared.result
+
+            def release(**opts):
+                done.set()
+                return original(**opts)
+
+            shared.result = release
+            second = pool.submit(handler.register_once, b"registration")
+            self.assertEqual(first.result(), second.result())
+        self.assertEqual(link.call.call_count, 1)
+        self.assertFalse(handler.registrations)
+        handler.register_once(b"registration")
+        self.assertEqual(link.call.call_count, 2)

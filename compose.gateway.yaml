@@ -1,0 +1,34 @@
+# Overlay only the isolated test pair. Both stations require the hybrid profile.
+services:
+  bark-a:
+    networks: !reset []
+    network_mode: service:station-a
+    depends_on:
+      station-a:
+        condition: service_healthy
+    environment:
+      BARK_SERVER_ADDRESS: http://127.0.0.1:7351
+      BARK_ESPLORA_ADDRESS: http://127.0.0.1:7352
+      BARK_DAEMON_MANUAL_SYNC: "true"
+      BARK_DAEMON_SYNC_INTERVAL_SECS: "300"
+  station-a:
+    network_mode: none
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import json,time; d=json.load(open('/report/link.json')); assert d['status']=='hybrid' and time.time()-d['at']<10"]
+      interval: 5s
+      timeout: 3s
+      retries: 100
+    image: barkmesh-gateway:trial
+    environment:
+      LINK_MODE: hybrid
+    volumes:
+      - ./data/transport/a:/transport:ro
+  station-b:
+    image: barkmesh-gateway:trial
+    environment:
+      LINK_MODE: hybrid
+    volumes:
+      - ./data/transport/b:/transport:ro
+  dashboard:
+    image: barkmesh-gateway:trial
+    build: !reset null

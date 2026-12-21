@@ -1,0 +1,68 @@
+// Run with node --test test/network.test.js. No browser or backend required.
+const {test} = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const scope = {};
+vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
+const state = scope.networkState;
+
+function fixture() {
+  const station = role => ({as_of:500, paired:true,
+    transport:{at:500, status:"hybrid", role}});
+  return {now:500, a:station("offline"), b:station("gateway")};
+}
+
+test("the reported roles select the uplink", () => {
+  const d=fixture();
+  const first=state(d,true);
+  assert.equal(first.a,"Mesh only");
+  assert.equal(first.b,"Mesh + Internet");
+  assert.equal(first.route,"right");
+  assert.ok(first.hybrid && first.connected);
+  [d.a,d.b]=[d.b,d.a];
+  assert.equal(state(d,true).route,"left");
+  assert.equal(state(d,true).b,"Mesh only");
+});
+
+test("stale transport or failed browser polls dim the link", () => {
+  const d=fixture();
+  assert.equal(state(d,false).connected,false);
+  d.b.transport.at-=12;
+  assert.equal(state(d,true).connected,false);
+  assert.equal(state(d,true).route,"right");
+  d.b.transport.at=d.now;
+  d.b.transport.status="pairing";
+  assert.equal(state(d,true).mode,"Pairing radios…");
+  d.b=null;
+  assert.equal(state(d,true).route,"unknown");
+  assert.equal(state(d,true).b,"Route unknown");
+  d.a=null;
+  assert.equal(state(d,true).connected,false);
+});
+
+test("both uplinks require an explicit direct profile", () => {
+  const d=fixture();
+  delete d.a.transport;
+  delete d.b.transport;
+  assert.equal(state(d,true).route,"unknown");
+  assert.equal(state(d,true).connected,false);
+  d.a.profile=d.b.profile="direct";
+  const direct=state(d,true);
+  assert.equal(direct.route,"direct");
+  assert.equal(direct.a,"Mesh + Internet");
+  assert.equal(direct.b,direct.a);
+  assert.equal(direct.hybrid,false);
+});
+
+test("fresh radio traffic remains visible during a blocking wallet call", () => {
+  const d=fixture();
+  d.a.as_of-=60;
+  d.b.transport.flight={acked:2,total:3};
+  assert.equal(state(d,true).flow,"reverse");
+  d.b.transport.flight.acked=3;
+  assert.equal(state(d,true).flow,"");
+  d.a.transport.flight={acked:0,total:1};
+  assert.equal(state(d,true).flow,"forward");
+  assert.equal(state(d,false).flow,"");
+});

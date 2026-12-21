@@ -1,0 +1,175 @@
+"""Offline recovery tests. Use a real journal and a simulated Barkd REST boundary."""
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from bark import Bark
+from engine import Engine
+from protocol import frame
+from recovery import Recovery
+from station import snapshot
+
+
+ADDR = "tark1" + "q"*126
+REF = "ab"*16
+
+
+def movement(**fields):
+    item = dict(id=42, status="pending", subsystem={"name":"bark.arkoor", "kind":"send"},
+                sent_to=[{"destination":{"type":"ark", "value":ADDR}, "amount_sat":17}],
+                received_on=[])
+    item.update(fields)
+    return item
+
+
+class RecoveryTests(unittest.TestCase):
+    def setUp(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.path = Path(root.name) / "test.db"
+        self.now = 1800000000
+        self.radio = Mock()
+        self.radio.ready.return_value = True
+        self.wallet = Bark()
+        self.wallet.call = Mock(side_effect=self.rest)
+        self.wallet.send = Mock(side_effect=AssertionError("Unexpected spend"))
+        self.history = [movement()]
+        self.sync = Mock()
+        self.reopen()
+        self.e.add(REF, "send", "pay", 17, self.now+900, ADDR, "uncertain")
+        self.now += 60
+
+    def reopen(self):
+        if hasattr(self, "e"):
+            self.e.db.close()
+        self.e = Engine(self.path, self.wallet, self.radio, lambda: self.now)
+        self.addCleanup(self.e.db.close)
+        self.recovery = Recovery(self.e)
+
+    def rest(self, path, body=None):
+        if path == "wallet/ark-info":
+            return {"network":"signet"}
+        if path.split("?")[0] == "history":
+            return self.history
+        if path.startswith("wallet/sync") and body == {}:
+            self.sync(path)
+            return {"checkpoint":1} if path.endswith("mailbox") else None
+        self.fail("Unexpected request")
+
+    def tearDown(self):
+        self.wallet.send.assert_not_called()
+
+    @patch.dict(os.environ, {"SIDE":"a"})
+    def test_crash_resume_lost_response_and_late_duplicate(self):
+        self.e.change(REF, "sending")
+        self.reopen()
+        self.now += 60
+        published = []
+        def publish():
+            published.append(snapshot(self.e, None)["payments"][0]["state"])
+        self.recovery.publish = publish
+
+        def finish(_):
+            self.assertEqual(self.e.get(REF)["movement"], 42)
+            self.history[0]["status"] = "successful"
+            raise TimeoutError
+
+        self.sync.side_effect = finish
+        with self.assertRaises(TimeoutError):
+            self.recovery.run()
+        self.assertEqual(published, ["recovering", "sent"])
+        self.reopen()
+        self.e.receive(frame("A", REF, 17, self.e.get(REF)["expires"], ADDR))
+        self.assertFalse(self.recovery.run())
+        self.assertEqual(self.e.get(REF)["state"], "sent")
+        self.sync.assert_called_once_with("wallet/sync")
+        self.radio.send.assert_called_once()
+
+    def test_conflicts_and_missing_evidence_block_recovery(self):
+        p = movement()
+        for entries in ([], [movement(status="failed")], [movement(status="unknown")],
+                        [p, movement(id=43)], [p, movement(id=43, status="failed")],
+                        [p, movement(id=43, sent_to=[])], [movement(id=0)], [movement(id=True)],
+                        [movement(subsystem={})], [movement(sent_to=p["sent_to"]*2)],
+                        [movement(sent_to=[dict(p["sent_to"][0], amount_sat=12)])],
+                        [movement(received_on=p["sent_to"])],
+                        [movement(sent_to=[dict(p["sent_to"][0], destination={})])]):
+            self.history = entries
+            self.now += 60
+            self.assertFalse(self.recovery.run())
+        self.e.change(REF, "submitted", movement=45)
+        for status in ("pending", "successful"):
+            self.history = [movement(status=status)]
+            self.now += 60
+            self.assertFalse(self.recovery.run())
+        self.sync.assert_not_called()
+        self.assertEqual(self.e.get(REF)["movement"], 45)
+        self.radio.send.assert_not_called()
+
+    def test_no_sync_if_history_changes_before_post(self):
+        def altered():
+            if self.e.recovering:
+                self.history.append(movement(id=81, sent_to=[]))
+        self.recovery.publish = altered
+        self.recovery.run()
+        self.sync.assert_not_called()
+        self.assertEqual(self.e.get(REF)["state"], "submitted")
+
+    def test_second_unresolved_journal_entry_and_other_network(self):
+        self.wallet.signet = Mock(side_effect=RuntimeError("offline"))
+        with self.assertRaises(RuntimeError):
+            self.recovery.run()
+        self.wallet.signet = Mock()
+        self.e.add("cd"*16, "gift", "pay", 17, self.now+900, ADDR+"q", "uncertain")
+        self.now += 100
+        self.assertFalse(self.recovery.run())
+        self.sync.assert_not_called()
+
+    def test_backoff_survives_restart_and_http_ok_is_not_success(self):
+        self.radio.ready.return_value = False
+        self.assertFalse(self.recovery.run())
+        self.radio.ready.return_value = True
+        for seconds, expected in ((0,1), (119,1), (1,2), (299,2), (1,3), (3600,3)):
+            self.now += seconds
+            self.reopen()
+            self.recovery.run()
+            self.assertEqual(self.sync.call_count, expected)
+            self.assertNotEqual(self.e.get(REF)["state"], "sent")
+        self.assertEqual(self.e.get(REF)["state"], "uncertain")
+        self.history[0]["status"] = "successful"
+        self.now += 60
+        self.recovery.run()
+        self.assertEqual(self.e.get(REF)["state"], "sent")
+        self.radio.send.assert_not_called()  # expired
+        self.assertEqual(self.sync.call_count, 3)
+
+    def test_missing_notice_and_duplicate_after_receipt(self):
+        self.e.db.execute("UPDATE payments SET role='receive', state='waiting'")
+        self.history = []
+        self.assertFalse(self.recovery.run())
+        def deliver(_):
+            self.history = [movement(sent_to=[], received_on=movement()["sent_to"],
+                                     status="successful")]
+        self.sync.side_effect = deliver
+        self.now += 121
+        self.assertTrue(self.recovery.run())
+        self.assertEqual(self.e.get(REF)["state"], "received")
+        self.e.receive(frame("S", REF, 17, self.e.get(REF)["expires"]))
+        self.sync.assert_called_once_with("wallet/sync/mailbox")
+
+    def test_no_sync_for_offer_or_unapproved_request(self):
+        for state in ("offered", "review", "available"):
+            self.e.change(REF, state)
+            self.now += 200
+            self.assertFalse(self.recovery.run())
+        self.sync.assert_not_called()
+
+    @patch("bark.http.client.HTTPConnection")
+    def test_empty_success_body(self, conn):
+        response = conn.return_value.getresponse.return_value
+        response.status, response.read.return_value = 200, b""
+        self.assertIsNone(Bark().call("wallet/sync", {}))
+        with self.assertRaises(ValueError):
+            Bark().call("wallet/sync/mailbox", {})

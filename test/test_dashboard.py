@@ -1,0 +1,100 @@
+import http.client
+import json
+import re
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+import unittest
+from unittest.mock import patch
+
+from dashboard import ASSETS, ThreadingHTTPServer, Viewer, read_side
+
+
+class DashboardTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.server = ThreadingHTTPServer(("127.0.0.1", 0), Viewer)
+        cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
+        cls.thread.start()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.server.shutdown()
+        cls.server.server_close()
+        cls.thread.join()
+
+    def request(self, url, method="GET"):
+        c = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+        try:
+            c.request(method, url)
+            response = c.getresponse()
+            return response.status, response.read(), response.headers
+        finally:
+            c.close()
+
+    def test_static_assets(self):
+        for url in ASSETS:
+            code, body, headers = self.request(url)
+            self.assertEqual(code, 200)
+            self.assertTrue(body)
+            if url in ("/", "/monitor"):
+                ids = re.findall(rb'\bid="([^"]+)"', body)
+                self.assertEqual(len(ids), len(set(ids)), "Duplicate HTML id")
+            self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
+
+    @patch("dashboard.read_side", side_effect=[{"side": "a"}, None])
+    def test_missing_station(self, _read):
+        code, body, headers = self.request("/api/status")
+        self.assertEqual(code, 200)
+        self.assertIsNone(json.loads(body)["b"])
+        self.assertEqual(headers["Cache-Control"], "no-store")
+
+    def test_both_views_include_profile_and_radio_role_while_locked(self):
+        def station(side):
+            return {"side":side, "profile":"hybrid", "transport":{
+                "role":"offline" if side == "a" else "gateway", "at":100, "status":"hybrid"}}
+        with patch("dashboard.read_side", side_effect=station):
+            for path in ("/api/demo", "/api/status"):
+                code, raw, _ = self.request(path)
+                self.assertEqual(code, 200)
+                view = json.loads(raw)
+                for side in "ab":
+                    self.assertEqual(view[side]["profile"], "hybrid")
+                    self.assertEqual(view[side]["transport"], station(side)["transport"])
+
+    def test_read_only_and_allowlist(self):
+        self.assertEqual(self.request("/api/status", "POST")[0], 405)
+        for path in ("/api/v1/wallet", "/station.py", "/reports/a/status.json", "/api/ctl"):
+            self.assertEqual(self.request(path)[0], 404)
+
+    def test_locked_browser_gets_no_chat_or_actions(self):
+        code, body, _ = self.request("/api/demo")
+        self.assertEqual(code, 200)
+        self.assertFalse(json.loads(body)["unlocked"])
+        self.assertNotIn("messages", json.loads(body)["a"])
+        self.assertEqual(self.request("/api/action", "POST")[0], 403)
+        c = http.client.HTTPConnection(*self.server.server_address, timeout=2)
+        try:
+            c.request("POST", "/api/action", b"{}", {"Content-Type":"application/json",
+                "Origin":"http://127.0.0.1:" + str(self.server.server_port)})
+            self.assertEqual(c.getresponse().status, 403)
+        finally:
+            c.close()
+
+    def test_hardware_details_do_not_reach_browser(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a").mkdir()
+            (root / "a" / "status.json").write_text(json.dumps({
+                "side": "a", "model": "test", "firmware": "example",
+                "preset": 3, "node": "test", "paired": True}))
+            self.assertEqual(read_side("a", root), {"side": "a", "paired": True})
+
+    def test_malformed_and_swapped_report(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a").mkdir()
+            file = root / "a" / "status.json"
+            for text in ["{", "null", "{}", '{"side":"b"}']:
+                file.write_text(text)
+                self.assertIsNone(read_side("a", root))

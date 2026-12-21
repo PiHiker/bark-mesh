@@ -1,0 +1,439 @@
+"""Signet Ark and read-only chain methods. The radio never selects a network host."""
+from concurrent.futures import Future, ThreadPoolExecutor
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import queue
+import re
+import struct
+import threading
+import time
+import zlib
+
+import grpc
+
+from meshlink import RESULT, FAILURE, PACKED_RESULT, LIMIT, CHUNK, MESSAGE, ReconnectingLink
+from vtxocache import IncomingOutputs, output_list
+
+ARK = "/bark_server.ArkService/"
+MAIL = "/mailbox_server.MailboxService/"
+METHODS = [ARK + m for m in (
+    "Handshake", "GetArkInfo", "GetVtxo", "GetVtxoStatus", "GetVtxosByIds",
+    "GetVtxosStatusByIds", "RegisterVtxoTransactions", "RegisterVtxos",
+    "RequestArkoorCosign"
+)] + [MAIL + m for m in ("PostArkoorMessage", "ReadMailbox", "PostRecoveryVtxoIds")]
+CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
+                   rb"tx/[0-9a-f]{64}/(?:raw|status|outspend/[0-9]{1,6})|block/[0-9a-f]{64}/header)")
+STATUS = {code.value[0]: code for code in grpc.StatusCode}
+META = struct.Struct("!BBB")
+REGISTRATIONS = (ARK+"RegisterVtxoTransactions", ARK+"RegisterVtxos")
+PACKED = 128
+REFERENCE = 64
+DELTA = 32
+HASHES = struct.Struct("!32s32s")
+POST = MAIL+"PostArkoorMessage"
+READ = MAIL+"ReadMailbox"
+# Reserve method codes 16–21 for exact, public ReadMailbox metadata. No
+# authentication data participates in selecting a code or a dictionary.
+READ_HEADERS = {
+    code: META.pack(METHODS.index(READ)+1, version, len(agent)) + agent
+    for code, (agent, version) in enumerate((
+        (b"barkd/0.9.3", 4), (b"barkd/0.9.3", 5), (b"barkd/0.9.3", 6),
+        (b"bark/0.9.3", 4), (b"bark/0.9.3", 5), (b"bark/0.9.3", 6),
+    ), 16)
+}
+SLICE = struct.Struct("!HH32s32s")
+OPTIONS = (("grpc.enable_retries", 0), ("grpc.max_receive_message_length", LIMIT),
+           ("grpc.max_send_message_length", LIMIT))
+# Bark 0.9.3 uses 20-second HTTP/2 keepalives, even while idle. Permit those
+# only on the loopback server. Keep the upstream channel's policy unchanged.
+LOCAL_OPTIONS = OPTIONS + (("grpc.keepalive_permit_without_calls", 1),
+                           ("grpc.http2.min_ping_interval_without_data_ms", 15000))
+
+
+class RecentRegistrations:
+    """Four successful registrations per TLS session. No cache on disk."""
+
+    def __init__(self):
+        self.incoming = IncomingOutputs()
+        self.entries = {}
+        self.lock = threading.Lock()
+
+    def remember(self, payload):
+        key = hashlib.sha256(payload).digest()
+        with self.lock:
+            self.entries.pop(key, None)
+            self.entries[key] = (time.monotonic(), payload)
+            if len(self.entries) > 4:
+                del self.entries[next(iter(self.entries))]
+
+    def delta(self, payload):
+        """Try a fresh encoder per successful registration in this TLS session."""
+        if not output_list(payload):
+            return None
+        with self.lock:
+            sources = list(self.entries.items())
+        digest = hashlib.sha256(payload).digest()
+        best = None
+        for key, (created, source) in sources:
+            if time.monotonic()-created > 300 or not output_list(source):
+                continue
+            encoder = zlib.compressobj(level=9, zdict=source)
+            packed = HASHES.pack(key, digest) + encoder.compress(payload) + encoder.flush()
+            if best is None or len(packed) < len(best):
+                best = packed
+        return best
+
+    def restore_delta(self, encoded, maximum):
+        if len(encoded) <= HASHES.size:
+            raise ValueError("Truncated registration delta")
+        key, digest = HASHES.unpack_from(encoded)
+        with self.lock:
+            created, source = self.entries.get(key, (0, None))
+        if (source is None or time.monotonic()-created > 600
+                or hashlib.sha256(source).digest() != key or not output_list(source)):
+            raise ValueError("Missing registration history")
+        raw = inflate(encoded[HASHES.size:], maximum, source)
+        if hashlib.sha256(raw).digest() != digest or not output_list(raw):
+            raise ValueError("Invalid reconstructed registration")
+        return raw
+
+    def pack(self, payload):
+        # The signed destination VTXO often occurs verbatim in both registration
+        # and delivery. Leave the mailbox header literal, reference only an
+        # exact suffix. Any different representation travels normally.
+        if len(payload) < 184:
+            return None
+        with self.lock:
+            for digest, (created, source) in reversed(self.entries.items()):
+                if time.monotonic()-created > 300:
+                    continue
+                offset = source.find(payload[40:])
+                if offset != -1:
+                    return payload[:40]+SLICE.pack(offset, len(payload)-40, digest,
+                                                   hashlib.sha256(payload).digest())
+        return None
+
+    def expand(self, payload):
+        if len(payload) != 40+SLICE.size:
+            raise ValueError("Bad reference size")
+        offset, length, key, digest = SLICE.unpack_from(payload, 40)
+        with self.lock:
+            created, source = self.entries.get(key, (0, b""))
+        if time.monotonic()-created > 600 or offset+length > len(source) or length < 144:
+            raise ValueError("Missing registration")
+        result = payload[:40] + source[offset:offset+length]
+        if hashlib.sha256(result).digest() != digest:
+            raise ValueError("Mismatch in reconstructed message")
+        return result
+
+
+def fragments(size):
+    # Minimum for one unpadded TLS 1.3 record and one application frame.
+    return (size + MESSAGE.size + 22 + CHUNK - 1) // CHUNK
+
+
+def compact_read(request):
+    """Replace only an exact header and only when it saves radio fragments."""
+    for code, header in READ_HEADERS.items():
+        if request.startswith(header) and fragments(len(request)-len(header)+1) < fragments(len(request)):
+            return bytes([code]) + request[len(header):]
+    return request
+
+
+def inflate(payload, maximum, source=None):
+    inflater = zlib.decompressobj(zdict=source) if source is not None else zlib.decompressobj()
+    try:
+        data = inflater.decompress(payload, maximum+1)
+    except zlib.error as exc:
+        raise ValueError("Invalid compressed data") from exc
+    if len(data) > maximum or not inflater.eof or inflater.unused_data or inflater.unconsumed_tail:
+        raise ValueError("Invalid compressed data boundary")
+    return data
+
+
+def encode_reply(method, raw, recent):
+    if len(raw) > LIMIT:
+        raise ValueError("Oversize response")
+    if method == READ and len(raw) >= CHUNK and recent.incoming.remember(raw):
+        packed = zlib.compress(raw, 9)
+        if fragments(len(packed)) < fragments(len(raw)):
+            return PACKED_RESULT, packed
+    return RESULT, raw
+
+
+def decode_reply(method, op, data, recent):
+    if op == PACKED_RESULT:
+        if method != READ:
+            raise ValueError("Unexpected compressed reply")
+        data = inflate(data, LIMIT)
+        if not recent.incoming.remember(data):
+            raise ValueError("Unexpected mailbox message")
+    elif op != RESULT or len(data) > LIMIT:
+        raise ValueError("Bad RPC reply")
+    elif method == READ and len(data) >= CHUNK:
+        recent.incoming.remember(data)
+    return data
+
+
+def encode(method, payload, metadata, recent=None):
+    agent = metadata.get("x-user-agent", "").encode("ascii")
+    version = int(metadata.get("pver", 0))
+    if method not in METHODS or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
+        raise ValueError("Unsupported RPC")
+    if META.size + len(agent) + len(payload) > LIMIT:
+        raise ValueError("Oversize request")
+    index = METHODS.index(method) + 1
+    # Only a previously accepted VTXO registration may seed a new registration.
+    # Never use chat, mailbox authentication or arbitrary RPCs as a dictionary.
+    if method in REGISTRATIONS and len(payload) >= CHUNK:
+        overhead = META.size + len(agent)
+        reference = recent.incoming.reference(payload) if recent is not None else None
+        packed = zlib.compress(payload, 9)
+        flag, best = 0, payload
+        if fragments(len(packed)+overhead) < fragments(len(best)+overhead):
+            flag, best = PACKED, packed
+        if recent is not None and fragments(len(best)+overhead) > 1:
+            if reference:
+                flag, best = REFERENCE, reference
+            else:
+                delta = recent.delta(payload)
+                if delta and fragments(len(delta)+overhead) < fragments(len(best)+overhead):
+                    flag, best = DELTA, delta
+        index |= flag
+        payload = best
+    elif method == POST and recent is not None:
+        reference = recent.pack(payload)
+        if reference is not None:
+            index |= REFERENCE
+            payload = reference
+    return META.pack(index, version, len(agent)) + agent + payload
+
+
+def decode(data, recent=None):
+    if data and data[0] in READ_HEADERS:
+        data = READ_HEADERS[data[0]] + data[1:]
+    if len(data) < META.size or len(data) > LIMIT:
+        raise ValueError("Bad request size")
+    ix, version, size = META.unpack_from(data)
+    flag = ix & (PACKED|REFERENCE|DELTA)
+    ix &= ~(PACKED|REFERENCE|DELTA)
+    agent = data[3:3+size]
+    if not 1 <= ix <= len(METHODS) or version not in (0, 4, 5, 6) or len(agent) != size:
+        raise ValueError("Unsupported method")
+    if not re.fullmatch(rb"[a-z0-9_-]{1,32}/[\x21-\x7e]{1,67}", agent):
+        raise ValueError("Unsupported client")
+    metadata = [("x-user-agent", agent.decode("ascii"))]
+    if version:
+        metadata.append(("pver", str(version)))
+    method, payload = METHODS[ix-1], data[3+size:]
+    maximum = LIMIT - META.size - size
+    if flag == DELTA:
+        if method not in REGISTRATIONS or recent is None:
+            raise ValueError("Unexpected registration delta")
+        payload = recent.restore_delta(payload, maximum)
+    elif flag == REFERENCE:
+        if recent is None:
+            raise ValueError("Unexpected reference")
+        if method in REGISTRATIONS:
+            payload = recent.incoming.expand(payload)
+        elif method == POST:
+            payload = recent.expand(payload)
+        else:
+            raise ValueError("Unexpected reference")
+        if len(payload) > maximum:
+            raise ValueError("Oversize expansion")
+    elif flag == PACKED:
+        if method not in REGISTRATIONS:
+            raise ValueError("Compression forbidden here")
+        payload = inflate(payload, maximum)
+    elif flag:
+        raise ValueError("Conflicting encoding flags")
+    return method, payload, metadata
+
+
+def chain_get(path):
+    if not CHAIN.fullmatch(path):
+        raise ValueError("Unsupported chain request")
+    conn = http.client.HTTPSConnection("esplora.signet.2nd.dev", timeout=12)
+    try:
+        conn.request("GET", path.decode("ascii"))
+        response = conn.getresponse()
+        body = response.read(LIMIT)
+        if len(body) > LIMIT-2 or response.status not in (200, 404):
+            raise ValueError("Chain request failed")
+        return struct.pack("!H", response.status) + body
+    finally:
+        conn.close()
+
+
+def gateway(link):
+    recent = RecentRegistrations()
+    with grpc.secure_channel("ark.signet.2nd.dev:443", grpc.ssl_channel_credentials(),
+                             options=OPTIONS) as channel:
+        while not link.stopped.is_set():
+            try:
+                ident, data = link.calls.get(timeout=1)
+            except queue.Empty:
+                continue
+            name = "ChainRead"
+            op = RESULT
+            try:
+                if data.startswith(b"\x00"):
+                    response = chain_get(data[1:])
+                else:
+                    method, payload, metadata = decode(data, recent)
+                    name = method.split("/")[-1]
+                    response = channel.unary_unary(method)(payload, metadata=metadata, timeout=30)
+                    if method in REGISTRATIONS:
+                        recent.remember(payload)
+                    op, response = encode_reply(method, response, recent)
+            except grpc.RpcError as err:
+                op, response = FAILURE, bytes([err.code().value[0]])
+            except (OSError, ValueError, http.client.HTTPException):
+                op, response = FAILURE, bytes([grpc.StatusCode.UNAVAILABLE.value[0]])
+            print("Signet gateway", name, "error" if op == FAILURE else "ok", len(data), len(response))
+            try:
+                link.write(op, ident, response)
+            except OSError:
+                link.close()
+                return
+
+
+def forward(link, request):
+    op, answer = link.call(request)
+    if op != RESULT:
+        raise ConnectionError("Upstream unavailable")
+    return answer
+
+
+class LocalArk(grpc.GenericRpcHandler):
+    def __init__(self, link):
+        self.link = link
+        self.cache = {}
+        self.recent = RecentRegistrations()
+        self.registrations = {}
+        self.guard = threading.Lock()
+
+    def register_once(self, request):
+        """Only concurrent byte-identical registration RPCs can share an answer."""
+        with self.guard:
+            active = self.registrations.get(request)
+            if active is None:
+                owner = self.registrations[request] = Future()
+        if active is not None:
+            print("Signet registration already in flight")
+            return active.result(timeout=490)
+        try:
+            reply = self.link.call(request, stage="register")
+            owner.set_result(reply)
+            return reply
+        except Exception as exc:
+            owner.set_exception(exc)
+            raise
+        finally:
+            with self.guard:
+                del self.registrations[request]
+
+    def service(self, info):
+        method = info.method
+        if method not in METHODS:
+            return None
+
+        def dispatch(payload, context):
+            name = method.split("/")[-1]
+            try:
+                request = encode(method, payload, dict(context.invocation_metadata()), self.recent)
+                if len(request) > LIMIT:
+                    context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Radio size limit")
+                # Avoid spending airtime on repeated daemon version and info checks.
+                if method in (ARK+"Handshake", ARK+"GetArkInfo"):
+                    cached = self.cache.get(method)
+                    if cached and cached[0] == request and cached[1] > time.monotonic():
+                        return cached[2]
+                raw_size = len(payload)+META.size+request[2]
+                if method == READ:
+                    request = compact_read(request)
+                print("Signet client", name, "raw", raw_size, "wire", len(request))
+                stage = {POST: "deliver", MAIL+"ReadMailbox": "mailbox",
+                         ARK+"RequestArkoorCosign": "cosign"}.get(method, "ark")
+                op, result = (self.register_once(request) if method in REGISTRATIONS
+                              else self.link.call(request, stage=stage))
+                if op == FAILURE:
+                    code = STATUS.get(result[0], grpc.StatusCode.UNKNOWN) if result else grpc.StatusCode.UNKNOWN
+                    context.abort(code, "Signet upstream error")
+                wire_size = len(result)
+                result = decode_reply(method, op, result, self.recent)
+                if method in REGISTRATIONS:
+                    self.recent.remember(payload)
+                if method in (ARK+"Handshake", ARK+"GetArkInfo"):
+                    self.cache[method] = (request, time.monotonic()+600, result)
+                print("Signet reply", name, "raw", len(result), "wire", wire_size)
+                return result
+            except (OSError, ValueError):
+                context.abort(grpc.StatusCode.UNAVAILABLE, "Radio unavailable")
+        return grpc.unary_unary_rpc_method_handler(dispatch)
+
+
+class LocalChain(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        path = self.path.encode("ascii", errors="replace")
+        if not CHAIN.fullmatch(path):
+            return self.send_error(404)
+        try:
+            result = forward(self.server.link, b"\x00" + path)
+            if len(result) < 2:
+                raise ValueError("Missing chain response")
+            code = struct.unpack_from("!H", result)[0]
+            if code not in (200,404):
+                raise ValueError("Bad chain response")
+            self.send_response(code)
+            self.send_header("Content-Length", str(len(result)-2))
+            self.end_headers()
+            self.wfile.write(result[2:])
+        except (BrokenPipeError, ConnectionResetError):
+            return
+        except (OSError, ValueError):
+            try:
+                self.send_error(503)
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+
+
+def attach(link):
+    if link.side == "b":
+        threading.Thread(target=gateway, args=(link,), daemon=True).start()
+
+
+class SessionArk(grpc.GenericRpcHandler):
+    """Bind each RPC and its compression cache to the session it started on."""
+
+    def __init__(self, link):
+        self.link = link
+        self.handler = None
+        self.lock = threading.Lock()
+
+    def service(self, info):
+        with self.lock:
+            session = self.link.current
+            if self.handler is None or self.handler.link is not session:
+                self.handler = LocalArk(session)
+            return self.handler.service(info)
+
+
+def start(link, rpc_port=7351, chain_port=7352):
+    if link.side == "b":
+        return attach(link)
+    rpc = grpc.server(ThreadPoolExecutor(max_workers=3), maximum_concurrent_rpcs=4, options=LOCAL_OPTIONS)
+    handler = SessionArk(link) if isinstance(link, ReconnectingLink) else LocalArk(link)
+    rpc.add_generic_rpc_handlers((handler,))
+    if not rpc.add_insecure_port(f"127.0.0.1:{rpc_port}"):
+        raise RuntimeError("Cannot bind local Signet adapter")
+    rpc.start()
+    chain = ThreadingHTTPServer(("127.0.0.1", chain_port), LocalChain)
+    chain.link = link
+    threading.Thread(target=chain.serve_forever, daemon=True).start()
+    return rpc, chain

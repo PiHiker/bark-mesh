@@ -1,0 +1,227 @@
+"""A single writer for the radio, payment journal and operator socket."""
+import json
+import os
+from pathlib import Path
+import queue
+import re
+import selectors
+import socket
+import threading
+import time
+
+from bark import Bark, BarkError
+from engine import Engine
+from radio import Radio
+from recovery import Recovery
+
+CONTROL = "/tmp/control.sock"
+REPORT = Path("/report/status.json")
+
+
+def bind_pair(engine):
+    db = engine.db
+    pair = tuple(os.environ[k] for k in ("OWN", "PEER", "PIN"))
+    db.execute("CREATE TABLE IF NOT EXISTS pairing (own TEXT, peer TEXT, pin TEXT)")
+    row = db.execute("SELECT * FROM pairing").fetchone()
+    if row is None:
+        db.execute("INSERT INTO pairing VALUES (?,?,?)", pair)
+    elif tuple(row) != pair:
+        raise RuntimeError("Station journal belongs to a different pairing")
+
+
+def snapshot(e, balance, full=False):
+    now = e.now()
+    transfers = []
+    for row in e.db.execute("""SELECT id,kind,role,sats,state,expires,updated,movement
+                            FROM payments ORDER BY updated DESC,rowid DESC LIMIT 30"""):
+        p = dict(row)
+        if p["id"] in e.recovering:
+            p["state"] = "recovering"
+        if not full:
+            p["id"] = p["id"][:8]
+        if p["expires"] <= now and p["state"] in ("offered", "available", "review"):
+            p["state"] = "expired"
+        transfers.append(p)
+    events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
+    return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
+                profile=os.getenv("LINK_MODE", "direct"),
+                payments=transfers, events=events)
+
+
+def export(e, balance):
+    tmp = REPORT.with_suffix(".tmp")
+    public = snapshot(e, balance)
+    tmp.write_text(json.dumps(public))
+    tmp.replace(REPORT)
+    private = {"payments": snapshot(e, balance, full=True)["payments"],
+               "messages": [dict(r) for r in e.db.execute(
+                   "SELECT * FROM messages ORDER BY rowid DESC LIMIT 50")]}
+    tmp.write_text(json.dumps(private))
+    tmp.replace(REPORT.with_name("demo.json"))
+
+
+def command(e, args):
+    if not isinstance(args, list) or not all(isinstance(a, str) for a in args):
+        raise ValueError("Bad arguments")
+    match args:
+        case ["status"]:
+            return dict(snapshot(e, e.wallet.balance(), full=True), model=e.radio.model,
+                        firmware=e.radio.firmware, preset=e.radio.preset)
+        case ["probe"]:
+            e.probe()
+        case ["chat", message]:
+            return {"id": e.chat(message)}
+        case ["announce"]:
+            e.radio.announce()
+            e.record("NodeInfo announced")
+        case ["sync"]:
+            e.sync()
+        case [("gift" | "send" | "request") as kind, amount, *ttl] if len(ttl) <= 1:
+            return {"id": e.start(kind, int(amount), int(ttl[0]) if ttl else 15)}
+        case [("pickup" | "approve" | "resend") as action, ident] if re.fullmatch("[0-9a-f]{32}", ident):
+            e.action(action, ident)
+        case _:
+            raise ValueError("See ctl.py --help")
+    return "ok"
+
+
+def failure(e, operation, exc):
+    # Never pass arbitrary exceptions, destinations or packet bodies to the LAN.
+    label = str(exc) if isinstance(exc, BarkError) else type(exc).__name__
+    message = f"{operation} failed ({label})"
+    e.record(message)
+    print(message)
+    return message
+
+
+def demo_command(e, request):
+    """The browser bridge can only target this station's pinned peer."""
+    if not isinstance(request, dict) or set(request) != {"action", "value", "nonce"}:
+        raise ValueError("Invalid demo command")
+    action, value, nonce = request["action"], request["value"], request["nonce"]
+    if not isinstance(nonce, str) or not re.fullmatch("[0-9a-f]{32}", nonce):
+        raise ValueError("Missing action ID")
+    if not e.radio.ready():
+        raise ValueError("Radio unavailable")
+    if action in ("gift", "send", "request") and type(value) is int and 1 <= value <= 100:
+        args = [action, str(value)]
+    elif action == "chat" and isinstance(value, str):
+        args = ["chat", value]
+    elif action in ("approve", "pickup") and isinstance(value, str):
+        row = e.get(value)
+        if not row or row["sats"] > 100:
+            raise ValueError("Outside demo limit")
+        args = [action, value]
+    else:
+        raise ValueError("Demo limit is 1–100 Signet sats")
+    e.db.execute("CREATE TABLE IF NOT EXISTS demo_actions (nonce TEXT PRIMARY KEY)")
+    if not e.db.execute("INSERT OR IGNORE INTO demo_actions VALUES (?)", (nonce,)).rowcount:
+        raise ValueError("Already submitted. Check activity")
+    return command(e, args)
+
+
+def control(e, client, demo=False):
+    client.settimeout(2)
+    try:
+        line = client.makefile("rb").readline(2048)
+        if not line.endswith(b"\n"):
+            raise ValueError("Incomplete command")
+        result = {"result": (demo_command if demo else command)(e, json.loads(line))}
+    except Exception as exc:
+        if isinstance(exc, ValueError) and type(exc) is ValueError:
+            result = {"error": str(exc)}
+        else:
+            result = {"error": failure(e, "Command", exc)}
+    try:
+        client.sendall(json.dumps(result).encode() + b"\n")
+    except OSError:
+        pass  # A lost client reply must never repeat a payment.
+
+
+def relay_stats(link):
+    path = REPORT.with_name("link.json")
+    while True:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(dict(link.report(), at=int(time.time()))))
+        tmp.replace(path)
+        if link.stopped.is_set():
+            return
+        time.sleep(2)
+
+
+def run():
+    os.umask(0o077)
+    mode = os.getenv("LINK_MODE", "direct")
+    if mode not in ("direct", "hybrid"):
+        raise ValueError("Unknown link mode")
+    offline = mode == "hybrid" and os.environ["SIDE"] == "a"
+    REPORT.with_name("link.json").unlink(missing_ok=True)
+    radio = Radio(binary=mode == "hybrid")
+    if mode == "hybrid":
+        import arkrelay
+        from meshlink import ReconnectingLink
+        radio = ReconnectingLink(radio, os.environ["SIDE"], arkrelay.attach)
+        threading.Thread(target=relay_stats, args=(radio,), daemon=True).start()
+        servers = arkrelay.start(radio) if offline else None
+    e = Engine("/state/lab.sqlite", Bark(), radio)
+    bind_pair(e)
+    e.record("Station started")
+    balance = None
+    recovery = Recovery(e, lambda: export(e, balance)) if offline else None
+    refresh_at = export_at = sync_at = 0
+    with selectors.DefaultSelector() as listeners:
+        for path in (CONTROL, "/report/demo.sock"):
+            Path(path).unlink(missing_ok=True)
+            server = socket.socket(socket.AF_UNIX)
+            server.bind(path)
+            server.listen(4)
+            listeners.register(server, selectors.EVENT_READ, path != CONTROL)
+        while True:
+            try:
+                event = e.radio.events.get_nowait()
+            except queue.Empty:
+                pass
+            else:
+                try:
+                    if e.radio.ready():
+                        e.receive(*event)
+                except Exception as exc:
+                    failure(e, "Packet", exc)
+                export_at = refresh_at = 0
+            for selected, _ in listeners.select(0.2):
+                client, _ = selected.fileobj.accept()
+                with client:
+                    control(e, client, selected.data)
+                export_at = refresh_at = 0
+            now = time.monotonic()
+            if recovery:
+                try:
+                    if recovery.run():
+                        export_at = refresh_at = 0
+                except Exception as exc:
+                    failure(e, "Recovery", exc)
+                    export_at = refresh_at = 0
+            if now >= sync_at and not offline:
+                try:
+                    e.sync()
+                except Exception as exc:
+                    failure(e, "Sync", exc)
+                sync_at = now + 30
+                refresh_at = 0
+            if now >= refresh_at and (not offline or radio.ready()):
+                try:
+                    balance = e.wallet.balance()
+                except Exception as exc:
+                    balance = None
+                    failure(e, "Balance", exc)
+                # The offline wallet may ask Esplora for a chain tip during a
+                # balance refresh. Commands and incoming messages also refresh it.
+                refresh_at = now + (5 if balance is None else 300 if offline else 30)
+                export_at = 0
+            if now >= export_at:
+                export(e, balance)
+                export_at = now + 3
+
+
+if __name__ == "__main__":
+    run()

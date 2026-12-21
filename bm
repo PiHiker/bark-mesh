@@ -1,0 +1,13 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+case "${1:-}" in
+    demo) exec docker compose exec -T dashboard python3 pairing.py ;;
+    verify) exec sh gateway/check.sh ;;
+    a|b) station="station-$1" ;;
+    *) echo "Usage: $0 demo | verify | a|b status|sync|probe|announce|send|gift|request|pickup|approve|resend [args...]" >&2
+       exit 2 ;;
+esac
+shift
+# Run the operator client from this checkout, keeping the live radio session intact.
+exec docker compose exec -T "$station" python3 - "$@" < app/ctl.py

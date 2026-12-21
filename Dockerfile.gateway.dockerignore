@@ -1,0 +1,8 @@
+**
+!app/
+!app/**
+app/**/__pycache__
+!gateway/
+!gateway/main.go
+!gateway/go.mod
+!gateway/requirements.txt

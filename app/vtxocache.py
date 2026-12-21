@@ -1,0 +1,82 @@
+"""Read only the Ark output subset of Bark 0.9.3's mailbox_server.proto."""
+import hashlib
+import threading
+import time
+
+from google.protobuf import descriptor_pb2, message_factory
+from google.protobuf.message import DecodeError
+
+
+def mailbox_schema():
+    # Narrow projection. Any additional fields, variants or non-canonical
+    # wire encodings fail the byte-for-byte round trip and bypass the cache.
+    field = descriptor_pb2.FieldDescriptorProto
+    file = descriptor_pb2.FileDescriptorProto(name="ark_outputs.proto", syntax="proto3")
+    outputs = file.message_type.add(name="ArkoorMessage")
+    outputs.field.add(name="vtxos", number=1, type=field.TYPE_BYTES, label=field.LABEL_REPEATED)
+    entry = file.message_type.add(name="MailboxMessage")
+    entry.field.add(name="arkoor", number=1, type=field.TYPE_MESSAGE, type_name=".ArkoorMessage")
+    entry.field.add(name="checkpoint", number=2, type=field.TYPE_UINT64)
+    batch = file.message_type.add(name="MailboxMessages")
+    batch.field.add(name="messages", number=1, type=field.TYPE_MESSAGE,
+                    type_name=".MailboxMessage", label=field.LABEL_REPEATED)
+    batch.field.add(name="have_more", number=2, type=field.TYPE_BOOL)
+    types = message_factory.GetMessages([file])
+    return types["MailboxMessages"], types["ArkoorMessage"]
+
+
+Mailbox, Outputs = mailbox_schema()
+
+
+def output_list(raw):
+    """Require exactly the canonical repeated bytes field used for registration."""
+    try:
+        outputs = Outputs.FromString(raw)
+        outputs.DiscardUnknownFields()
+    except DecodeError:
+        return False
+    return bool(outputs.vtxos) and all(outputs.vtxos) and outputs.SerializeToString() == raw
+
+
+class IncomingOutputs:
+    """Short-lived exact registration matches from this session's mailbox reads."""
+
+    def __init__(self):
+        self.entries = {}
+        self.lock = threading.Lock()
+
+    def remember(self, raw):
+        try:
+            batch = Mailbox.FromString(raw)
+            batch.DiscardUnknownFields()
+        except DecodeError:
+            return False
+        if (not 1 <= len(batch.messages) <= 4 or batch.SerializeToString() != raw
+                or any(not msg.arkoor.vtxos or not all(msg.arkoor.vtxos) for msg in batch.messages)):
+            return False
+        # Only the repeated VTXO field is identical to a registration. Keep
+        # neither credentials, checkpoints nor whole mailbox responses.
+        with self.lock:
+            for msg in batch.messages:
+                payload = msg.arkoor.SerializeToString()
+                key = hashlib.sha256(payload).digest()
+                self.entries.pop(key, None)
+                self.entries[key] = time.monotonic(), payload
+                if len(self.entries) > 4:
+                    del self.entries[next(iter(self.entries))]
+        return True
+
+    def reference(self, payload):
+        key = hashlib.sha256(payload).digest()
+        with self.lock:
+            at, cached = self.entries.get(key, (0, None))
+        if cached == payload and time.monotonic()-at <= 300:
+            return key
+        return None
+
+    def expand(self, key):
+        with self.lock:
+            at, payload = self.entries.get(key, (0, None))
+        if payload is None or time.monotonic()-at > 600 or hashlib.sha256(payload).digest() != key:
+            raise ValueError("Missing or invalid incoming output")
+        return payload

@@ -1,0 +1,218 @@
+"""Single-writer state machine. Only the station loop calls these methods."""
+import secrets
+import sqlite3
+import time
+from protocol import START, NAMES, chat_frame, frame, parse, proof
+
+
+class Engine:
+    def __init__(self, path, wallet, radio, clock=time.time):
+        self.db = sqlite3.connect(path, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+            CREATE TABLE IF NOT EXISTS payments (
+                id TEXT PRIMARY KEY, kind TEXT, role TEXT, sats INTEGER, expires INTEGER,
+                address TEXT, state TEXT, movement INTEGER, updated INTEGER);
+            CREATE UNIQUE INDEX IF NOT EXISTS destinations ON payments(address)
+                WHERE address != '';
+            CREATE TABLE IF NOT EXISTS log (
+                at INTEGER, direction TEXT, event TEXT, ref TEXT, bytes INTEGER,
+                rssi REAL, snr REAL);
+            CREATE TABLE IF NOT EXISTS messages (
+                id TEXT PRIMARY KEY, at INTEGER, direction TEXT, body TEXT);
+        """)
+        self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
+        self.wallet, self.radio, self.clock = wallet, radio, clock
+        self.recovering = set()
+        self.challenge = None
+        self.last_reply = 0
+
+    def now(self):
+        return int(self.clock())
+
+    def record(self, event, ident="", direction="lab", size=0, rssi=None, snr=None):
+        self.db.execute("INSERT INTO log VALUES (?,?,?,?,?,?,?)",
+                        (self.now(), direction, event, ident[:8], size, rssi, snr))
+        self.db.execute("DELETE FROM log WHERE rowid <= (SELECT max(rowid)-500 FROM log)")
+
+    def get(self, ident):
+        return self.db.execute("SELECT * FROM payments WHERE id=?", (ident,)).fetchone()
+
+    def add(self, ident, kind, role, amount, expires, address, state):
+        self.db.execute("INSERT INTO payments VALUES (?,?,?,?,?,?,?,NULL,?)",
+                        (ident, kind, role, amount, expires, address, state, self.now()))
+
+    def change(self, ident, state, address=None, movement=None):
+        self.db.execute("""UPDATE payments SET state=?,address=coalesce(?,address),
+                           movement=coalesce(?,movement),updated=? WHERE id=?""",
+                        (state, address, movement, self.now(), ident))
+
+    def transmit(self, text):
+        op, ident, *_ = parse(text)
+        self.radio.send(text)
+        self.record(NAMES[op], "" if op in "QP" else ident, "tx", len(text))
+
+    def available(self):
+        reserved = self.db.execute("""SELECT coalesce(sum(sats),0) FROM payments
+            WHERE role='pay' AND ((state='offered' AND expires>?)
+            OR state IN ('sending','uncertain'))""", (self.now(),)).fetchone()[0]
+        return self.wallet.balance() - reserved
+
+    def remember(self, ident, direction, body):
+        self.db.execute("INSERT OR IGNORE INTO messages VALUES (?,?,?,?)",
+                        (ident, self.now(), direction, body))
+        self.db.execute("DELETE FROM messages WHERE rowid <= (SELECT max(rowid)-100 FROM messages)")
+
+    def chat(self, message):
+        ident = secrets.token_hex(16)
+        self.transmit(chat_frame(ident, self.now()+300, message))
+        self.remember(ident, "tx", message)
+        return ident
+
+    def start(self, kind, sats, minutes=15):
+        if kind not in START or type(minutes) is not int or not 1 <= minutes <= 60:
+            raise ValueError("Use gift, send or request with 1–60 minutes")
+        if type(sats) is not int or not 1 <= sats <= 500:
+            raise ValueError("Use 1–500 Signet sats")
+        if not self.radio.ready():
+            raise ValueError("Pair the radios first")
+        ident = secrets.token_hex(16)
+        exp = self.now() + 60 * minutes
+        if kind == "request":
+            addr, role, state = self.wallet.address(), "receive", "requested"
+        else:
+            if self.available() < sats:
+                raise ValueError("Insufficient available Signet balance")
+            addr, role, state = "", "pay", "offered"
+        packet = frame(START[kind], ident, sats, exp, addr)
+        self.add(ident, kind, role, sats, exp, addr, state)
+        self.transmit(packet)
+        return ident
+
+    def action(self, name, ident):
+        p = self.get(ident)
+        if not p or p["expires"] <= self.now():
+            raise ValueError("Unknown or expired payment")
+        if name == "pickup" and p["state"] == "available":
+            address = self.wallet.address()
+            msg = frame("C", ident, p["sats"], p["expires"], address)
+            self.change(ident, "claiming", address)
+            self.transmit(msg)
+        elif name == "approve" and p["state"] == "review":
+            if self.available() < p["sats"]:
+                raise ValueError("Insufficient available Signet balance")
+            self.pay(p, p["address"])
+        elif name == "resend" and p["state"] in ("offered", "requested", "claiming", "sent"):
+            op = {"offered": START[p["kind"]], "requested": "R", "claiming": "C", "sent": "S"}
+            self.transmit(frame(op[p["state"]], ident, p["sats"], p["expires"],
+                                p["address"] if p["state"] in ("requested", "claiming") else ""))
+        else:
+            raise ValueError("Action blocked for this payment state")
+
+    def pay(self, p, address):
+        ident = p["id"]
+        if p["role"] != "pay" or p["state"] not in ("offered", "review"):
+            raise ValueError("Payment not authorized")
+        self.wallet.check(address)
+        if self.now() >= p["expires"] or not self.radio.ready():
+            raise ValueError("Expired or disconnected")
+        # SQLite autocommit makes the reservation durable before calling Barkd.
+        changed = self.db.execute("""UPDATE payments SET state='sending',address=?,updated=?
+            WHERE id=? AND state=? AND expires>?""",
+            (address, self.now(), ident, p["state"], self.now()))
+        if changed.rowcount != 1:
+            raise ValueError("Already consumed")
+        try:
+            movement = self.wallet.send(address, p["sats"])
+        except Exception:
+            self.change(ident, "uncertain")
+            self.record("Check wallet history", ident)
+            raise
+        self.change(ident, "submitted", movement=movement)
+        self.reconcile(self.get(ident))
+
+    def reconcile(self, p):
+        incoming = p["role"] == "receive"
+        if p["state"] not in ("requested", "claiming", "waiting", "submitted", "uncertain"):
+            return
+        move = self.wallet.movement(p["address"], p["sats"], incoming)
+        if move is None:
+            return
+        if type(move) is not int or move <= 0 or p["movement"] not in (None, move):
+            return
+        if incoming:
+            self.change(p["id"], "received", movement=move)
+            self.record("Receive verified", p["id"])
+        else:
+            self.change(p["id"], "sent", movement=move)
+            self.record("Send verified", p["id"])
+            if self.now() < p["expires"]:
+                self.transmit(frame("S", p["id"], p["sats"], p["expires"]))
+
+    def sync(self):
+        self.wallet.sync()
+        self.check_history()
+
+    def unresolved(self):
+        return self.db.execute("""SELECT * FROM payments WHERE
+            state IN ('requested','claiming','waiting','submitted','uncertain')
+            AND (expires>? OR state IN ('submitted','uncertain'))
+            ORDER BY updated""", (self.now()-3600,)).fetchall()
+
+    def check_history(self):
+        for p in self.unresolved():
+            self.reconcile(p)
+
+    def probe(self):
+        nonce = secrets.token_hex(12)
+        self.challenge = (proof(nonce), self.now()+60)
+        self.transmit("BM1|Q|" + nonce)
+
+    def receive(self, text, rssi=None, snr=None, at=None):
+        op, ident, amount, exp, addr = parse(text)
+        now = self.now()
+        self.record(NAMES[op], "" if op in "QP" else ident, "rx", len(text), rssi, snr)
+        if op == "Q":
+            if now - self.last_reply >= 15:
+                self.last_reply = now
+                self.transmit("BM1|P|" + proof(ident))
+            return
+        if op == "P":
+            if self.challenge and ident == self.challenge[0] and now < self.challenge[1]:
+                self.challenge = None
+                self.record("Round trip verified")
+            return
+        if not now < exp <= now + 3610:
+            raise ValueError("Expired or invalid lifetime")
+        if op == "T":
+            if exp > now + 310:
+                raise ValueError("Invalid chat lifetime")
+            self.remember(ident, "rx", addr)
+            return
+        p = self.get(ident)
+        if p is None:
+            if op == "G":
+                self.add(ident, "gift", "receive", amount, exp, "", "available")
+            elif op == "R":
+                self.wallet.check(addr)
+                self.add(ident, "request", "pay", amount, exp, addr, "review")
+            elif op == "D":
+                addr = self.wallet.address()
+                self.add(ident, "send", "receive", amount, exp, addr, "waiting")
+                self.transmit(frame("A", ident, amount, exp, addr))
+            else:
+                raise ValueError("No matching local payment")
+            return
+        if (amount, exp) != (p["sats"], p["expires"]):
+            raise ValueError("Terms changed")
+        if (op == "S" and p["role"] == "receive" and p["address"]
+                and p["state"] in ("requested", "claiming", "waiting")):
+            self.wallet.sync()
+            self.reconcile(p)
+        elif p["state"] == "offered" and (op, p["kind"]) in (("C", "gift"), ("A", "send")):
+            self.pay(p, addr)
+        elif op == "D" and p["state"] == "waiting" and now - p["updated"] >= 15:
+            self.change(ident, "waiting")
+            self.transmit(frame("A", ident, amount, exp, p["address"]))
+        else:
+            self.record("Duplicate or unexpected", ident)
