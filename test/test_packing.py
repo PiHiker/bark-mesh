@@ -443,6 +443,41 @@ class PackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.pack_chain(path+b"/status",r.HTTP_OK+large)
 
+    def test_one_connection_per_chain_exchange_and_one_retry_for_a_stale_socket(self):
+        r = self.relay
+        def response(body):
+            return Mock(status=200,will_close=False,length=0,read=Mock(return_value=body))
+        first, second, third = Mock(), Mock(), Mock()
+        first.getresponse.side_effect = [response(b"123"),response(b"ab"*32)]
+        second.getresponse.side_effect = [response(b"124"),r.http.client.RemoteDisconnected()]
+        third.getresponse.return_value = response(b"cd"*32)
+        with patch.object(r,"checked_host",return_value="fixture.invalid") as host, patch.object(
+                r.http.client,"HTTPSConnection",side_effect=[first,second,third]) as connect:
+            for height, value, count in ((123,"ab",1),(124,"cd",3)):
+                result = r.relay_chain(None,b"\x03")
+                self.assertEqual(result,(r.PACKED_RESULT,r.TIP_PAIR.pack(height,bytes.fromhex(value*32))))
+                self.assertEqual(connect.call_count,count)
+                self.assertEqual(host.call_count,count)
+                self.assertIsNone(r._chain_batch.get())
+            for c in (first,second,third):
+                c.close.assert_called_once()
+            self.assertEqual(first.request.call_count,2)
+            self.assertEqual(second.request.call_args,third.request.call_args)
+        for fault in (r.http.client.RemoteDisconnected(),response(b"123")):
+            c = Mock()
+            if isinstance(fault,Exception):
+                c.getresponse.side_effect = fault
+            else:
+                fault.length = 1
+                c.getresponse.return_value = fault
+            with patch.object(r,"checked_host",return_value="fixture.invalid"), patch.object(
+                    r.http.client,"HTTPSConnection",return_value=c) as connect:
+                with self.assertRaises((OSError,ValueError)):
+                    r.relay_chain(None,b"\x03")
+                connect.assert_called_once()
+                c.close.assert_called_once()
+                self.assertIsNone(r._chain_batch.get())
+
     def test_mainnet_transaction_read_uses_only_the_configured_esplora(self):
         r = self.relay
         path, body = funding_fixture()

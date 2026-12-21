@@ -1,5 +1,6 @@
 """Network-bound Ark and read-only chain methods. The radio never selects a network host."""
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextvars import ContextVar
 import hashlib
 import http.client
 import json
@@ -419,14 +420,31 @@ def decode_call(data, recent):
     return method, payload, metadata, digest
 
 
+# A connection can serve the public GETs within one radio request. Never
+# share a socket across station sessions, concurrent handlers or idle polls.
+_chain_batch = ContextVar("chain_batch", default=None)
+
+
 def chain_get(path):
     if not CHAIN.fullmatch(path):
         raise ValueError("Unsupported chain request")
-    conn = http.client.HTTPSConnection(checked_host("chain"), timeout=30)
+    batch = _chain_batch.get()
+    reused = bool(batch)
+    conn = batch.pop() if reused else http.client.HTTPSConnection(checked_host("chain"), timeout=30)
     try:
         prefix = "/api" if network() == "mainnet" else ""
-        conn.request("GET", prefix + path.decode("ascii"))
-        response = conn.getresponse()
+        try:
+            conn.request("GET", prefix + path.decode("ascii"))
+            response = conn.getresponse()
+        except (http.client.RemoteDisconnected, BrokenPipeError, ConnectionResetError):
+            if not reused:
+                raise
+            # Only a previously used socket can race a keep-alive close.
+            # Retry this read once, never a signed request or a bad response.
+            conn.close()
+            conn = http.client.HTTPSConnection(checked_host("chain"), timeout=30)
+            conn.request("GET", prefix + path.decode("ascii"))
+            response = conn.getresponse()
         tx = response.status == 200 and TX_INFO.fullmatch(path)
         maximum = TX_JSON_LIMIT if tx else LIMIT-2
         body = response.read(maximum+1)
@@ -434,9 +452,14 @@ def chain_get(path):
             raise TransactionTooLarge("Transaction exceeds the JSON limit")
         if len(body) > maximum or response.status not in (200, 404):
             raise ValueError("Chain request failed")
+        if isinstance(response.length,int) and response.length:
+            raise ValueError("Incomplete chain response")
+        if batch is not None and not response.will_close and response.isclosed():
+            batch.append(conn)
         return struct.pack("!H", response.status) + body
     finally:
-        conn.close()
+        if not batch:
+            conn.close()
 
 
 HTTP_OK = struct.pack("!H", 200)
@@ -623,6 +646,17 @@ class TipReads:
 
 
 def relay_chain(link, query):
+    batch = []
+    token = _chain_batch.set(batch)
+    try:
+        return _relay_chain(link,query)
+    finally:
+        _chain_batch.reset(token)
+        if batch:
+            batch.pop().close()
+
+
+def _relay_chain(link, query):
     if query == b"\x03":
         return paired_tip()
     previous = None
