@@ -30,6 +30,14 @@ PYTHONPATH=app PREVIEW_GATEWAY=1 python3 test/preview.py
 
 Stop the preview with **Ctrl+C**. Its state is temporary. Run `make preview-mesh` to compare the mode where both wallets have their own simulated upstream connection. The two previews use the same port, so run one at a time.
 
+## Using an AI assistant
+
+Open the repository in your coding assistant. [AGENTS.md](../AGENTS.md) is the shared guide. [Claude](../CLAUDE.md), [Gemini](../GEMINI.md) and [GitHub Copilot](../.github/copilot-instructions.md) have short instructions that point to it. You can paste this request into any assistant with access to the checkout.
+
+> Read AGENTS.md and help me run the offline preview. Check Python and run the demo tests. Tell me how to start Gateway mode and verify the 10-sat request myself. Keep my local configuration and wallets private. Leave live services and radios alone.
+
+Run the preview in your own terminal so the unlock code stays local. For help with a failure, share the failed step and a redacted error summary. See [what to keep private](../SECURITY.md#before-sharing-a-report).
+
 ## Choose your next step
 
 | Goal | Where to go |

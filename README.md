@@ -4,7 +4,7 @@
 
 The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, acknowledges fragments and recovers from packet loss. Both stations require mutually authenticated **hybrid TLS 1.3**. Internet traffic uses Tor by default. The gateway can read relayed requests, so choose a gateway you trust.
 
-[Start here](docs/setup.md) · [Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Lab results](#lab-results) · [How compression works](#how-compression-works) · [Renew funds](#renew-expiring-funds) · [Changelog](CHANGELOG.md)
+[Start here](docs/setup.md) · [AI setup](docs/setup.md#using-an-ai-assistant) · [Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Lab results](#lab-results) · [How compression works](#how-compression-works) · [Renew funds](#renew-expiring-funds) · [Changelog](CHANGELOG.md)
 
 > **Experimental. Start with Signet.** Mainnet uses real bitcoin and has only been tested in simulation. Keep an independent recovery and maintenance plan.
 
