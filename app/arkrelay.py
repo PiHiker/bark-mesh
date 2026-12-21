@@ -45,6 +45,10 @@ class TransactionTooLarge(ValueError):
     pass
 
 
+class RequestTooLarge(ValueError):
+    pass
+
+
 CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
                    rb"tx/[0-9a-f]{64}(?:/raw|/status|/outspend/[0-9]{1,6})?|block/[0-9a-f]{64}/header)")
 STATUS = {code.value[0]: code for code in grpc.StatusCode}
@@ -272,7 +276,7 @@ def encode(method, payload, metadata, recent=None):
     if method not in METHOD_CODE or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
         raise ValueError("Unsupported RPC")
     if META.size + len(agent) + len(payload) > LIMIT:
-        raise ValueError("Oversize request")
+        raise RequestTooLarge("Oversize request")
     index = METHOD_CODE[method]
     # Only VTXO lists from this session's registrations and incoming payments.
     # Never use chat, mailbox authentication or arbitrary RPCs as a dictionary.
@@ -996,6 +1000,8 @@ class LocalArk(grpc.GenericRpcHandler):
                 if isinstance(result,grpc.StatusCode):
                     context.abort(result, "Ark upstream error")
                 return result
+            except RequestTooLarge:
+                context.abort(grpc.StatusCode.RESOURCE_EXHAUSTED, "Unpacked request exceeds the radio limit")
             except (OSError, ValueError):
                 context.abort(grpc.StatusCode.UNAVAILABLE, "Radio unavailable")
         return grpc.unary_unary_rpc_method_handler(dispatch)

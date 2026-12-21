@@ -138,6 +138,15 @@ class PackingTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r.restore_status(op,bad,base)
 
+    def test_oversized_unpacked_request_is_not_a_radio_outage(self):
+        r = self.relay
+        link, ctx = Mock(), Mock()
+        ctx.invocation_metadata.return_value = tuple(self.meta.items())
+        call = r.LocalArk(link).service(Mock(method=self.reg)).unary_unary
+        call(bytes(r.LIMIT-13),ctx)
+        self.assertEqual(ctx.abort.call_args.args[0],r.grpc.StatusCode.RESOURCE_EXHAUSTED)
+        link.call.assert_not_called()
+
     def test_compact_public_rpc_headers(self):
         r = self.relay
         for method in r.METHOD_CODE:
