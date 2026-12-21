@@ -44,6 +44,16 @@ Ten trials per setting produced the same counts. A separate reconnect test dropp
 
 [![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
 
+### Early gateway timings
+
+The first 11-sat Signet send from A to B timed out during registration. A later sync completed the original payment. The interruption prevents a useful end-to-end timing. The return from B to A took roughly 270 seconds.
+
+With early compression and automatic recovery, the next Long Fast pair took about **200 seconds A → B** and **240 seconds B → A**, from the offer until both station reports updated. Both completed without manual intervention.
+
+[![Approximate early Long Fast timings followed by medians of the later measured transfers, grouped by radio preset and direction.](docs/results/evolution.svg)](docs/results/evolution.svg)
+
+The [early estimates](docs/results/early-payments.csv) are excluded from the 18 timed transfers below. Later medians use the time from offer creation to the later of verified debit and credit. Long Fast has two timed transfers each way. Medium Fast has seven each way. The chart shows the fastest individual runs separately. Different histories, retries, software and radio presets prevent attributing the entire change to compression.
+
 ### Payment timing over two radios
 
 **Four new Signet peer payments verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
@@ -72,7 +82,7 @@ B computed both encodings for each actual reply and transmitted only the smaller
 
 #### Reproduce the charts
 
-The charts use [payment timings](docs/results/payments.csv), [mailbox sizes](docs/results/mailbox.csv) and [pairing observations](docs/results/pairing.csv). Run numbers refer to payment order across sessions. In the payment CSV, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
+The charts use [early estimates](docs/results/early-payments.csv), [payment timings](docs/results/payments.csv), [mailbox sizes](docs/results/mailbox.csv) and [pairing observations](docs/results/pairing.csv). Run numbers refer to payment order across sessions. In the payment CSV, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
 
 Run the [chart generator](docs/results/charts.py) from the repository root with Python 3. It uses only the standard library and works offline.
 

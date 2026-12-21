@@ -16,6 +16,14 @@ The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, 
 
 ## Lab results
 
+**The first Long Fast return took about 4½ minutes.** Later, the median for that same B → A direction was 115 seconds on Long Fast and 25 seconds on Medium Fast. These runs span changes to the software, payloads and radio preset.
+
+[![An early Long Fast round trip took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](docs/results/evolution.svg)](docs/results/evolution.svg)
+
+The early times are estimates from bench notes. The first A → B send needed recovery, so it has no timing bar. [Early observations](docs/results/early-payments.csv) · [How the measurements differ](CHANGELOG.md#early-gateway-timings)
+
+### The 18 timed transfers
+
 **All 14 Medium Fast payments verified in under a minute.** Across two physical radios the median was **37 seconds**, compared with **112.5 seconds** for four Long Fast payments. The radios were close together. Different output histories, radio settings and retries also affect the comparison.
 
 [![Offer to verification times for all 18 Signet transfers. The four Long Fast runs took 99 to 120 seconds. The 14 Medium Fast runs took 16 to 55 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
