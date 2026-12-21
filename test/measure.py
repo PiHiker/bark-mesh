@@ -45,6 +45,12 @@ def examples():
     assert rpc.decode(packed, recent)[1] == new
     yield "Related registration", len(rpc.encode(method, new, meta)), len(packed)
 
+    path = b"/block/" + b"0"*64 + b"/header"
+    raw = rpc.HTTP_OK + bytes(range(80)).hex().encode()
+    op, packed = rpc.pack_chain(path, raw)
+    assert rpc.unpack_chain(path, op, packed) == raw
+    yield "Bitcoin block header", len(raw), len(packed)
+
 
 if __name__ == "__main__":
     print("Message | Before (B) | After (B) | Minimum data fragments")

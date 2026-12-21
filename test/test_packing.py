@@ -89,6 +89,22 @@ class PackingTests(unittest.TestCase):
             request = r.encode(method, bytes(size), meta)
             self.assertEqual(r.compact_read(request), request)
 
+    def test_block_header_binary_is_exact_and_path_bound(self):
+        r = self.relay
+        path = b"/block/" + b"0"*64 + b"/header"
+        raw = r.HTTP_OK + bytes(range(80)).hex().encode()
+        wire = r.pack_chain(path, raw)
+        self.assertEqual((wire[0], len(wire[1])), (r.PACKED_RESULT, 82))
+        self.assertEqual(r.unpack_chain(path, *wire), raw)
+        for literal in (raw.upper(), raw+b"\n", raw[:-1], b"\x01\x94"+raw[2:]):
+            self.assertEqual(r.pack_chain(path, literal), (r.RESULT, literal))
+        for wrong in (b"/tx/"+b"0"*64+b"/raw", b"/bad/header", b"/blocks/tip/hash"):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(wrong, *wire)
+        for bad in (wire[1][:-1], wire[1]+b"x", bytes(82)):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path, r.PACKED_RESULT, bad)
+
     def test_no_other_compression_context(self):
         for method in set(self.relay.METHODS) - set(self.relay.REGISTRATIONS):
             request = self.relay.encode(method, b"x"*5000, self.meta)

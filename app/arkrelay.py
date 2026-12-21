@@ -298,6 +298,29 @@ def chain_get(path):
         conn.close()
 
 
+HTTP_OK = struct.pack("!H", 200)
+
+
+def pack_chain(path, response):
+    """Only pack successful public reads. Leave raw transactions and errors alone."""
+    if len(response) > LIMIT or not CHAIN.fullmatch(path):
+        raise ValueError("Invalid chain reply")
+    if response.startswith(HTTP_OK) and fragments(len(response)) > 1:
+        body = response[2:]
+        if path.endswith(b"/header") and re.fullmatch(b"[0-9a-f]{160}", body):
+            return PACKED_RESULT, HTTP_OK + bytes.fromhex(body.decode("ascii"))
+    return RESULT, response
+
+
+def unpack_chain(path, op, response):
+    if op == RESULT and len(response) <= LIMIT:
+        return response
+    if (op == PACKED_RESULT and response.startswith(HTTP_OK) and CHAIN.fullmatch(path)
+            and path.endswith(b"/header") and len(response) == 82):
+        return HTTP_OK + response[2:].hex().encode("ascii")
+    raise ValueError("Invalid chain encoding")
+
+
 def gateway(link):
     recent = RecentRegistrations()
     with grpc.secure_channel(checked_host("ark")+":443", grpc.ssl_channel_credentials(),
@@ -311,7 +334,7 @@ def gateway(link):
             op = RESULT
             try:
                 if data.startswith(b"\x00"):
-                    response = chain_get(data[1:])
+                    op, response = pack_chain(data[1:], chain_get(data[1:]))
                 else:
                     method, payload, metadata, digest = decode_call(data, recent)
                     name = method.split("/")[-1]
@@ -332,13 +355,6 @@ def gateway(link):
             except OSError:
                 link.close()
                 return
-
-
-def forward(link, request):
-    op, answer = link.call(request)
-    if op != RESULT:
-        raise ConnectionError("Upstream unavailable")
-    return answer
 
 
 class LocalArk(grpc.GenericRpcHandler):
@@ -433,7 +449,7 @@ class LocalChain(BaseHTTPRequestHandler):
         if not CHAIN.fullmatch(path):
             return self.send_error(404)
         try:
-            result = forward(self.server.link, b"\x00" + path)
+            result = unpack_chain(path, *self.server.link.call(b"\x00" + path))
             if len(result) < 2:
                 raise ValueError("Missing chain response")
             code = struct.unpack_from("!H", result)[0]
