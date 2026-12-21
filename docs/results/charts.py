@@ -1,5 +1,6 @@
 """Regenerate the GitHub charts from the adjacent aggregate CSVs."""
 import csv
+import sys
 from html import escape
 from pathlib import Path
 from statistics import median
@@ -43,8 +44,13 @@ class Chart:
         self.text(x+22, y, text)
 
     def save(self, name):
-        (ROOT / (name + ".svg")).write_text(
-            "\n".join(self.svg + ["</g>", "</svg>", ""]), encoding="utf-8")
+        path = ROOT / (name + ".svg")
+        data = "\n".join(self.svg + ["</g>", "</svg>", ""]).encode("utf-8")
+        if sys.argv[1:] == ["--check"]:
+            if not path.is_file() or path.read_bytes() != data:
+                raise SystemExit(f"{path.name} is missing or stale. Run make charts.")
+        else:
+            path.write_bytes(data)
 
 
 def evolution():
@@ -247,6 +253,8 @@ def pairing():
 
 
 if __name__ == "__main__":
+    if sys.argv[1:] not in ([], ["--check"]):
+        raise SystemExit("Usage: python3 docs/results/charts.py [--check]")
     evolution()
     payments()
     renewal_payments()
