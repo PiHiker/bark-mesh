@@ -189,7 +189,20 @@ class Renewal:
         self.wallet.check_network()
         # Barkd 0.9.3 syncs each stored round here. Do not retry submission,
         # invoke a wallet-wide sync, or trust a submitted/confirmed flag alone.
-        rounds = self.wallet.call("wallet/rounds")
+        last_limit = getattr(self.e.radio, "tx_limit_hit", None)
+        try:
+            rounds = self.wallet.call("wallet/rounds")
+        except (BarkError, OSError):
+            if getattr(self.e.radio, "tx_limit_hit", None) == last_limit:
+                raise
+            rounds = []
+        if getattr(self.e.radio, "tx_limit_hit", None) != last_limit:
+            summary.update(reason="transaction-too-large", checked=self.e.now())
+            self.store("review", before, summary)
+            self.e.record("Funding transaction exceeds relay capacity")
+            if abandon:
+                raise ValueError("Funding transaction too large. Cannot verify the renewal")
+            return self.report()
         relevant = [r for r in rounds if set(r["participation"]["inputs"]).intersection(before)]
         after = outputs(self.wallet)
         history = self.wallet.call("history")

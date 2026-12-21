@@ -629,6 +629,45 @@ class RelayTest(unittest.TestCase):
         self.assertIsInstance(json.loads(read("/fee-estimates")), dict)
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_large_mainnet_funding_lookup_over_a_disposable_radio_pair(self):
+        import http.client
+        import json
+        import grpc
+        import arkrelay as relay
+        from test_packing import funding_fixture
+        from unittest.mock import patch
+
+        with patch.dict(os.environ,BM_NETWORK="mainnet"), patch.object(
+                grpc,"secure_channel"), patch.object(relay,"checked_host",return_value="fixture.invalid"), patch.object(
+                relay,"chain_get") as source:
+            a, _, _ = self.managed_pair(relay.attach)
+            server, chain = relay.start(a, 17893, 17894)
+            self.addCleanup(server.stop, 0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            path, body = funding_fixture()
+            tx = json.loads(body)
+            tx["vout"] *= 12
+            large = json.dumps(tx,separators=(",",":")).encode()
+            self.assertGreater(len(large),relay.LIMIT)
+            source.side_effect = [relay.HTTP_OK+large,relay.TransactionTooLarge(),relay.HTTP_OK+body]
+            for code, expected in ((200,large),(502,None),(200,body)):
+                conn = http.client.HTTPConnection("127.0.0.1",17894,timeout=5)
+                try:
+                    conn.request("GET",path.decode())
+                    reply = conn.getresponse()
+                    self.assertEqual(reply.status,code)
+                    if expected:
+                        self.assertEqual(reply.read(),expected)
+                    else:
+                        self.assertGreater(a.tx_limit_hit,0)
+                        self.assertNotIn(path[4:],reply.read())
+                finally:
+                    conn.close()
+            self.assertEqual(source.call_count,3)
+            self.assertTrue(a.ready())
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_chain_replies_reach_http_without_changing_a_byte(self):
         import http.client
         import grpc

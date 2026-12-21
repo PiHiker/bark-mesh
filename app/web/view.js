@@ -25,6 +25,7 @@ function station(side, network) {
   const renewal=s?.renewal;
   const renewed=renewal?.state==="renewed" && Number.isSafeInteger(renewal.new_expiry);
   const renewalText=renewed?"Renewed · expires at block "+renewal.new_expiry:
+    renewal?.reason==="transaction-too-large"?"Funding transaction too large · review renewal":
     renewal?.state==="expired"?"Replacements expired · check wallet":
     renewal?.state==="review"?"Review renewal":renewal?.state==="pending"?"Awaiting renewal":
     renewal?.state==="rejected"?"Renewal rejected":renewal?.state==="abandoned"?"Renewal tracking cleared":

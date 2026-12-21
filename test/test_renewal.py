@@ -112,6 +112,26 @@ class RenewalTests(unittest.TestCase):
         self.round["participation"]["inputs"] = ["fresh"]
         self.assertEqual(self.job.start()["state"], "pending")
 
+    def test_large_funding_error_survives_restart_and_never_resubmits(self):
+        self.job.start()
+        def too_big(path, body=None):
+            if path == "wallet/rounds":
+                self.e.radio.tx_limit_hit = object()
+                raise TimeoutError()
+            return self.rest(path, body)
+        self.e.wallet.call.side_effect = too_big
+        self.assertEqual(self.job.poll()["reason"], "transaction-too-large")
+        with self.assertRaisesRegex(ValueError, "too large"):
+            self.job.poll(abandon=True)
+        self.e.db.close()
+        self.open()
+        self.assertEqual(self.job.report()["reason"], "transaction-too-large")
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.e.check_spending()
+        self.assertEqual(self.job.poll()["state"], "pending")
+        self.assertNotIn("reason", self.job.report())
+        self.assertEqual(len(self.submissions),1)
+
     def test_regressing_tip_cannot_release_renewal_guard(self):
         self.job.start()
         self.rounds = []

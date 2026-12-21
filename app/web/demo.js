@@ -272,6 +272,7 @@ function renewalDetails(info) {
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
+  if(info.reason==="transaction-too-large") return "Funding transaction too large for the radio link. Spending is paused. Check the existing round through a trusted maintenance connection before expiry.";
   if(info.reason==="tip-regressed") return "Chain height moved backwards. Verify the chain source. Spending stays paused.";
   if(info.reason==="expiry-uncertain") return "Replacement expiry reached with wallet activity unresolved. Spending stays paused.";
   if(info.state==="expired" && info.replacement_expiry) return "The round completed, but its replacements expired at block "+
