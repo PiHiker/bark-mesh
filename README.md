@@ -1,20 +1,33 @@
 # BarkMesh
 
-**Run a Bark wallet over a Meshtastic radio link.** Station A can sign a Bitcoin payment locally, ask an Ark server to cosign, and collect incoming payments without an Internet route of its own. Station B carries selected wallet requests to the Internet and returns the replies by radio.
+**Send, receive and renew Ark funds from a Bark wallet with only a radio link.** Station A signs locally. Station B carries selected wallet requests to Ark and Esplora, then sends the answers back over Meshtastic. Only B needs Internet access in Gateway mode.
 
-[Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Renew expiring funds](#renew-expiring-funds) · [Compression results](CHANGELOG.md#compression-progress) · [Changelog](CHANGELOG.md)
+The **BarkMesh Relay Protocol** packs wallet messages into small radio packets, acknowledges fragments and recovers from packet loss. Both stations require mutually authenticated **hybrid TLS 1.3**. Internet traffic uses Tor by default. The gateway can read relayed requests, so choose a gateway you trust.
 
-> **Experimental. Start with Signet.** Mainnet uses real bitcoin. The delegated renewal path has simulated test coverage. A complete funded renewal over physical radios still needs verification. Keep an independent recovery and maintenance plan.
+[Try the preview](#try-the-preview) · [Run the gateway](#run-the-gateway) · [Lab results](#lab-results) · [How compression works](#how-compression-works) · [Renew funds](#renew-expiring-funds) · [Changelog](CHANGELOG.md)
 
-## Gateway mode
+> **Experimental. Start with Signet.** Mainnet uses real bitcoin and has only been tested in simulation. Keep an independent recovery and maintenance plan.
+
+## Gateway mode and Mesh mode
 
 <p align="center">
-  <img src="docs/gateway-route.svg" width="720" alt="Station A signs locally and talks to Station B over encrypted Meshtastic radio. Station B forwards approved requests over Tor by default to Ark and Esplora. Replies return over the same path.">
+  <a href="docs/gateway-route.svg"><img src="docs/gateway-route.svg" width="588" alt="Gateway mode gives only Station B Internet access. In Mesh mode both wallets reach Ark independently. Both modes require hybrid TLS 1.3 over Meshtastic and use Tor by default for Internet access."></a>
 </p>
 
-[Open the full-size diagram](docs/gateway-route.svg)
+## Lab results
 
-### What actually travels over the radio?
+**Funded Signet tests.** Across two physical radios, a mesh-only wallet collected incoming funds, verified an outgoing Ark debit and completed an approved delegated renewal. Bark found spendable replacements with an earliest expiry **108 blocks later**. [Read the Signet observations and timing limits](CHANGELOG.md#funded-signet-tests).
+
+**Protocol v3 comparison.** We sent the same synthetic messages through two physical radios using both encodings in one encrypted session. The receiver reconstructed every byte.
+
+| Message on the radio | v2 → v3 payload | Data packets | Fewer packets |
+| --- | ---: | ---: | ---: |
+| Round status reply after the gateway lost its cached copy | 3,072 → 300 B | 17 → 2 | **88%** |
+| Registration request with a received output and previously registered change | 772 → 36 B | 5 → 1 | **80%** |
+
+These counts cover one direction of each exchange. The status sample used repeating bytes. Savings vary with the data and the session history. [All five exchanges](CHANGELOG.md#two-radio-compression-comparison) include elapsed time, acknowledgements and retries. No funds moved during this comparison.
+
+## What travels over the radio in Gateway mode?
 
 Imagine Station A is at a cabin with a radio and no Internet connection. A user wants to pay Station B.
 
@@ -25,6 +38,50 @@ Imagine Station A is at a cabin with a radio and no Internet connection. A user 
 
 The same path can carry mailbox reads, registration of received outputs, selected Bitcoin chain queries and delegated round requests. A two-way link is essential. If B loses Internet access, the stations can still chat while paired. Wallet operations requiring Ark must wait.
 
+### Request a payment from the mesh-only station
+
+1. On **Station A**, choose **Request**, enter 1–100 sats and select **Send request**. A sends a fresh Ark address, amount and deadline to B over the encrypted radio link.
+2. On **Station B**, select **Review & pay**. Check the station, amount, network and time remaining. Only **Pay** authorizes a debit. The request expires in 15 minutes.
+3. A checks its Ark mailbox through B. **Paid · waiting for receipt** means B has verified its debit. **✓ Verified** appears after A also finds the matching successful credit.
+
+Once B has received the request it can pay while A is off the air, provided B can reach Ark. A needs the radio link again to collect. If delivery is uncertain, **Resend request** reuses the original address, ID and deadline. If B already paid, **Check receipt** checks for that payment even after the approval deadline. Never create a second request to recover a missing receipt.
+
+Each new peer payment requires an unused destination. Before paying, the sender checks local Bark history and records the result with the reservation. A single debit can verify only one payment. If Bark confirms that the exact debit failed or was canceled, the reservation clears and that payment stops blocking renewal. A timeout alone leaves it unresolved. **Do not resend.** An older unresolved send without a movement ID or a recorded destination check needs manual review.
+
+**Signet operator recovery.** After a lost reply, inspect both histories and run `./bm a sync` on the paying station (use `b` if B paid). If the result is still uncertain after ten minutes, review the full payment ID in `./bm a status`. Only after manual review, `./bm a peer --abandon FULL_ID` can clear local tracking for an unbound payment with a recorded preflight check. It checks for late success, requires terminal wallet history and verifies that the destination is still unused. It cannot cancel a payment or rule out later settlement. Never use it to authorize a replacement payment.
+
+The same flow is available from a terminal. These Signet examples use the full ID returned by the first command. Verify the request on B before approval.
+
+```sh
+./bm a request 42 15
+./bm b status
+read -r -p 'Full request ID to approve on Station B? ' request_id
+./bm b approve "$request_id"
+./bm a check-receipt "$request_id"
+```
+
+### Pay a Signet wallet outside the radio pair
+
+Select **Station A → Ark ↗** on the unlocked dashboard. Paste a Signet `tark1…` address, enter an amount and choose **Review send**. Compare the entire address with the recipient's copy before confirming. Station A signs locally. B carries the supported Ark operations over its configured upstream route. The recipient needs a compatible Ark wallet on the same server and network. They need no radio or BarkMesh account.
+
+For an incoming payment, select **Receive address**, copy the address and give it to the sender. Use a fresh address for each payment. After they pay, select **Check inbox**. Keep the radio connected while Bark downloads the mailbox and registers the outputs. The monitor shows the last external transfer separately from payments between the two stations.
+
+The browser limit is 100 test sats and the CLI limit is 500. These actions are Signet only. The single-use review lasts five minutes. A verified debit means the sender's wallet recorded success. Only the external recipient can confirm collection. If a reply is lost, check the existing payment before authorizing another send.
+
+After a timeout, use **Check inbox** and review both sides if possible. If Bark returned no movement ID, a Signet operator can run `./bm a external --abandon` after ten minutes. The command checks the mailbox, the destination and pending history again. It refuses ambiguous history and records a late success if found. Clearing tracking cannot cancel a payment or rule out delayed settlement. Never use it to retry a send.
+
+```sh
+./bm a receive-address
+./bm a check-external
+read -r -p 'Recipient Signet address? ' recipient
+./bm a review-send "$recipient" 11
+# Compare the destination and amount, then enter the returned ticket.
+read -r -p 'Review ticket? ' ticket
+./bm a confirm-send "$ticket"
+```
+
+External destinations and review tickets stay out of the monitor. Keep them private. The gateway still sees relayed Ark requests and the owner of the shared Docker host controls both stations.
+
 ### Two wallet modes, one radio security policy
 
 **Hybrid TLS 1.3 is mandatory for all BarkMesh application traffic in both modes.** There is no downgrade to a Meshtastic-only session.
@@ -32,18 +89,22 @@ The same path can carry mailbox reads, registration of received outputs, selecte
 | Wallet mode | Station A | Station B | What crosses the mesh |
 | --- | --- | --- | --- |
 | **Gateway** | Loopback and radio only | Radio and upstream access | Chat, offers, addresses, receipts and A's supported wallet requests and replies |
-| **Direct wallets** | Own upstream access | Own upstream access | Chat, offers, addresses and payment notices |
+| **Mesh** | Own upstream access | Own upstream access | Chat, offers, addresses and payment notices |
+
+Mesh mode uses the `direct` wallet profile in `./bm network`. The name means each wallet has its own route to Ark. It still uses Tor by default. Only `BM_EGRESS=direct` disables Tor.
 
 Both modes check the pinned Meshtastic peer, require PKI-encrypted radio packets and authenticate both TLS endpoints with separate certificates. TLS uses hybrid X25519MLKEM768 key agreement. Certificate authentication uses Ed25519. Bitcoin and Ark signatures remain classical.
 
 The upstream route is a separate choice. **Tor is the default** for public Ark and Esplora endpoints. Both wallet modes can use it. The gateway terminates the radio TLS session and can see relayed requests, so choose a trusted gateway. Signing material stays with the local wallet. The two containers in this demo share a host, whose administrator remains trusted.
+
+The radio link is peer-to-peer. Payments and renewals require the Ark server. A gateway can delay responses, omit information or misreport chain height. Tor cannot hide A's relayed requests from B. The unlocked demo dashboard controls both wallets. BarkMesh currently accepts Ark destinations only. Lightning invoices and on-chain sends are outside the supported payment flow.
 
 ## Try the preview
 
 No radios, Docker, wallet files or Internet connection are needed. Use Python 3.13 from the project root.
 
 ```sh
-PYTHONPATH=app PREVIEW_PROGRESS=1 python3 test/preview.py
+PYTHONPATH=app PREVIEW_GATEWAY=1 python3 test/preview.py
 ```
 
 Open [Chat](http://127.0.0.1:18780/) and use the one-time code printed in the terminal. The preview uses simulated balances. Select Signet or Mainnet to switch between independent demo wallets. Select **View route** on a phone or expand the diagram on a larger screen. The [monitor](http://127.0.0.1:18780/monitor) shows both sides.
@@ -52,15 +113,15 @@ Open [Chat](http://127.0.0.1:18780/) and use the one-time code printed in the te
 | --- | --- |
 | Chat | Switch from A to B to read the incoming message. |
 | Send | B returns an address. A pays and both histories provide receipts. |
-| Receive | B requests a payment. A reviews and approves it. |
+| Request | A requests sats over the mesh. B reviews and pays. A checks the receipt. |
 | Gift | A offers an amount. B chooses **Pick up** before it expires. |
 | Renew funds | Review the amount and earliest expiry before delegating a round. |
 
-A gift is an expiring offer. The sender must still be available and funded at pickup. No bearer secret or pre-funded voucher is broadcast. Leave out `PREVIEW_PROGRESS=1` to rehearse with two independently connected simulated wallets and an empty conversation.
+A gift is an expiring offer. The sender must still be available and funded at pickup. No bearer secret or pre-funded voucher is broadcast. Use `PREVIEW_PROGRESS=1` for a sample transfer in flight. Omit both preview flags for two independently connected simulated wallets.
 
 ## Run the gateway
 
-Use a dedicated Linux host with Bash, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
+Use a dedicated Linux host with Bash, Docker BuildKit, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
 
 ### 1. Choose the upstream route
 
@@ -96,6 +157,10 @@ docker run --rm --network none --read-only --cap-drop ALL \
 
 Provision once. Never overwrite an existing pair. Enter each radio's own node number and public identity fingerprint in `NODE_A`, `PIN_A`, `NODE_B` and `PIN_B` in `.env`. Compose supplies the opposite pin to each peer. Keep the output private. Close other serial applications.
 
+Run **`./bm doctor`** before starting the stations. It requires Python 3 and OpenSSL on the host. It checks Compose, device paths, the format of the two radio identities, public certificate dates and cross-pinning, and whether the configured proxies accept a SOCKS5 handshake. It never opens a wallet, reads a private key or transmits on the radios. It cannot verify the Tor exit or the actual radio identities.
+
+In Tor mode, the setup check warns if only some proxies respond and fails if none respond. It prints counts only. A missing OpenSSL installation is reported separately from certificate expiry.
+
 Create two **new, empty Signet wallets only**. Skip these commands for existing wallets.
 
 ```sh
@@ -119,7 +184,17 @@ Finish pending actions before switching. The gateway overlay removes A's upstrea
 
 Open [Chat](http://127.0.0.1:8780/) or the [read-only monitor](http://127.0.0.1:8780/monitor) on the host. The one-time code lasts five minutes and opens a one-hour session controlling both stations. The monitor displays balances and activity while locked. Keep the dashboard on loopback.
 
+Expand the route to see Mesh or Gateway mode, radio retries and reconnections. The dashboard accepts only loopback Host names. For remote administration, use a trusted tunnel and open the dashboard through localhost.
+
+`./bm status` prints both stations' latest dashboard reports, including their ages, traffic, signal and recorded renewal expiry. It makes no radio or wallet calls. A stale balance or historical renewal record cannot establish today's spendable balance or earliest expiry. Use `./bm a status` only when a fresh wallet check is needed. It may generate radio traffic.
+
+The **pending debits** count covers the entire journal, even when recent activity fills the screen. An oversized packet warning means the receiver ignored frames larger than its configured limit. Check that both stations use the same `BM_FRAME_BYTES` and run `./bm doctor`.
+
+To time a round trip, run `./bm a probe` once and look for **Round trip verified** in the radio log. The elapsed time includes station processing and radio retries. The peer limits probe replies to one every 15 seconds. A probe checks the link between stations and makes no Ark request.
+
 `./bm verify` checks local isolation, configured routing and link freshness. It cannot confirm a Tor exit or prove a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
+
+**Payment timing.** After both histories agree, Chat and the expanded monitor entry show elapsed seconds from the payer submitting to Bark until both stations recorded verification. This includes any recovery delay. Pairing, negotiating an address and waiting for approval happen before this timer starts. The demo uses one host clock. Clock differences between separate hosts can skew the result. Simulations and older transfers without a start time omit the measurement.
 
 ### 4. Choose a network
 
@@ -129,9 +204,24 @@ Run `./bm network` to see the selected configuration. With the stack stopped, `.
 
 **Do not rely on this experimental build for long-term custody.** Verify the wallet version, server policies, fees, backups and recovery independently. The demo limits browser payments to 100 sats and CLI payments to 500 sats. Mainnet sends, gifts, approvals and renewals require an additional confirmation.
 
+The Mainnet profile has passed isolated tests with simulated wallets and upstream services. The physical tests used Signet only. The browser confirmation is part of a shared demo and cannot enforce independent approval by two people.
+
+### Transport certificate maintenance
+
+The radio TLS certificates last one year. Run `./bm doctor` periodically. It warns when less than 30 days remain. Before the pair expires, finish pending work and stop both stations. Provision a new pair in a fresh directory and keep the old pair together for rollback. Replace both transport directories together while stopped. Keep the wallet and journal directories unchanged. Run the setup check again before starting and verify pairing afterwards.
+
+| Network | Wallet, state and report directories | Paired transport directory |
+| --- | --- | --- |
+| Signet | `data/{a,b}/{wallet,state,report}` | `data/transport` |
+| Mainnet | `data/mainnet/{a,b}/{wallet,state,report}` | `data/mainnet/transport` |
+
 ## Renew expiring funds
 
 An Ark output (VTXO) has a deadline. **Checking the mailbox does not extend it.** A refresh replaces expiring outputs through an Ark round.
+
+**Station A needs your approval.** [Bark 0.9.1 added automatic scheduling for spendable outputs](https://docs.second.tech/changelog/changelog/). In Gateway mode, A uses [manual sync](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/config.rs#L137-145), which disables the daemon's background schedule updates. **Renew funds** explicitly requests a delegated round. BarkMesh then checks that request while connected. Reconnect and verify completion **before the original expiry**. Leaving A offline through expiry can put funds at risk.
+
+**Plan for recovery.** Manual sync also stops Bark from advancing a unilateral exit automatically on A. The radio relay cannot broadcast an exit. Arrange a trusted maintenance connection and verify your recovery procedure before using this setup.
 
 | Operator command | Effect |
 | --- | --- |
@@ -139,16 +229,59 @@ An Ark output (VTXO) has a deadline. **Checking the mailbox does not extend it.*
 | `./bm a refresh-info` | Inspect spendable outputs, their earliest expiry and the chain height, or show the tracked request. |
 | `./bm a refresh --delegate-all` | Ask Bark to register all reviewed spendable outputs for a delegated round. Fees can reduce the amount. |
 | `./bm a refresh-status` | Check the existing round and verify the replacement outputs against wallet history. |
+| `./bm a refresh --abandon` | Clear local tracking of an uncertain request only after Bark verifies that all original outputs remain free. |
 
 Use **Renew funds** in Chat to review the current set before approval. The approval expires after five minutes and is invalidated if the outputs change. Delegating lets the Ark server carry the participation through the round. Bark validates the result and finishes the exchange locally. The link must be available for follow-up checks.
 
 BarkMesh saves the request before submitting it and checks pending work periodically. A lost reply leads to reconciliation. **Renewed** requires matching successful refresh history and later-expiring, spendable replacements. Review uncertain results manually. Starting a renewal requires approval. The gateway does not implement interactive round streaming or guarantee completion before expiry. Individual relay messages are limited to 16 KiB.
 
+For the [Esplora transaction lookup](https://github.com/bitcoindevkit/rust-esplora-client/blob/v0.12.3/src/async.rs#L294-L297) that [Bark uses for funding confirmations](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/chain.rs#L704-722), A checks the transaction ID and confirmation fields. A confirmed transaction requires fresh reads of the chain tip and the block ID at the reported height. These checks can detect inconsistent replies. They still rely on B and cannot prove inclusion independently. The chain relay is read-only and cannot rebroadcast a missing transaction.
+
+| Result | What to do |
+| --- | --- |
+| **Expired** during renewal preview | Even one expired output blocks approval for the whole set. Check the wallet and recovery options over a trusted maintenance connection. Review the outputs again after sync. BarkMesh never silently drops an expired input from your approval. |
+| **Expired** after a completed round | Verify the wallet and the chain height independently. The station stops polling that completed round. It checks current spendable funds before a new payment and refuses while expired outputs are still selectable. |
+| **Chain height moved backwards** | Keep spending paused. Check the chain source and run `refresh-status` again when the reported chain catches up. |
+| **Funding transaction too large** | The transaction JSON exceeded 256 KiB or its packed response exceeded 16 KiB. Sync the existing round in Bark over a trusted maintenance connection before expiry. Run `./bm a refresh-status` again to check for verified replacements. Keep the journal and do not resubmit the request. |
+
+While a renewal is pending or uncertain, the station pauses outgoing payments. A gift claim or payment request from the other station can expire during that pause. Finish time-sensitive transfers before renewing.
+
+The monitor reads local reports. On the mesh-only station, background balance reads and pending renewal checks each wait five minutes after the previous check completes. Chat and probes do not request balances. Payments, recovery, manual checks and changes to a round can require earlier reads. One check can involve several chain queries and many radio packets. B checks its own wallet over its upstream connection.
+
+Run `refresh-status` first. If the state stays in `review`, the operator can use `refresh --abandon` after checking the wallet. This checks rounds, movement history and the spendable amounts and expiries again. It cannot cancel a server round or submit a new one. If the movement history is incomplete or the result remains ambiguous, preserve the journal and investigate. Mainnet requires the additional `--confirm-mainnet` flag.
+
+## How compression works
+
+BarkMesh packs messages **before encryption**. On the default link a 154-byte payload spills into a second packet. Saving even one byte at that boundary saves a transmission and normally an acknowledgement.
+
+| What the stations know | What crosses the link |
+| --- | --- |
+| Both remember the same payment outputs | One byte per selected output plus a full SHA-256 digest and a compact header. In v3, one list can combine mailbox outputs and previously registered change. B restores the original order and checks the digest before forwarding. |
+| A includes a digest from the last round check | B asks Ark again. An identical answer needs only a short confirmation. For a small change, B can use the previous reply as a DEFLATE dictionary and include a digest of the new reply. |
+| B has lost the previous round reply | v3 can send an independent raw DEFLATE stream even when A supplied a digest. Selected Ark lookup and cosigning replies can also use fresh streams. Compression must save at least one data fragment. |
+| Bark needs a transaction confirmation | B packs binary identifiers separately from the JSON structure. It can bundle the current chain height and block ID with the reply, saving two radio round trips. |
+
+References last only for the authenticated session. A missing or mismatched output reference fails verification. The receiver limits decompression and restores the original bytes. [Reproduce the offline comparisons](CHANGELOG.md#reproduce-the-results) with synthetic inputs.
+
 ## What fits in a radio packet?
+
+Open the dashboard route for packet counts, total transmitted and received bytes, retries and the last received signal for each station. The counts cover the active link session. The timer above the progress bar measures the current wallet call. A single payment may require several calls.
 
 A 200-byte packet leaves 153 bytes for one application payload after the fragment header, application framing and an unpadded TLS record. A synthetic address request fell from 184 bytes to 107. A mailbox read fell from 166 to 153. Both went from two data packets to one.
 
-A fresh status query still reaches Ark each time. When the reply matches the previous response exactly, the gateway can acknowledge that match in one packet. See the [compression measurements and reproduction commands](CHANGELOG.md#compression-progress) for cold, repeated and changed results.
+Payment offers and notices use 27 bytes instead of 52. Reusing a recent registration brought one related output down from five data packets to four. The receiver checks the reconstructed bytes against a full SHA-256 commitment. Upgrade both stations together for the new encodings.
+
+**Experimental grouped acknowledgements.** The default `BM_ACK_WINDOW=1` acknowledges each packet. After upgrading both stations, try `BM_ACK_WINDOW=2` in `.env` before starting. Values 3 and 4 are also available. Each station sets its own send window and can receive all supported widths. Expand the route to see the settings. With the default 200-byte frames, pairing acknowledges each fragment individually. Once paired, a single acknowledgement can report up to four received fragments and identify gaps. A lost acknowledgement triggers a one-fragment probe. Only the encrypted fragments are retried.
+
+**Larger encrypted frames.** Use `BM_FRAME_BYTES=208` on both stations to test a 161-byte single-packet application budget. In this profile, `BM_ACK_WINDOW=2` groups handshake fragments in pairs after the first ClientHello fragment. Larger configured windows still use at most two fragments per group while pairing. Check that both radios deliver full-size PKI frames. If either end fails to pair, return both to `BM_FRAME_BYTES=200`. Keep peer pinning and encryption enabled.
+
+On a simulated link, a 15-fragment mailbox reply took **19 total packets instead of 30** with a window of four. This counts the reply and radio acknowledgements only. Actual payment times depend on signal, radio buffering, other traffic and how quickly the wallets verify the payment. Compare retries and verified times on your test pair before choosing a window.
+
+**Upgrade both stations together**, including the TLS helper. The peers negotiate BarkMesh v3 during the hybrid TLS handshake. A previous helper can negotiate v2, but older gateways may lack the new chain queries. Check the negotiated version in the route details. [See the upgrade steps](CHANGELOG.md#upgrade-notes).
+
+When the receiver has 32 queued events, v3 pauses new chats and offers at the sender. Replies and existing payment messages can still pass. New work resumes at 16 events. If a burst fills all 64 slots, the station closes the session and reconnects. Queued events survive a reconnect within the running process. Check payment history before acting on an interruption.
+
+The gateway can also send an Esplora block header in one 80-byte payload. Station A reconstructs the hexadecimal response and checks the header against the requested block ID, even when the gateway sends the full text. This check cannot establish that the gateway reported the correct chain tip. Matching Ark handshake and server information requests can reuse replies for up to ten minutes within a session. This cache does not apply to round status or chain reads.
 
 ## Privacy and scope
 
@@ -158,18 +291,15 @@ BarkMesh is an independent project. Related work includes [LOS Mesh](https://git
 
 ## Tests
 
-Use Go 1.26, Python 3.13 with Protobuf, Node.js and the pinned Linux x86-64 wheels. The radio tests use temporary identities and simulated serial queues.
+Use Go 1.26, Python 3.13 with Protobuf, OpenSSL, Node.js, Docker Compose and the pinned Linux x86-64 wheels. The radio tests use temporary identities and simulated serial queues.
 
 ```sh
 mkdir -p output
 (cd gateway && CGO_ENABLED=0 go build -o ../output/mesh-tls .)
 python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r gateway/requirements.txt
-export PYTHONPATH=app:output/relay-libs:test
-python3 -m unittest discover -s test
-node --test test/network.test.js
-python3 test/measure.py
+./bm test
 ```
 
-The optional `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information and the chain tip without opening a wallet.
+`./bm test` runs the offline suite, prints the compression measurements and validates all four Compose combinations. The separate `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information, the chain tip, a block header and fee estimates without opening a wallet.
 
 [MIT license](LICENSE)
