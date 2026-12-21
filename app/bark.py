@@ -4,6 +4,7 @@ import json
 import os
 import re
 import time
+from typing import NamedTuple
 from urllib.parse import urlencode
 from routes import network, address_prefix, checked_host
 
@@ -18,6 +19,11 @@ def signet_destination(address):
     """The Ark server validates the address. External payments need no peer frame."""
     return (network() == "signet" and isinstance(address, str)
             and re.fullmatch(r"tark1[023456789acdefghjklmnpqrstuvwxyz]{30,220}", address) is not None)
+
+
+class Movement(NamedTuple):
+    id: int
+    status: str
 
 
 class Bark:
@@ -196,11 +202,15 @@ class Bark:
             for dest in item["received_on" if incoming else "sent_to"]:
                 if dest["destination"] != {"type": "ark", "value": address}:
                     continue
-                if (found is not None or item["status"] != "successful"
+                if (found is not None or item["status"] not in ("successful", "failed", "canceled")
                         or type(dest["amount_sat"]) is not int or dest["amount_sat"] != amount
                         or type(item["id"]) is not int or item["id"] < 1):
                     return None
-                found = item["id"]
+                if item["status"] != "successful":
+                    if (incoming or len(item["sent_to"]) != 1 or item.get("received_on") != []
+                            or item.get("subsystem") != {"name":"bark.arkoor", "kind":"send"}):
+                        return None
+                found = Movement(item["id"], item["status"])
         return found
 
 

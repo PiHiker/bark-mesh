@@ -128,6 +128,38 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.e.get(REF)["movement"], 45)
         self.radio.send.assert_not_called()
 
+    def test_failure_must_be_unique_terminal_outbound_and_bound(self):
+        failure = movement(status="failed")
+        self.history = [failure]
+        self.assertFalse(self.recovery.run())
+        self.assertIsNone(self.e.get(REF)["movement"])
+        self.e.change(REF, "submitted", movement=42)
+        dest = failure["sent_to"][0]
+        for history in ([], [dict(failure, id=43)], [dict(failure, id=True)],
+                        [dict(failure, sent_to=[dict(dest, amount_sat=16)])],
+                        [dict(failure, sent_to=[dict(dest, destination={})])],
+                        [dict(failure, received_on=[dest])], [dict(failure, subsystem={})],
+                        [dict(failure, sent_to=[dest, dest])], [failure, failure],
+                        [failure, movement(status="successful")], [dict(failure, status="unknown")]):
+            self.history = history
+            self.e.check_history()
+            self.assertEqual(self.e.get(REF)["state"], "submitted")
+        self.sync.assert_not_called()
+        self.radio.send.assert_not_called()
+
+    def test_last_resume_cannot_overwrite_a_terminal_failure(self):
+        def finish(_):
+            if self.sync.call_count == 3:
+                self.history[0]["status"] = "canceled"
+        self.sync.side_effect = finish
+        for gap in (0, 120, 300):
+            self.now += gap
+            self.assertTrue(self.recovery.run())
+        self.reopen()
+        self.assertEqual(self.e.get(REF)["state"], "failed")
+        self.assertFalse(self.e.unresolved())
+        self.radio.send.assert_not_called()
+
     def test_no_sync_if_history_changes_before_post(self):
         def altered():
             if self.e.recovering:

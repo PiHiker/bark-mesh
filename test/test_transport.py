@@ -2,7 +2,7 @@ import queue
 import unittest
 from unittest.mock import Mock, patch
 
-from bark import Bark
+from bark import Bark, Movement
 from fund import fund
 from protocol import SYMBOLS, chat_frame, frame, pack_message, parse, unpack_message
 from radio import Radio, directed, fingerprint
@@ -156,7 +156,7 @@ class AdapterTest(unittest.TestCase):
         self.assertIsNone(wallet.movement(DEST, 20, True))
         self.assertIsNone(wallet.movement(DEST, 21, False))
         self.assertIsNone(wallet.movement(DEST+"s", 21, True))
-        self.assertEqual(wallet.movement(DEST, 21, True), 6)
+        self.assertEqual(wallet.movement(DEST, 21, True), Movement(6, "successful"))
         record["status"] = "pending"
         self.assertIsNone(wallet.movement(DEST, 21, True))
 

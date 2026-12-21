@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
+from bark import Movement
 from engine import Engine
 from protocol import frame
 from station import bind_pair, command, demo_command, snapshot
@@ -138,7 +139,7 @@ class Pair(unittest.TestCase):
         ident = self.a.start("send", 50)
         self.a.change(ident,"submitted",self.a.wallet.address(),12)
         self.assertEqual(self.a.available(),550)
-        self.a.wallet.movement.return_value=12
+        self.a.wallet.movement.return_value=Movement(12, "successful")
         self.a.radio.send.side_effect=ConnectionError
         self.a.check_history()
         self.assertEqual(self.a.get(ident)["state"],"sent")
@@ -190,7 +191,7 @@ class Pair(unittest.TestCase):
         a.wallet.send.assert_not_called()
         b.wallet.address.assert_not_called()
         b.action("pickup", ref)
-        a.wallet.movement.return_value = 12
+        a.wallet.movement.return_value = Movement(12, "successful")
         claim = self.deliver(b, a)
         a.receive(claim)
         b.receive(offer)
@@ -199,7 +200,7 @@ class Pair(unittest.TestCase):
         a.wallet.send.assert_called_once_with(b.wallet.address.return_value, 75)
         self.deliver(a, b)
         self.assertEqual(b.get(ref)["state"], "claiming")
-        b.wallet.movement.return_value = 15
+        b.wallet.movement.return_value = Movement(15, "successful")
         b.sync()
         self.assertEqual(b.get(ref)["state"], "received")
         self.assertEqual(b.get(ref)["movement"], 15)
@@ -216,12 +217,12 @@ class Pair(unittest.TestCase):
         self.deliver(a, b)
         self.assertEqual(first, b.radio.outbox[0])
         b.wallet.address.assert_called_once()
-        a.wallet.movement.return_value = 12
+        a.wallet.movement.return_value = Movement(12, "successful")
         self.deliver(b, a)
         a.action("resend", ref)
         self.assertEqual(len(a.radio.outbox), 2)
         a.wallet.send.assert_called_once()
-        b.wallet.movement.return_value = 7
+        b.wallet.movement.return_value = Movement(7, "successful")
         self.t += 910
         b.sync()
         self.assertEqual(b.get(ref)["state"], "received")
@@ -266,7 +267,7 @@ class Pair(unittest.TestCase):
         self.b.db.close()
         restarted = self.node("b")
         self.t += 200
-        restarted.wallet.movement.return_value = 12
+        restarted.wallet.movement.return_value = Movement(12, "successful")
         restarted.sync()
         row = snapshot(restarted,579)["payments"][0]
         self.assertEqual((row["state"],row["started"],row["updated"]),("sent",start,start+200))
@@ -294,7 +295,7 @@ class Pair(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Terms changed"):
             b.receive(frame("R", ref, 42, self.t+900, "tark1"+"s"*126))
         b.radio.ready.return_value = False
-        b.wallet.movement.return_value = 12
+        b.wallet.movement.return_value = Movement(12, "successful")
         b.wallet.send.assert_not_called()
         demo_command(b, dict(action="approve", value=ref, nonce="2"*32))
         self.assertEqual(b.get(ref)["state"], "sent")
@@ -315,7 +316,7 @@ class Pair(unittest.TestCase):
         self.deliver(restarted, a)
         self.assertEqual(a.get(ref)["state"], "requested")
         self.assertFalse(command(a, ["check-receipt", ref])["received"])
-        a.wallet.movement.return_value = 8
+        a.wallet.movement.return_value = Movement(8, "successful")
         result = demo_command(a, dict(action="check-receipt", value=ref, nonce="4"*32))
         self.assertTrue(result["received"])
         self.assertEqual(a.get(ref)["state"], "received")
@@ -347,7 +348,7 @@ class Pair(unittest.TestCase):
         self.deliver(a, b)
         b.gateway = True
         b.radio.ready.return_value = False
-        b.wallet.movement.return_value = 12
+        b.wallet.movement.return_value = Movement(12, "successful")
         b.action("approve", ref)
         self.t += 3700
         b.radio.ready.return_value = True
@@ -355,7 +356,7 @@ class Pair(unittest.TestCase):
         b.radio.send.assert_not_called()
         self.assertEqual(snapshot(a, 0)["payments"][0]["state"], "expired")
         self.assertFalse(a.unresolved())
-        a.wallet.movement.return_value = 17
+        a.wallet.movement.return_value = Movement(17, "successful")
         command(a, ["check-receipt", ref])
         self.assertEqual(snapshot(a, 22)["payments"][0]["state"], "received")
         with self.assertRaises(ValueError):
@@ -398,13 +399,13 @@ class Pair(unittest.TestCase):
         ident = e.start("send", 11)
         with self.assertRaisesRegex(ValueError, "movement"):
             e.pay(e.get(ident), "tark1"+"p"*126)
-        e.wallet.movement.return_value = 12
+        e.wallet.movement.return_value = Movement(12, "successful")
         e.sync()
         self.assertEqual(e.get(ident)["state"], "uncertain")
         self.assertIsNone(e.get(ident)["movement"])
         self.assertFalse(e.debit_available(True))
         self.assertFalse(e.debit_available(0))
-        e.wallet.movement.return_value = 13
+        e.wallet.movement.return_value = Movement(13, "successful")
         e.sync()
         self.assertEqual(e.get(ident)["state"], "sent")
         self.assertFalse(e.debit_available(13))
@@ -422,7 +423,7 @@ class Pair(unittest.TestCase):
         a.receive(address)
         a.sync()
         a.wallet.send.assert_called_once()
-        a.wallet.movement.return_value = 12
+        a.wallet.movement.return_value = Movement(12, "successful")
         a.sync()
         self.assertEqual(a.get(ref)["state"], "sent")
         self.assertEqual(a.get(ref)["movement"], 12)

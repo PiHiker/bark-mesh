@@ -342,12 +342,20 @@ class Engine:
         incoming = p["role"] == "receive"
         if p["state"] not in ("requested", "claiming", "waiting", "submitted", "uncertain"):
             return
-        move = self.wallet.movement(p["address"], p["sats"], incoming)
-        if move is None:
+        outcome = self.wallet.movement(p["address"], p["sats"], incoming)
+        if outcome is None:
             return
+        move = outcome.id
         if type(move) is not int or move <= 0 or p["movement"] not in (None, move):
             return
         if not incoming and not self.can_bind_peer(p, move):
+            return
+        if outcome.status != "successful":
+            # Only Bark's terminal decision for an already bound debit
+            # releases the reservation. A timeout never authorizes a retry.
+            if not incoming and p["movement"] == move and outcome.status in ("failed", "canceled"):
+                self.change(p["id"], "failed")
+                self.record("Bark confirmed an unsuccessful peer payment", p["id"])
             return
         if incoming:
             self.change(p["id"], "received", movement=move)

@@ -68,7 +68,7 @@ function payments() {
     const payer = p[p.from]?.state, receiver = p[p.to]?.state;
     p.done = payer === "sent" && receiver === "received";
     p.status = p.done ? "Verified" : [payer,receiver].includes("recovering") ? states.recovering : states[[payer,receiver].find(s =>
-      ["uncertain","sent","received","submitted","sending","expired"].includes(s)) ||
+      ["uncertain","failed","sent","received","submitted","sending","expired"].includes(s)) ||
       (p.kind==="request" ? payer||receiver : receiver||payer)] || "Pending";
     return p;
   });

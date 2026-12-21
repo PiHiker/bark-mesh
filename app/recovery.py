@@ -82,7 +82,7 @@ class Recovery:
             try:
                 self.check([p["id"]], lambda: e.wallet.resume(e.get(p["id"])))
             finally:
-                if e.get(p["id"])["state"] != "sent":
+                if e.get(p["id"])["state"] == "submitted":
                     if attempt == len(SCHEDULE["resume"]):
                         e.change(p["id"], "uncertain")
                         e.record("Recovery paused for review", p["id"])

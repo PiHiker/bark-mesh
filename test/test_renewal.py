@@ -1,7 +1,7 @@
 import json
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from bark import Bark, BarkError
 from engine import Engine
@@ -43,6 +43,22 @@ class RenewalTests(unittest.TestCase):
             return self.round
         return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":self.tip},
                 "wallet/vtxos":self.outputs, "history":self.history, "wallet/rounds":self.rounds}[path]
+
+    def test_terminal_peer_debit_allows_delegated_renewal_after_restart(self):
+        from test_recovery import ADDR, REF, movement
+        self.e.add(REF, "send", "pay", 17, self.time+60, ADDR, "submitted")
+        self.e.change(REF, "submitted", movement=42)
+        self.time += 86400
+        self.e.db.close()
+        self.open()
+        with self.assertRaisesRegex(ValueError, "Finish open payments"):
+            self.job.start()
+        self.history = [movement(status="failed")]
+        with patch.object(self.e.wallet, "call", return_value=self.history):
+            self.e.check_history()
+        self.assertEqual(self.e.get(REF)["state"], "failed")
+        self.job.start()
+        self.assertEqual(self.submissions, [{"vtxos":["old"]}])
 
     def test_slow_failed_check_waits_five_minutes_from_completion(self):
         self.job.start()

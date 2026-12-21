@@ -97,7 +97,9 @@ function payment(p,peer) {
   if (verified) status+=verificationTime(me?p:match,me?match:p,data.preview);
   if (match?.state==="recovering") status=names.recovering;
   let action="";
-  if (!verified && p.kind==="request") {
+  if ((me?p:match)?.state==="failed") {
+    status="Payment failed";
+  } else if (!verified && p.kind==="request") {
     ({status,action}=requestCard(p,match));
   } else if (!verified && p.expires>data.now && p.sats<=100) {
     if (p.state==="available") {
