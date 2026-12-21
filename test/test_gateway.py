@@ -566,7 +566,13 @@ class RelayTest(unittest.TestCase):
         live.radio.send = route
         candidate = MeshLink(radio, "a", other/"a", BINARY, .08)
         self.addCleanup(candidate.close)
-        self.assertTrue(candidate.stopped.wait(4))
+        # B may close its helper before the TLS alert reaches the client.
+        # Observe the rejection at B and check that A never authenticated.
+        deadline = time.monotonic()+4
+        while candidate.nonce not in b.retired and time.monotonic() < deadline:
+            time.sleep(.01)
+        self.assertIn(candidate.nonce,b.retired)
+        self.assertIsNone(candidate.setup_seconds)
         self.assertFalse(candidate.ready())
         self.assertIs(b.current, live)
         self.assertEqual(len(sessions), 2)
