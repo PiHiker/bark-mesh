@@ -146,7 +146,7 @@ function render() {
   for(const x of own.external||[]) {
     const text=x.sats?sats(x.sats)+" · External Ark":"Awaiting an Ark payment";
     const status={sent:"Debit verified",received:"Credit verified",waiting:"Check inbox",
-      submitted:"Check history",uncertain:"Uncertain · do not resend",sending:"Sending"}[x.state];
+      submitted:"Check history",uncertain:"Uncertain · do not resend",failed:"Failed",sending:"Sending"}[x.state];
     items.push({at:x.updated,html:line(x.role==="pay",x.updated,text,status||"Check history")});
   }
   for (const m of own.messages||[]) {
@@ -366,7 +366,7 @@ async function arkAction(action,value=null) {
       tell(result.state==="sent"?"Bark verified the debit.":"Check history before sending again.");
     }
     if(action==="check-external") {
-      $("arkResult").textContent=result.some(x=>x.role==="pay" && x.state!=="sent")?
+      $("arkResult").textContent=result.some(x=>x.role==="pay" && !["sent","failed"].includes(x.state))?
         "Payment unresolved. Do not resend.":"Mailbox checked. See activity for verified credits.";
     }
     await refresh();

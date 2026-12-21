@@ -75,6 +75,19 @@ class Pair(unittest.TestCase):
         self.assertFalse(again.external_pending())
         again.wallet.send.assert_not_called()
 
+    def test_terminal_failure_must_match_the_submitted_debit(self):
+        for e,status in [(self.a,"canceled"),(self.b,"failed")]:
+            e.wallet.external_history.return_value={}
+            approved=e.review_destination("tark1"+"q"*126,11)
+            self.assertEqual(e.send_external(approved["ticket"])["state"],"submitted")
+            e.wallet.external_history.return_value={12:(status,15),13:(status,11)}
+            e.check_external()
+            self.assertTrue(e.external_pending())
+            e.wallet.external_history.return_value={12:(status,11)}
+            self.assertEqual(e.check_external()[0]["state"],"failed")
+            self.assertFalse(e.external_pending())
+            e.wallet.send.assert_called_once()
+
     def test_external_address_credit_only_after_matching_history(self):
         e=self.a
         e.wallet.external_history.side_effect=[{}, {}, {4:("pending",500)}, {4:("successful",500)}]

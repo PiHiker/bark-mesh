@@ -144,9 +144,9 @@ class Engine:
                 raise ValueError("Unexpected wallet movement")
             self.db.execute("""UPDATE external_ark SET movement=?,state='submitted',updated=?
                 WHERE id=?""", (movement,self.now(),token))
-        except Exception:
+        except Exception as exc:
             self.db.execute("UPDATE external_ark SET state='uncertain' WHERE id=?", (token,))
-            self.record("Check external payment history")
+            self.record("Check external payment history ("+type(exc).__name__+")")
             return {"state":"uncertain"}
         self.check_external()
         return {"state":self.db.execute("SELECT state FROM external_ark WHERE id=?",(token,)).fetchone()[0]}
@@ -162,6 +162,15 @@ class Engine:
                 continue
             history = self.wallet.external_history(row["address"], incoming)
             prior = set(json.loads(row["prior"]))
+            # Only a terminal outcome for the exact movement returned by
+            # Bark can release a failed debit. Absence is inconclusive.
+            movement = row["movement"]
+            if (not incoming and movement is not None and movement not in prior
+                    and history.get(movement) in (("failed",row["sats"]), ("canceled",row["sats"]))):
+                self.db.execute("UPDATE external_ark SET state='failed',updated=? WHERE id=?",
+                                (self.now(),row["id"]))
+                self.record("Bark confirmed an unsuccessful external payment")
+                continue
             matches = [(i,sats) for i,(status,sats) in history.items()
                        if i not in prior and status=="successful" and
                        (incoming or row["sats"]==sats) and row["movement"] in (None,i)]
