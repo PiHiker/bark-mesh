@@ -167,6 +167,7 @@ function render() {
   }
   $("note").textContent=!online?"Reconnecting…":updating && $("transfer").hidden?"Radio link active. Waiting for wallet updates…":
     busy?"Sending to station…":Date.now()<until?notice:
+    own.pending_debits>0?"Payment unresolved. Check activity before sending again.":
     !data.unlocked?"Unlock to chat and use "+currency()+" payments.":!ready?"Check the stations in Monitor.":"";
 }
 async function refresh() {

@@ -32,7 +32,8 @@ def read_side(side, root=Path("/reports")):
                 pass
             # Only expose dashboard fields, including when reading older station reports.
             return {key: report[key] for key in ("side", "as_of", "balance", "pending_round", "paired",
-                    "profile", "transport", "payments", "events", "renewal", "network", "egress", "external") if key in report}
+                    "profile", "transport", "payments", "events", "renewal", "network", "egress",
+                    "external", "pending_debits") if key in report}
     except (OSError, ValueError, TypeError, KeyError):
         pass
     return None
@@ -135,7 +136,8 @@ class Viewer(BaseHTTPRequestHandler):
             for side in ("a", "b"):
                 report = read_side(side) or {}
                 info = {k: report.get(k) for k in ("as_of", "balance", "pending_round", "paired",
-                                                  "profile", "transport", "network", "egress", "renewal", "external")}
+                                                  "profile", "transport", "network", "egress", "renewal",
+                                                  "external", "pending_debits")}
                 info["payments"] = report.get("payments", [])
                 if access and report:
                     try:

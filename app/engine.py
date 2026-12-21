@@ -118,7 +118,14 @@ class Engine:
 
     def external_activity(self):
         return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated FROM
-            external_ark ORDER BY updated DESC,rowid DESC LIMIT 12""")]
+            external_ark ORDER BY (role='pay' AND state IN ('sending','submitted','uncertain')) DESC,
+            updated DESC,rowid DESC LIMIT 12""")]
+
+    def pending_debits(self):
+        return self.db.execute("""SELECT
+            (SELECT count(*) FROM payments WHERE role='pay' AND state IN ('sending','submitted','uncertain')) +
+            (SELECT count(*) FROM external_ark WHERE role='pay' AND state IN ('sending','submitted','uncertain'))
+            """).fetchone()[0]
 
     def require_signet(self):
         if network() != "signet" or not self.radio.ready():

@@ -145,6 +145,30 @@ class Pair(unittest.TestCase):
         self.assertEqual(self.a.get(ident)["state"],"sent")
         self.a.wallet.send.assert_not_called()
 
+    @patch.dict(os.environ, {"SIDE":"a"})
+    def test_holds_stay_visible_beyond_both_history_limits(self):
+        e = self.a
+        e.wallet.external_history.return_value = {}
+        e.wallet.send.side_effect = TimeoutError
+        approved = e.review_destination(e.wallet.address(), 11)
+        self.assertEqual(e.send_external(approved["ticket"])["state"], "uncertain")
+        for i in range(12):
+            self.t += 1
+            e.receive_address()
+        self.assertEqual(e.check_external(sync=True)[0]["state"], "uncertain")
+        self.assertTrue(e.external_pending())
+        for i in range(32):
+            e.add(f"{i:032x}", "send", "pay", 1, self.t+60, "", "submitted")
+        for i in range(32, 64):
+            e.add(f"{i:032x}", "send", "receive", 1, self.t+60, "", "received")
+        for full in (False, True):
+            info = snapshot(e, 600, full=full)
+            self.assertEqual(info["pending_debits"], 33)
+            self.assertEqual(info["external"][0]["state"], "uncertain")
+            self.assertEqual(len(info["external"]), 12)
+            self.assertEqual(len(info["payments"]), 30)
+            self.assertTrue(all(p["state"] == "submitted" for p in info["payments"]))
+
     def test_external_address_credit_only_after_matching_history(self):
         e=self.a
         e.wallet.external_history.side_effect=[{}, {}, {4:("pending",500)}, {4:("successful",500)}]

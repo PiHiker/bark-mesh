@@ -44,7 +44,8 @@ def snapshot(e, balance, full=False):
     transfers = []
     for row in e.db.execute("""SELECT p.id,kind,role,sats,state,expires,updated,movement,t.started
                             FROM payments p LEFT JOIN payment_timing t ON t.id=p.id
-                            ORDER BY updated DESC,p.rowid DESC LIMIT 30"""):
+                            ORDER BY (role='pay' AND state IN ('sending','submitted','uncertain')) DESC,
+                            updated DESC,p.rowid DESC LIMIT 30"""):
         p = dict(row)
         if p["id"] in e.recovering:
             p["state"] = "recovering"
@@ -56,6 +57,7 @@ def snapshot(e, balance, full=False):
     events = [dict(row) for row in e.db.execute("SELECT * FROM log ORDER BY rowid DESC LIMIT 40")]
     pending = getattr(e.wallet, "pending_round", None)
     return dict(side=os.environ["SIDE"], as_of=now, paired=e.radio.ready(), balance=balance,
+                pending_debits=e.pending_debits(),
                 pending_round=pending if type(pending) is int and pending >= 0 else None,
                 renewal=e.renewal.report() if hasattr(e, "renewal") else {"state":"idle"},
                 profile=os.getenv("LINK_MODE", "direct"), network=network(), egress=egress(),

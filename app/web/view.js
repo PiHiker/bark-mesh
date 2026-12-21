@@ -44,6 +44,7 @@ function station(side, network) {
     <div class="detail reportAge ${alive?"current":"delayed"}">${esc(report.label)}</div>
     <div class="detail" title="Payments between the paired stations">Peer · Sent ${num(sum("sent"))} · Received ${num(sum("received"))}</div>
     ${outside?`<div class="detail">${esc(outside)}</div>`:""}
+    ${s?.pending_debits>0?`<div class="detail">Pending debits · ${num(s.pending_debits)} · Do not resend</div>`:""}
     <div class="detail">${renewalText}</div>
     <div class="detail" title="Last received packet">${icon("signal")} ${signal}</div>
     <div class="detail">${relay ? num(relay.tx_packets)+" TX · "+num(relay.rx_packets)+" RX · "+num(relay.retries)+(relay.retries===1?" retry":" retries") :

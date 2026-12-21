@@ -52,7 +52,7 @@ def station_summary(side, report, now):
             f"   {number(report.get('balance'),' sats')} ({age(report.get('as_of'),16)})"
             f"  pending round {number(report.get('pending_round'))}  renewal {state}"
             f"  recorded expiry {number(info.get('new_expiry') or info.get('expiry'))}"
-            f"  unresolved in report {unresolved}")
+            f"  unresolved in report {unresolved}  pending debits {number(report.get('pending_debits'))}")
 
 
 def main(args):
