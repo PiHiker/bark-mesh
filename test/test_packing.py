@@ -879,6 +879,26 @@ class PackingTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.decode(data,r.RecentRegistrations())
 
+    def test_registration_decision_includes_final_metadata(self):
+        from vtxocache import Outputs
+        r = self.relay
+        rng = Random(775)
+        source, tail = rng.randbytes(2600), rng.randbytes(768)
+        a, b = r.RecentRegistrations(), r.RecentRegistrations()
+        for cache in (a,b):
+            cache.remember(Outputs(vtxos=[source]).SerializeToString())
+        for chunk, length in ((184,67),(192,74)):
+            with patch.object(r, "CHUNK", chunk):
+                raw = Outputs(vtxos=[source+tail[:length]]).SerializeToString()
+                for method in r.REGISTRATIONS:
+                    old = r.compact_rpc(r.encode(method,raw,self.meta,a))
+                    wire = r.encode(method,raw,self.meta,a,compact=True)
+                    self.assertEqual((r.fragments(len(old)), r.fragments(len(wire))), (2,1))
+                    self.assertEqual(r.decode(wire,b), r.decode(old,b))
+                    other = {"x-user-agent":"other/1.0","pver":"6"}
+                    self.assertEqual(r.encode(method,raw,other,a,compact=True),
+                                     r.encode(method,raw,other,a))
+
     def test_delta_rejects_confusion_corruption_and_large_expansion(self):
         import hashlib
         from vtxocache import Outputs

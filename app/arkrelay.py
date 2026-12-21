@@ -286,7 +286,7 @@ def decode_reply(method, op, data, recent, *, protocol=2):
     return data
 
 
-def encode(method, payload, metadata, recent=None, *, protocol=2):
+def encode(method, payload, metadata, recent=None, *, protocol=2, compact=False):
     agent = metadata.get("x-user-agent", "").encode("ascii")
     version = int(metadata.get("pver", 0))
     if method not in METHOD_CODE or not 1 <= len(agent) <= 100 or version not in (0, 4, 5, 6):
@@ -298,6 +298,10 @@ def encode(method, payload, metadata, recent=None, *, protocol=2):
     # Never use chat, mailbox authentication or arbitrary RPCs as a dictionary.
     if method in REGISTRATIONS and len(payload) >= CHUNK:
         overhead = META.size + len(agent)
+        # Compare the bytes that will actually cross the radio. Registration
+        # flags change the method byte, never the public metadata marker.
+        if compact:
+            overhead = len(compact_rpc(META.pack(index, version, len(agent)) + agent))
         reference = recent.incoming.reference(payload) if recent is not None else None
         packed = zlib.compress(payload, 9)
         flag, best = 0, payload
@@ -337,7 +341,8 @@ def encode(method, payload, metadata, recent=None, *, protocol=2):
         if reference is not None:
             index |= REFERENCE
             payload = reference
-    return META.pack(index, version, len(agent)) + agent + payload
+    request = META.pack(index, version, len(agent)) + agent + payload
+    return compact_rpc(request) if compact else request
 
 
 def decode(data, recent=None, *, protocol=2):
@@ -980,9 +985,9 @@ class LocalArk(grpc.GenericRpcHandler):
             # Serialize cache selection through reply processing. A queued RPC
             # must not choose a dictionary that a preceding reply can evict.
             with self.exchange:
-                request = encode(method, payload, metadata, self.recent, protocol=self.link.protocol)
-                raw_size = len(payload)+META.size+request[2]
-                request = compact_rpc(request)
+                request = encode(method, payload, metadata, self.recent,
+                                 protocol=self.link.protocol, compact=True)
+                raw_size = len(payload)+META.size+len(metadata["x-user-agent"])
                 if len(request) > LIMIT:
                     return grpc.StatusCode.RESOURCE_EXHAUSTED
                 # Avoid spending airtime on repeated daemon version and info checks.
