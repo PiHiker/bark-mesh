@@ -390,6 +390,16 @@ class PackingTests(unittest.TestCase):
         path, body = funding_fixture()
         wire = r.split_tx(path,body)
         self.assertEqual(r.join_tx(path,wire[1:]),body)
+        size, digest = r.TX_LAYOUT.unpack_from(wire,1)
+        self.assertTrue(size & r.RAW_LAYOUT)
+        start = 1+r.TX_LAYOUT.size
+        end = start+(size & ~r.RAW_LAYOUT)
+        layout = r.inflate(wire[start:end],r.TX_JSON_LIMIT,r.TX_FIELDS,raw=True)
+        legacy = zlib.compressobj(level=9,zdict=r.TX_FIELDS)
+        wrapped = legacy.compress(layout)+legacy.flush()
+        old = r.TX_LAYOUT.pack(len(wrapped),digest)+wrapped+wire[end:]
+        self.assertEqual(r.join_tx(path,old),body)
+        self.assertEqual(len(old)+1-len(wire),10)
         for bad in (wire[1:-1], wire[1:]+b"x", wire[1:3], wire[1:35]+b"x",
                     wire[1:-1]+bytes([wire[-1]^1])):
             with self.assertRaises(ValueError):

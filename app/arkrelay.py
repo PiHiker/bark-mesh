@@ -445,6 +445,9 @@ TX_FIELDS = (
 
 HEX_TAIL = re.compile(rb"[0-9a-f]{64}(?![0-9a-f])")
 TX_LAYOUT = struct.Struct("!H32s")
+# The layout alone cannot exceed the 16 KiB message cap. Use the free
+# high bit to distinguish raw streams from older wrapped streams.
+RAW_LAYOUT = 1 << 15
 
 
 def split_tx(path, body):
@@ -459,19 +462,21 @@ def split_tx(path, body):
         values.extend(bytes.fromhex(match[0].decode("ascii")))
         return b"\xff"
     layout = HEX_TAIL.sub(split, body)
-    encoder = zlib.compressobj(level=9, zdict=TX_FIELDS)
+    encoder = zlib.compressobj(level=9, wbits=-15, zdict=TX_FIELDS)
     packed = encoder.compress(layout)+encoder.flush()
     if len(packed)+len(values)+TX_LAYOUT.size+1 > LIMIT:
         return None
-    return b"H"+TX_LAYOUT.pack(len(packed),hashlib.sha256(body).digest())+packed+values
+    return b"H"+TX_LAYOUT.pack(len(packed)|RAW_LAYOUT,hashlib.sha256(body).digest())+packed+values
 
 
 def join_tx(path, data):
     if len(data) < TX_LAYOUT.size:
         raise ValueError("Truncated transaction layout")
     size, digest = TX_LAYOUT.unpack_from(data)
+    raw = bool(size & RAW_LAYOUT)
+    size &= ~RAW_LAYOUT
     end = TX_LAYOUT.size+size
-    layout = inflate(data[TX_LAYOUT.size:end], TX_JSON_LIMIT, TX_FIELDS)
+    layout = inflate(data[TX_LAYOUT.size:end], TX_JSON_LIMIT, TX_FIELDS, raw=raw)
     values = data[end:]
     count = layout.count(b"\xff")
     if (len(values) != count*32 or
