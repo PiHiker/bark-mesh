@@ -46,6 +46,7 @@ def station_summary(side, report, now):
     return (f"{side.upper()}  {mode}  {status} ({age(link.get('at'),12)})"
             f"  TX {number(link.get('tx_packets'))}  RX {number(link.get('rx_packets'))}"
             f"  retries {number(link.get('retries'))}  reconnects {number(link.get('reconnects'))}"
+            f"  protocol {number(link.get('protocol'))}"
             f"  {number(link.get('frame_bytes'),' B')}  ACK window {number(link.get('ack_window'))}"
             f"  {number(link.get('rssi'),' dBm')}  SNR {number(link.get('snr'),' dB')}\n"
             f"   {number(report.get('balance'),' sats')} ({age(report.get('as_of'),16)})"

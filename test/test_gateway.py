@@ -103,6 +103,22 @@ class RelayTest(unittest.TestCase):
         self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay, window=window)
         self.addCleanup(self.a.close)
 
+    def test_tls_negotiates_current_protocol_and_legacy_fallback(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        for older in (None, "a", "b"):
+            def helper(args, **kwargs):
+                if args[1] == older:
+                    kwargs["env"].pop("BARKMESH_PROTOCOL", None)
+                return launch(args, **kwargs)
+            with self.subTest(older=older), patch.object(subprocess, "Popen", side_effect=helper):
+                self.pair()
+                self.assertTrue(self.a.connected.wait(5) and self.b.connected.wait(5))
+                expected = 2 if older else 3
+                self.assertEqual([x.report()["protocol"] for x in (self.a,self.b)], [expected]*2)
+                self.a.close()
+                self.b.close()
+
     def test_direct_wallet_mode_still_requires_tls_and_disallows_relay(self):
         self.pair(relay=False)
         self.assertTrue(self.a.connected.wait(5))

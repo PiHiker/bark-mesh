@@ -71,6 +71,10 @@ func provision(root string) error {
 }
 
 func config(dir string) (*tls.Config, error) {
+	protocols := []string{"barkmesh/2"}
+	if os.Getenv("BARKMESH_PROTOCOL") == "3" {
+		protocols = []string{"barkmesh/3", "barkmesh/2"}
+	}
 	identity, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "identity.pem"))
 	if err != nil {
 		return nil, err
@@ -88,7 +92,7 @@ func config(dir string) (*tls.Config, error) {
 		ServerName: "b.barkmesh.invalid", ClientAuth: tls.RequireAndVerifyClientCert,
 		MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
 		CurvePreferences:       []tls.CurveID{tls.X25519MLKEM768},
-		SessionTicketsDisabled: true, NextProtos: []string{"barkmesh/2"},
+		SessionTicketsDisabled: true, NextProtos: protocols,
 	}, nil
 }
 
@@ -113,7 +117,8 @@ func run(side, dir string, wire, app net.Conn) error {
 		return err
 	}
 	st := conn.ConnectionState()
-	if st.CurveID != tls.X25519MLKEM768 || st.NegotiatedProtocol != "barkmesh/2" ||
+	if st.CurveID != tls.X25519MLKEM768 ||
+		(st.NegotiatedProtocol != "barkmesh/2" && st.NegotiatedProtocol != "barkmesh/3") ||
 		len(st.VerifiedChains) == 0 || st.Version != tls.VersionTLS13 {
 		return errors.New("wrong TLS parameters")
 	}
@@ -132,7 +137,12 @@ func run(side, dir string, wire, app net.Conn) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "paired", tls.VersionName(st.Version), st.CurveID, tls.CipherSuiteName(st.CipherSuite))
-	if _, err = app.Write([]byte{1}); err != nil {
+	// Local-only readiness byte. Older station software expects 1.
+	ready := byte(1)
+	if st.NegotiatedProtocol == "barkmesh/3" {
+		ready = 3
+	}
+	if _, err = app.Write([]byte{ready}); err != nil {
 		return err
 	}
 	done := make(chan error, 2)

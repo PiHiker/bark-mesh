@@ -88,6 +88,7 @@ class MeshLink:
         self.radio, self.side = radio, side
         self.inbox = radio.events if inbox is None else inbox
         self.relay = relay
+        self.protocol = None
         self.network_flag = (128 if network() == "mainnet" else 0) | (0 if relay else 64)
         self.model, self.firmware, self.preset = radio.model, radio.firmware, radio.preset
         self.nonce = secrets.token_bytes(8) if side == "a" else None
@@ -111,7 +112,8 @@ class MeshLink:
         with wire, app:
             fds = (wire.fileno(), app.fileno())
             self.child = subprocess.Popen([binary, side, str(directory), *map(str, fds)],
-                                          pass_fds=fds, stdin=subprocess.DEVNULL)
+                                          pass_fds=fds, stdin=subprocess.DEVNULL,
+                                          env=dict(os.environ, BARKMESH_PROTOCOL="3"))
         self.listener = threading.Thread(target=self._run, args=(self._listen,), daemon=True)
         self.listener.start()
         for fn in (self._transmit, self._decode):
@@ -156,7 +158,8 @@ class MeshLink:
         if flight and flight["acked"] == flight["total"] and time.time()-flight["at"] > 4:
             flight = None
         return dict(self.stats, retries=self.retries, setup_seconds=self.setup_seconds,
-                    ack_window=self.window, frame_bytes=FRAME_BYTES, rssi=rssi, snr=snr,
+                    ack_window=self.window, frame_bytes=FRAME_BYTES, protocol=self.protocol,
+                    rssi=rssi, snr=snr,
                     flight=flight if not self.stopped.is_set() else None, stage=self.stage,
                     stage_since=self.stage_since,
                     status="down" if self.stopped.is_set() else "hybrid" if self.ready() else "pairing",
@@ -354,8 +357,10 @@ class MeshLink:
                 continue
 
     def _decode(self):
-        if exact(self.app, 1) != b"\x01":
+        ready = exact(self.app, 1)
+        if ready not in (b"\x01", b"\x03"):
             raise ConnectionError("TLS was not established")
+        self.protocol = 3 if ready == b"\x03" else 2
         self.setup_seconds = round(time.monotonic()-self.started, 1)
         self.connected.set()
         while not self.stopped.is_set():
