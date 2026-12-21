@@ -1,48 +1,57 @@
 # BarkMesh changelog
 
-## Unreleased
+[December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](#lab-results) · [Implementation notes](#implementation-notes)
 
-**BarkMesh v3 reduces the number of radio packets needed to relay Ark requests and replies.** In a two-radio test, a repetitive round status reply took two data packets instead of 17. A registration combining two known outputs needed one instead of five.
+Unreleased development milestones, newest first. Dates mark when changes landed or tests were recorded. The v2 and v3 labels refer to the radio protocol.
 
-[Payment times](#payment-timing-over-two-radios) · [Radio comparison](#two-radio-compression-comparison) · [Funded Signet tests](#funded-signet-tests) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results) · [Upgrade notes](#upgrade-notes)
+**Upgrading an existing pair?** Finish pending operations and [update both stations together](#upgrade-notes). Older gateways cannot answer the new bundled chain query.
 
-**Upgrade both stations together.** The new transaction query asks the gateway to bundle fresh chain reads. Older gateways cannot answer it. Finish pending operations and keep existing pairing files, journals and wallet data intact.
+## December 21, 2026
 
-### Checking packet boundaries
+### Morning
 
-The sender tries a second DEFLATE setting for output registrations and mailbox deltas when a message spills at most 64 bytes into the final packet. It compares zlib memory levels 8 and 5 for independent streams, or 8 and 2 with a dictionary. The alternate stream must save at least one data fragment. Existing decoders can read both streams.
+- **Payment timing.** Published [charts and source data](#payment-timing-over-two-radios) for 18 verified Signet payments. Median offer-to-verification time was **37 seconds** on Medium Fast (14 payments) and **112.5 seconds** on Long Fast (4 payments). All 14 Medium Fast transfers finished within a minute. The [early Long Fast estimates](#early-gateway-timings) are separate.
+- **Pairing.** Extended the four-packet window to the rest of the handshake after the first fragment. [Two radios paired](#pairing-with-wider-windows) in **30 transmissions** with zero retries. A took 27.0 seconds and B took 25.3 seconds.
+- **Compression.** Tried a second DEFLATE setting for messages near a packet boundary. It [saved one packet in 288 of 6,720 synthetic cases](#checking-packet-boundaries). No case grew by a packet.
+- **Mailbox replies.** Reused recent registrations within a paired session. Four [measured replies](#payment-timing-over-two-radios) shrank by **89.3% to 91.7%** against the original bytes. The savings apply to the reply alone.
+- **Radio traffic.** Added [optional combined acknowledgements](#combined-acknowledgements). A reply can carry the final receipt. A separate receipt still goes out if the peer has nothing to send.
+- **Protocol v3.** Added negotiation with v2 fallback. In a [two-radio comparison using synthetic messages](#two-radio-compression-comparison), a repetitive status reply fell from **17 to 2** data packets and a registration fell from **5 to 1**.
+- **Payment recovery.** Bound each peer debit to an unused destination. [Failed or canceled debits](#payment-verification-and-recovery) release their reservation after verification. An uncertain payment stays visible for review.
 
-| Frame size | Message | Synthetic cases | Saved one packet | Added packets |
-| --- | --- | ---: | ---: | ---: |
-| 200 B | Registration | 1,920 | 92 | 0 |
-| 200 B | Mailbox reply | 1,440 | 60 | 0 |
-| 208 B | Registration | 1,920 | 81 | 0 |
-| 208 B | Mailbox reply | 1,440 | 55 | 0 |
+### Overnight
 
-A 208-byte example went from 587 to 539 bytes for a registration. A mailbox reply went from 546 to 542 bytes. Each change saved the fourth packet. The sweep varies the lengths of repeated and new data. The mailbox cases use a synthetic 128-byte query body with room for the history hint at both frame sizes. These frequencies describe the fixtures only.
+- **Smaller registrations.** [One-byte output selectors](#pairing-and-packet-efficiency) fit all 192 test permutations in one packet. Added the matched 208-byte frame option. The default remains 200 bytes.
+- **Dashboard.** Added [read-only station reports](#radio-traffic-and-dashboard) with `./bm status`, displayed the relay direction and elapsed time, and limited the monitor to 25 recent log entries.
+- **Chain and round checks.** [Bundled fresh chain reads](#compression-progress) and sent only changes to repeated round replies when that saved a packet. The gateway still checks upstream on each poll.
 
-After [setting up the tests](README.md#tests), run the comparison from the repository root.
+## December 20, 2026
 
-```sh
-PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --output-sweep
-```
+### Late evening
 
-### Pairing with wider windows
+- **Delegated renewal.** A [funded Signet run](#funded-signet-tests) confirmed spendable replacements with the earliest expiry **108 blocks later**. Idle balance and renewal checks now wait five minutes after completion.
+- **External payments.** Added [Signet sends and mailbox collection](#external-signet-transfers) for wallets outside the radio pair. A reviews the destination and signs locally. B relays the request.
+- **Fewer transmissions.** Added [grouped acknowledgements](#fewer-packets-on-an-established-link), selective retries and a smaller commitment for related registrations. A simulated 15-packet reply went from 30 transmissions to 19 with a window of four.
+- **Requests.** A can [request payment over the mesh](#request-and-collect-over-the-mesh), disconnect and collect the receipt later. B can approve while A is away. Replaying the request produced one debit in the reconnect test.
 
-At 208 bytes the configured window now applies after the first ClientHello fragment. A replacement handshake probes a missing receipt within two acknowledgement intervals, before the candidate expires after three idle intervals. The 200-byte profile still acknowledges pairing fragments individually.
+### Evening
 
-| Simulated 208-byte pairing | Window 2 | Window 3 | Window 4 |
-| --- | ---: | ---: | ---: |
-| Unique data packets | 22 | 22 | 22 |
-| Standalone acknowledgements, no loss | 13 | 10 | 8 |
-| Total transmissions, no loss | 35 | 32 | 30 |
-| Total with the first transmission dropped at each end | 37 | 34 | 32 |
+- **Renewal controls.** Added [approval, expiry and funding checks](#gateway-and-wallet-renewal). A lost reply triggers a lookup of the existing round. Spending pauses while the outcome is uncertain.
+- **Network controls.** Required [mutually authenticated hybrid TLS](#transport-and-network-controls) in both modes, made Tor the default upstream route and separated Signet and Mainnet storage. Mainnet tests used simulated wallets.
+- **First gateway transfers.** A reached Ark through B with only a radio connection. A sync recovered the interrupted first send. The [Long Fast return took about 270 seconds](#early-gateway-timings). After early compression and automatic recovery, the next pair took about 200 seconds out and 240 seconds back.
 
-Ten trials per setting produced the same counts. A separate reconnect test dropped one transmission at a time at each of 32 positions with a window of three and 30 positions with a window of four. All 62 replacement sessions paired and delivered a test message.
+### Initial Signet demo
 
-**Physical radio check.** In the first paired report after restarting both stations, each had sent 15 packets and received 15, for 30 transmissions total. Neither retried. A paired in 27.0 seconds and B in 25.3 seconds, compared with 34.0 and 32.5 seconds in the prior session. These times are separate from the payment measurements.
+Paired two Bark wallets for encrypted chat, direct sends, approved requests and time-limited gift pickup. Added a read-only monitor, a browser dashboard and a [hardware-free preview](README.md#try-the-preview). The stations reconcile payment receipts against their own wallet histories.
 
-[![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
+## Upgrade notes
+
+1. Finish or reconcile pending actions. Preserve wallet data, journals and paired identities. Provision a new pair only for a fresh network or a planned rotation.
+2. Rebuild the TLS helper and update both stations. Confirm the network and upstream route with `./bm network`. Use matching frame sizes. Start with the default 200-byte profile and a window of one.
+3. Run `./bm doctor` before startup and `./bm verify` after pairing. Check the negotiated protocol in the dashboard route. Use `./bm a probe` to time a radio round trip without contacting Ark. See the [setup guide](README.md#run-the-gateway).
+
+## Lab results
+
+[Payment times](#payment-timing-over-two-radios) · [Pairing](#pairing-with-wider-windows) · [Funded Signet tests](#funded-signet-tests) · [Radio comparison](#two-radio-compression-comparison) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results)
 
 ### Early gateway timings
 
@@ -56,7 +65,7 @@ The [early estimates](docs/results/early-payments.csv) are excluded from the 18 
 
 ### Payment timing over two radios
 
-**Four new Signet peer payments verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
+**The last four Signet peer payments in the December 21 sample verified in 19 to 55 seconds.** Each sent 11 test sats over the same Medium Fast link. A was mesh-only and B provided the gateway. Both used 208-byte frames, a window of four and combined acknowledgements. Neither reconnected.
 
 [![All 18 Signet payment times in trial order. Four Long Fast payments took a median of 112.5 seconds and 14 Medium Fast payments took a median of 37 seconds.](docs/results/payments.svg)](docs/results/payments.svg)
 
@@ -67,7 +76,7 @@ The [early estimates](docs/results/early-payments.csv) are excluded from the 18 
 | A → B, repeat | 55 s | 52 s | 3 |
 | B → A, repeat | 19 s | 17 s | 0 |
 
-Median time from offer creation was 35 seconds, up from 21.5 seconds in the previous four tests. All 14 Medium Fast payments to date verified within a minute, with a median of 37 seconds. The first registration on the repeat A → B transfer fit in 34 bytes. Its observation window also included three radio retries. Background traffic can contribute to those counts.
+Median time from offer creation was 35 seconds, up from 21.5 seconds in the previous four tests. All 14 Medium Fast payments in this sample verified within a minute, with a median of 37 seconds. The first registration on the repeat A → B transfer fit in 34 bytes. Its observation window also included three radio retries. Background traffic can contribute to those counts.
 
 [![Four mailbox replies shrank by 89.3 to 91.7 percent with shared registration history.](docs/results/mailbox.svg)](docs/results/mailbox.svg)
 
@@ -106,27 +115,35 @@ Both clocks stop at the later of the verified debit and credit. Offer creation i
 
 These are individual observations on a short link. The preset, prior outputs, message sizes and retries affect timing. The sample cannot isolate a speedup from software alone or predict performance at longer distances.
 
-### Mailbox compression and registration boundaries
+### Pairing with wider windows
 
-- The TLS handshake negotiates mailbox support with `barkmesh/3m` or `barkmesh/3mp`. Both peers keep at most four successful registrations per session. A includes a hint only when it fits in the existing request packets. Different histories use the ordinary reply on the same Ark call.
-- For a single payment, B compares the best ordinary reply against a DEFLATE stream using a recent registration as a dictionary. A checks the full source and reply hashes, including the reconstructed checkpoint and pagination flag. Mixed batches stay literal. Reconnecting clears the history.
-- On a simulated 208-byte link, shared output history reduced a 2,953-byte ordinary reply to 733 bytes, **16 data packets to 4**. Mismatched histories kept all 16. Each read reached the simulated Ark service once.
-- Registration encoding now counts the compact metadata that will actually travel. In a sweep of 768 synthetic payloads per frame size, 52 cases saved a packet at 200 bytes and 45 saved one at 208 bytes. No case added a packet. For example, a 191-byte registration became 159 bytes and fit one 208-byte frame.
+At 208 bytes the configured window now applies after the first ClientHello fragment. A replacement handshake probes a missing receipt within two acknowledgement intervals, before the candidate expires after three idle intervals. The 200-byte profile still acknowledges pairing fragments individually.
 
-### Combined acknowledgements
+| Simulated 208-byte pairing | Window 2 | Window 3 | Window 4 |
+| --- | ---: | ---: | ---: |
+| Unique data packets | 22 | 22 | 22 |
+| Standalone acknowledgements, no loss | 13 | 10 | 8 |
+| Total transmissions, no loss | 35 | 32 | 30 |
+| Total with the first transmission dropped at each end | 37 | 34 | 32 |
 
-- Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3mp` when both support mailbox compression, or `barkmesh/3p` for combined acknowledgements alone. Peers without either capability keep regular acknowledgements.
-- A short final fragment can wait up to 0.8 seconds for a response. Partial windows and full-size fragments still receive their normal acknowledgements. If there is no reply, the station sends a separate receipt.
-- A combined packet carries two absolute 16-bit sequence numbers in the existing header. The sender switches back to the ordinary 32-bit representation when the numbers no longer fit. No payload bytes are removed from the TLS stream.
-- A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover a response that starts before the local socket write returns, unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
+Ten trials per setting produced the same counts. A separate reconnect test dropped one transmission at a time at each of 32 positions with a window of three and 30 positions with a window of four. All 62 replacement sessions paired and delivered a test message.
 
-### Protocol v3
+**Physical radio check.** In the first paired report after restarting both stations, each had sent 15 packets and received 15, for 30 transmissions total. Neither retried. A paired in 27.0 seconds and B in 25.3 seconds, compared with 34.0 and 32.5 seconds in the prior session. These times are separate from the payment measurements.
 
-- The peers negotiate v3 during the mandatory hybrid TLS handshake. A previous helper can still negotiate v2. The new offer added 11 bytes and no handshake packets across all four helper combinations with both supported frame sizes.
-- **Round status.** Every poll still reaches Ark. If the gateway loses the previous reply, it can use a fresh raw DEFLATE stream for a conditional poll. A changed reply can also use the prior bytes from this session as a dictionary. A random control stayed uncompressed.
-- **Output registration.** One-byte selectors can combine previously received outputs and registered change. The receiver reconstructs the ordered list and checks its full SHA-256 digest. It rejects missing, stale or conflicting references.
-- **Other Ark replies.** Selected output lookups, cosigning replies and forfeit nonces can use a fresh, bounded stream per response. The encoder keeps the original bytes if compression saves no data packets. The shared-history lookup fixture fell from 39 to 19 fragments.
-- **Busy links.** A station with 32 queued events can pause new chats and offers while allowing payment notices and wallet replies through. In simulation, a payment notice and a wallet reply both arrived while 32 chats were waiting.
+[![Hybrid TLS pairing on Medium Fast. Station A improved from 34 to 27 seconds and B from 32.5 to 25.3 seconds.](docs/results/pairing.svg)](docs/results/pairing.svg)
+
+### Funded Signet tests
+
+In separate tests before the v3 comparison, a mesh-only Bark wallet used two physical radios and an Internet-connected gateway. The wallet signed locally. These tests used Signet funds. Mainnet coverage remains simulated.
+
+| Operation | Observed result | What the measurement covers |
+| --- | --- | --- |
+| Receive from a faucet | 269 s, 145 s and 92 s | Request to verified credit in three separate runs. The first also processed previous renewal work. |
+| Receive with indexed registration | 119 s | First observed waiting state to verified credit. The 2,261-byte registration took 36 bytes in one data packet. |
+| Pay an external Ark address | 85 s | Approval to verified sender debit. Recipient pickup was outside the test. |
+| Delegated renewal | Earliest expiry advanced 108 blocks | Bark verified spendable replacement outputs after an approved round. |
+
+The builds, starting states and radio conditions differed. In the 92-second receive, the mailbox reply took nine data packets and the 2,586-byte registration fit in one at 110 bytes. In the indexed run the mailbox reply took ten. A one-packet registration is only one step of receiving a payment.
 
 ### Two-radio compression comparison
 
@@ -147,73 +164,24 @@ The receiver checked every reconstructed byte. Request and reply columns count d
 
 Both v2 exchanges needed two retries. Radio conditions and retry counts affect elapsed time. These five exchanges cannot predict the duration of a payment or renewal. The 17-packet baseline applies to a conditional v2 request with a missing cache entry. A first, unconditional v2 query can already use independent compression.
 
-### Funded Signet tests
+### Checking packet boundaries
 
-In separate tests before the v3 comparison, a mesh-only Bark wallet used two physical radios and an Internet-connected gateway. The wallet signed locally. These tests used Signet funds. Mainnet coverage remains simulated.
+The sender tries a second DEFLATE setting for output registrations and mailbox deltas when a message spills at most 64 bytes into the final packet. It compares zlib memory levels 8 and 5 for independent streams, or 8 and 2 with a dictionary. The alternate stream must save at least one data fragment. Existing decoders can read both streams.
 
-| Operation | Observed result | What the measurement covers |
-| --- | --- | --- |
-| Receive from a faucet | 269 s, 145 s and 92 s | Request to verified credit in three separate runs. The first also processed previous renewal work. |
-| Receive with indexed registration | 119 s | First observed waiting state to verified credit. The 2,261-byte registration took 36 bytes in one data packet. |
-| Pay an external Ark address | 85 s | Approval to verified sender debit. Recipient pickup was outside the test. |
-| Delegated renewal | Earliest expiry advanced 108 blocks | Bark verified spendable replacement outputs after an approved round. |
+| Frame size | Message | Synthetic cases | Saved one packet | Added packets |
+| --- | --- | ---: | ---: | ---: |
+| 200 B | Registration | 1,920 | 92 | 0 |
+| 200 B | Mailbox reply | 1,440 | 60 | 0 |
+| 208 B | Registration | 1,920 | 81 | 0 |
+| 208 B | Mailbox reply | 1,440 | 55 | 0 |
 
-The builds, starting states and radio conditions differed. In the 92-second receive, the mailbox reply took nine data packets and the 2,586-byte registration fit in one at 110 bytes. In the indexed run the mailbox reply took ten. A one-packet registration is only one step of receiving a payment.
+A 208-byte example went from 587 to 539 bytes for a registration. A mailbox reply went from 546 to 542 bytes. Each change saved the fourth packet. The sweep varies the lengths of repeated and new data. The mailbox cases use a synthetic 128-byte query body with room for the history hint at both frame sizes. These frequencies describe the fixtures only.
 
-### Payment verification and recovery
+After [setting up the tests](README.md#tests), run the comparison from the repository root.
 
-- A new peer payment checks for an unused destination. The station stores that check and the debit reservation in one journal transaction. An earlier external payment cannot verify a new peer request. A timeout without evidence stays unresolved.
-- An exact failed or canceled peer debit releases its reservation, including after restart or the last recovery attempt. A simulated delegated renewal proceeded after verification. The dashboard keeps unresolved debits visible and counts them across the full journal.
-- Signet operators can review an unbound peer payment by full ID after ten minutes. The terminal-only command checks for late settlement and refuses conflicting history. A cleared record stays in the journal, and its destination remains unavailable for another send.
-- An operator can review a timed-out Signet send without resubmission. The journal reserves submitted peer payments and retains successful debits when a receipt notice fails. An oversized funding response pauses automatic renewal polling until a manual check.
-- Offline preview coverage now includes sending, gift pickup and paying requests on simulated Signet and Mainnet. The gateway fixtures now expose a debit only after submission.
-
-### Radio traffic and dashboard
-
-- A reconnect now counts distinct partial fragments and new acknowledgements as progress. A delayed first fragment followed by a lost second fragment recovered in the original handshake in twelve consecutive simulations. Duplicate packets cannot extend the stall deadline.
-- A manual `probe` reports elapsed time in the activity log for a verified response within 60 seconds. It adds no background polling.
-- The monitor shows the gateway and Tor in the payment route, announces pending sends before Bark responds and keeps the newest 25 log entries. Local wallet startup retries share one notice. Persistent failures still surface.
-- Expand the route for per-session radio counts, signal and retries. The progress bar shows the elapsed time of the current operation. Reading these reports adds no radio traffic.
-- `./bm status` reads the most recent station reports without contacting the wallets. It labels stale reports and separates their timestamps from the radio measurements. Oversized uncompressed RPCs return a size error before using the radio.
-- The transport groups complete TLS records already in the local queue. It never waits for more bytes to fill a packet. Verified application events survive a radio reconnect within the station process.
-- Idle mesh balance and renewal checks now wait five minutes from completion. Chat and probes no longer force balance reads. Spend checks still use live balances.
-- The dashboard separates funds in a round from spendable sats and lists external Ark receipts without exposing addresses. Confirmed failed or canceled external debits stop blocking spending when their destination, amount and movement ID match.
-
-### Pairing and packet efficiency
-
-- On two physical radios, enabling the 208-byte profile with a window of two reduced the largest pairing group from 11 data packets to 10. Station A paired in 95.3 seconds after taking 135.5 seconds in the previous run. The new run had one retry at each end. Radio conditions vary.
-- On a simulated link, 200-byte frames with individual pairing acknowledgements used 23 data packets and 23 acknowledgements. With `BM_FRAME_BYTES=208` and `BM_ACK_WINDOW=2`, the same handshake needed 22 data packets and 13 acknowledgements. The largest group fell from 11 data packets to 10. Twenty trials in each profile with a deliberate drop and duplication at each end measured 48 and 37 transmissions respectively. Both station configurations must match.
-- One-byte selectors for previously received outputs made all 192 synthetic permutations fit one packet, up from 168. The test covers every ordering of two, three or four distinct outputs at six sizes. Both ends verified the original bytes.
-- Both peers must run the new encoding. A queued registration chooses its reference only after earlier calls finish. In a concurrent mailbox test that shrank an 837-byte registration to 34 bytes. Two concurrent copies of the same registration made one upstream call.
-- B can reuse the HTTPS connection for successive public chain reads within a single radio request. The connection closes after the request. A stale connection can trigger one retry of a read-only GET. No payment is resubmitted.
-- Confirmed funding replies can carry a fresh tip and block ID. A checks the values even on a repeated lookup. This saves two radio round trips when the bundle fits. Large replies retain separate checks.
-
-### External Signet transfers
-
-- A mesh-only station can now review and send to a compatible Signet Ark address, generate a fresh address and check its mailbox over the gateway. The operator reviews the full address and amount. Only a matching, unused ticket can submit a send.
-- External transfers have a separate journal. A delayed reply pauses new spending until the debit is verified. Earlier payments to the same destination cannot satisfy a new transfer. The monitor omits external addresses and tickets.
-
-### Request and collect over the mesh
-
-- Station A can request sats from Station B without an Internet route. The dashboard shows the approval deadline, amount, network and paying station. Use `PREVIEW_GATEWAY=1` for a clean simulation.
-- B can approve a delivered request while A is away. A restart preserves pending receipt notices. Retrying a notice never repeats a payment. A can check a late receipt even after the approval deadline.
-- A synthetic 42-sat request crossed the hybrid link in one data packet. After reconnecting, A rejected a mismatched 41-sat credit and accepted the matching receipt. Replaying the request produced one total debit.
-- Chat and Monitor show the time from wallet submission to both verified histories. The original start survives a restart. Payment notices are best effort. The receiver can still check its own receipt if the link drops after the notice enters the TLS socket.
-
-### Gateway and wallet renewal
-
-- Station A can request a delegated Ark round through Station B. Bark signs locally. The dashboard shows the earliest expiry and asks the operator to approve the reviewed outputs. A change to the inputs invalidates that approval.
-- Gateway mode keeps A in manual sync. Follow-up checks run for approved renewals. Bark's background refresh scheduler and automatic exit progression are disabled on A.
-- The station records the request before submission. If the reply is lost, it checks the existing round after reconnecting. It never automatically resubmits the request.
-- **Renewed** requires successful refresh history and spendable replacement outputs with later expiries. An accepted request or a radio acknowledgement is insufficient.
-- The gateway relays six additional Bark calls for round timing, submission, status, cosigning and completion. Interactive round streaming is outside this release.
-- New outgoing payments pause while a renewal is unresolved. A rejected input set gets a separate result. When a response is uncertain, `refresh --abandon` checks the rounds, original spendable outputs and history before clearing local tracking. It never cancels a server round or resubmits a request.
-- The approval dialog shows the remaining review time and waits for the two-second radio action limit before enabling the next action.
-- The relay now allows the exact read-only `GET /tx/{txid}` lookup Bark uses for funding confirmations. A checks the transaction ID. A simulated round stayed pending while unconfirmed and completed after confirmation. Expired outputs get no approval ticket, and an already-expired replacement cannot prove renewal.
-- A confirmed funding transaction now needs valid block details, a height within the reported tip and a matching block ID at that height. A repeated response goes through the same checks.
-- A completed round whose replacements have expired can leave review without being marked renewed. A new payment requires a fresh check for expired spendable outputs. Ambiguous history or a regressing tip keeps spending paused.
-- The Mainnet fixtures exercise explicit payment and renewal approval, radio reconnects and replay protection. A synthetic 144-output response above the former raw size limit passed over the encrypted relay. Oversized results produce a distinct warning in renewal status.
-- The station remembers oversized lookups that occur between renewal checks. The dashboard explains how to check the original round and what to do if one expired output blocks renewal.
+```sh
+PYTHONPATH=app:output/relay-libs:test python3 test/measure.py --output-sweep
+```
 
 ### Compression progress
 
@@ -323,6 +291,85 @@ The full offline run with `./bm test` passed 201 Python tests and 11 dashboard t
 
 References are scoped to one authenticated session. A missing reference cannot authorize a payment. The gateway passes signed request bodies intact and checks reconstructed registration bytes. Compression runs before TLS encryption.
 
+## Implementation notes
+
+### Protocol v3
+
+- The peers negotiate v3 during the mandatory hybrid TLS handshake. A previous helper can still negotiate v2. The new offer added 11 bytes and no handshake packets across all four helper combinations with both supported frame sizes.
+- **Round status.** Every poll still reaches Ark. If the gateway loses the previous reply, it can use a fresh raw DEFLATE stream for a conditional poll. A changed reply can also use the prior bytes from this session as a dictionary. A random control stayed uncompressed.
+- **Output registration.** One-byte selectors can combine previously received outputs and registered change. The receiver reconstructs the ordered list and checks its full SHA-256 digest. It rejects missing, stale or conflicting references.
+- **Other Ark replies.** Selected output lookups, cosigning replies and forfeit nonces can use a fresh, bounded stream per response. The encoder keeps the original bytes if compression saves no data packets. The shared-history lookup fixture fell from 39 to 19 fragments.
+- **Busy links.** A station with 32 queued events can pause new chats and offers while allowing payment notices and wallet replies through. In simulation, a payment notice and a wallet reply both arrived while 32 chats were waiting.
+
+### Mailbox compression and registration boundaries
+
+- The TLS handshake negotiates mailbox support with `barkmesh/3m` or `barkmesh/3mp`. Both peers keep at most four successful registrations per session. A includes a hint only when it fits in the existing request packets. Different histories use the ordinary reply on the same Ark call.
+- For a single payment, B compares the best ordinary reply against a DEFLATE stream using a recent registration as a dictionary. A checks the full source and reply hashes, including the reconstructed checkpoint and pagination flag. Mixed batches stay literal. Reconnecting clears the history.
+- On a simulated 208-byte link, shared output history reduced a 2,953-byte ordinary reply to 733 bytes, **16 data packets to 4**. Mismatched histories kept all 16. Each read reached the simulated Ark service once.
+- Registration encoding now counts the compact metadata that will actually travel. In a sweep of 768 synthetic payloads per frame size, 52 cases saved a packet at 200 bytes and 45 saved one at 208 bytes. No case added a packet. For example, a 191-byte registration became 159 bytes and fit one 208-byte frame.
+
+### Combined acknowledgements
+
+- Set `BM_PIGGYBACK=1` on both stations to try combining the final acknowledgement with the next data packet. The TLS helpers negotiate `barkmesh/3mp` when both support mailbox compression, or `barkmesh/3p` for combined acknowledgements alone. Peers without either capability keep regular acknowledgements.
+- A short final fragment can wait up to 0.8 seconds for a response. Partial windows and full-size fragments still receive their normal acknowledgements. If there is no reply, the station sends a separate receipt.
+- A combined packet carries two absolute 16-bit sequence numbers in the existing header. The sender switches back to the ordinary 32-bit representation when the numbers no longer fit. No payload bytes are removed from the TLS stream.
+- A simulated exchange of three requests and three replies used one separate acknowledgement instead of six. Tests cover a response that starts before the local socket write returns, unequal peer capabilities, a lost reply followed by a duplicate, an idle link and the sequence boundary.
+
+### Pairing and packet efficiency
+
+- On two physical radios, enabling the 208-byte profile with a window of two reduced the largest pairing group from 11 data packets to 10. Station A paired in 95.3 seconds after taking 135.5 seconds in the previous run. The new run had one retry at each end. Radio conditions vary.
+- On a simulated link, 200-byte frames with individual pairing acknowledgements used 23 data packets and 23 acknowledgements. With `BM_FRAME_BYTES=208` and `BM_ACK_WINDOW=2`, the same handshake needed 22 data packets and 13 acknowledgements. The largest group fell from 11 data packets to 10. Twenty trials in each profile with a deliberate drop and duplication at each end measured 48 and 37 transmissions respectively. Both station configurations must match.
+- One-byte selectors for previously received outputs made all 192 synthetic permutations fit one packet, up from 168. The test covers every ordering of two, three or four distinct outputs at six sizes. Both ends verified the original bytes.
+- Both peers must run the new encoding. A queued registration chooses its reference only after earlier calls finish. In a concurrent mailbox test that shrank an 837-byte registration to 34 bytes. Two concurrent copies of the same registration made one upstream call.
+- B can reuse the HTTPS connection for successive public chain reads within a single radio request. The connection closes after the request. A stale connection can trigger one retry of a read-only GET. No payment is resubmitted.
+- Confirmed funding replies can carry a fresh tip and block ID. A checks the values even on a repeated lookup. This saves two radio round trips when the bundle fits. Large replies retain separate checks.
+
+### Radio traffic and dashboard
+
+- A reconnect now counts distinct partial fragments and new acknowledgements as progress. A delayed first fragment followed by a lost second fragment recovered in the original handshake in twelve consecutive simulations. Duplicate packets cannot extend the stall deadline.
+- A manual `probe` reports elapsed time in the activity log for a verified response within 60 seconds. It adds no background polling.
+- The monitor shows the gateway and Tor in the payment route, announces pending sends before Bark responds and keeps the newest 25 log entries. Local wallet startup retries share one notice. Persistent failures still surface.
+- Expand the route for per-session radio counts, signal and retries. The progress bar shows the elapsed time of the current operation. Reading these reports adds no radio traffic.
+- `./bm status` reads the most recent station reports without contacting the wallets. It labels stale reports and separates their timestamps from the radio measurements. Oversized uncompressed RPCs return a size error before using the radio.
+- The transport groups complete TLS records already in the local queue. It never waits for more bytes to fill a packet. Verified application events survive a radio reconnect within the station process.
+- Idle mesh balance and renewal checks now wait five minutes from completion. Chat and probes no longer force balance reads. Spend checks still use live balances.
+- The dashboard separates funds in a round from spendable sats and lists external Ark receipts without exposing addresses. Confirmed failed or canceled external debits stop blocking spending when their destination, amount and movement ID match.
+
+### Payment verification and recovery
+
+- A new peer payment checks for an unused destination. The station stores that check and the debit reservation in one journal transaction. An earlier external payment cannot verify a new peer request. A timeout without evidence stays unresolved.
+- An exact failed or canceled peer debit releases its reservation, including after restart or the last recovery attempt. A simulated delegated renewal proceeded after verification. The dashboard keeps unresolved debits visible and counts them across the full journal.
+- Signet operators can review an unbound peer payment by full ID after ten minutes. The terminal-only command checks for late settlement and refuses conflicting history. A cleared record stays in the journal, and its destination remains unavailable for another send.
+- An operator can review a timed-out Signet send without resubmission. The journal reserves submitted peer payments and retains successful debits when a receipt notice fails. An oversized funding response pauses automatic renewal polling until a manual check.
+- Offline preview coverage now includes sending, gift pickup and paying requests on simulated Signet and Mainnet. The gateway fixtures now expose a debit only after submission.
+
+### External Signet transfers
+
+- A mesh-only station can now review and send to a compatible Signet Ark address, generate a fresh address and check its mailbox over the gateway. The operator reviews the full address and amount. Only a matching, unused ticket can submit a send.
+- External transfers have a separate journal. A delayed reply pauses new spending until the debit is verified. Earlier payments to the same destination cannot satisfy a new transfer. The monitor omits external addresses and tickets.
+
+### Request and collect over the mesh
+
+- Station A can request sats from Station B without an Internet route. The dashboard shows the approval deadline, amount, network and paying station. Use `PREVIEW_GATEWAY=1` for a clean simulation.
+- B can approve a delivered request while A is away. A restart preserves pending receipt notices. Retrying a notice never repeats a payment. A can check a late receipt even after the approval deadline.
+- A synthetic 42-sat request crossed the hybrid link in one data packet. After reconnecting, A rejected a mismatched 41-sat credit and accepted the matching receipt. Replaying the request produced one total debit.
+- Chat and Monitor show the time from wallet submission to both verified histories. The original start survives a restart. Payment notices are best effort. The receiver can still check its own receipt if the link drops after the notice enters the TLS socket.
+
+### Gateway and wallet renewal
+
+- Station A can request a delegated Ark round through Station B. Bark signs locally. The dashboard shows the earliest expiry and asks the operator to approve the reviewed outputs. A change to the inputs invalidates that approval.
+- Gateway mode keeps A in manual sync. Follow-up checks run for approved renewals. Bark's background refresh scheduler and automatic exit progression are disabled on A.
+- The station records the request before submission. If the reply is lost, it checks the existing round after reconnecting. It never automatically resubmits the request.
+- **Renewed** requires successful refresh history and spendable replacement outputs with later expiries. An accepted request or a radio acknowledgement is insufficient.
+- The gateway relays six additional Bark calls for round timing, submission, status, cosigning and completion. Interactive round streaming is outside this release.
+- New outgoing payments pause while a renewal is unresolved. A rejected input set gets a separate result. When a response is uncertain, `refresh --abandon` checks the rounds, original spendable outputs and history before clearing local tracking. It never cancels a server round or resubmits a request.
+- The approval dialog shows the remaining review time and waits for the two-second radio action limit before enabling the next action.
+- The relay now allows the exact read-only `GET /tx/{txid}` lookup Bark uses for funding confirmations. A checks the transaction ID. A simulated round stayed pending while unconfirmed and completed after confirmation. Expired outputs get no approval ticket, and an already-expired replacement cannot prove renewal.
+- A confirmed funding transaction now needs valid block details, a height within the reported tip and a matching block ID at that height. A repeated response goes through the same checks.
+- A completed round whose replacements have expired can leave review without being marked renewed. A new payment requires a fresh check for expired spendable outputs. Ambiguous history or a regressing tip keeps spending paused.
+- The Mainnet fixtures exercise explicit payment and renewal approval, radio reconnects and replay protection. A synthetic 144-output response above the former raw size limit passed over the encrypted relay. Oversized results produce a distinct warning in renewal status.
+- The station remembers oversized lookups that occur between renewal checks. The dashboard explains how to check the original round and what to do if one expired output blocks renewal.
+
 ### Transport and network controls
 
 - **Hybrid TLS 1.3 is mandatory in both wallet modes.** Both stations use mutual certificate authentication and X25519MLKEM768 key agreement. Removed the legacy application-message path and the manual NodeInfo announcement command.
@@ -334,16 +381,3 @@ References are scoped to one authenticated session. A missing reference cannot a
 - Station A checks both compressed and literal block headers against the requested Bitcoin block ID. It still relies on the gateway for chain tip information.
 - `./bm network` names the wallet mode. The setup check distinguishes partial proxy availability from a total outage. Renewal review explains missing history, the wrong state and a disconnected radio separately.
 - `./bm doctor` checks configuration, device paths, certificate dates and proxy handshakes. `./bm test` runs the offline checks and all 26 synthetic comparisons. The shared dashboard and broker image omits the radio tooling.
-
-### Upgrade notes
-
-1. Finish or reconcile pending actions. Preserve wallet data, journals and paired identities. Provision a new pair only for a fresh network or a planned rotation.
-2. Rebuild the TLS helper and update both stations. Confirm the network and upstream route with `./bm network`. Use matching frame sizes. Start with the default 200-byte profile and a window of one.
-3. Run `./bm doctor` before startup and `./bm verify` after pairing. Check the negotiated protocol in the dashboard route. Use `./bm a probe` to time a radio round trip without contacting Ark. See the [setup guide](README.md#run-the-gateway).
-
-## Initial Signet demo
-
-- Paired chat, direct payments, approved requests and time-limited gift pickup.
-- Two independent Bark wallets, a read-only activity monitor and a paired browser dashboard.
-- An isolated wallet reaching Ark through an Internet-connected radio peer.
-- Fragment acknowledgements, reconnects and payment reconciliation against local wallet history.
