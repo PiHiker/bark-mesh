@@ -2,6 +2,7 @@
 from concurrent.futures import Future, ThreadPoolExecutor
 import hashlib
 import http.client
+import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import queue
 import re
@@ -32,8 +33,9 @@ METHOD_BY_CODE = dict(enumerate(METHODS, 1))
 METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
 METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
 CONDITIONAL_STATUS = 28
+TX_INFO = re.compile(rb"/tx/[0-9a-f]{64}")
 CHAIN = re.compile(rb"/(?:blocks/tip/(?:height|hash)|block-height/[0-9]{1,8}|fee-estimates|"
-                   rb"tx/[0-9a-f]{64}/(?:raw|status|outspend/[0-9]{1,6})|block/[0-9a-f]{64}/header)")
+                   rb"tx/[0-9a-f]{64}(?:/raw|/status|/outspend/[0-9]{1,6})?|block/[0-9a-f]{64}/header)")
 STATUS = {code.value[0]: code for code in grpc.StatusCode}
 META = struct.Struct("!BBB")
 REGISTRATIONS = (ARK+"RegisterVtxoTransactions", ARK+"RegisterVtxos")
@@ -301,8 +303,27 @@ def chain_get(path):
 HTTP_OK = struct.pack("!H", 200)
 
 
+def transaction_info(path, body):
+    # Bark 0.9.3 checks round confirmations using Esplora get_tx_info.
+    # Check the identity on A, even if B selected an uncompressed response.
+    def unique(pairs):
+        result = dict(pairs)
+        if len(result) != len(pairs):
+            raise ValueError("Duplicate transaction field")
+        return result
+    try:
+        tx = json.loads(body.decode("utf-8"), object_pairs_hook=unique)
+    except RecursionError as exc:
+        raise ValueError("Invalid transaction nesting") from exc
+    if (not isinstance(tx, dict) or tx.get("txid") != path[4:].decode("ascii")
+            or not isinstance(tx.get("status"), dict) or type(tx["status"].get("confirmed")) is not bool):
+        raise ValueError("Invalid transaction identity or status")
+    return tx
+
+
 def chain_json(path):
-    return path == b"/fee-estimates" or path.endswith(b"/status") or b"/outspend/" in path
+    return (path == b"/fee-estimates" or path.endswith(b"/status") or b"/outspend/" in path
+            or TX_INFO.fullmatch(path) is not None)
 
 
 def pack_chain(path, response):
@@ -329,12 +350,14 @@ def unpack_chain(path, op, response):
         if path.endswith(b"/header") and len(response) == 80:
             response = HTTP_OK + response.hex().encode("ascii")
         elif chain_json(path):
-            return HTTP_OK + inflate(response, LIMIT-2)
+            response = HTTP_OK + inflate(response, LIMIT-2)
         else:
             raise ValueError("Invalid chain encoding")
     elif op != RESULT:
         raise ValueError("Invalid chain encoding")
     # The gateway can choose either representation. Verify both at Station A.
+    if TX_INFO.fullmatch(path) and response.startswith(HTTP_OK):
+        transaction_info(path, response[2:])
     if path.endswith(b"/header") and response.startswith(HTTP_OK):
         if not re.fullmatch(rb"[0-9a-fA-F]{160}", response[2:]):
             raise ValueError("Invalid Bitcoin header")

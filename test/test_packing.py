@@ -4,6 +4,7 @@ from importlib.util import find_spec
 from random import Random
 from threading import Event
 import unittest
+import json
 from unittest.mock import Mock, patch
 import zlib
 
@@ -13,6 +14,20 @@ def header_fixture():
     header = bytes(range(80))
     ident = sha256(sha256(header).digest()).digest()[::-1].hex().encode()
     return b"/block/" + ident + b"/header", header.hex().encode()
+
+
+def funding_fixture(confirmed=False):
+    """Synthetic Esplora JSON with independent identifiers and repeated field names."""
+    random = Random(45)
+    txid = random.randbytes(32).hex()
+    outputs = [dict(scriptpubkey="5120"+random.randbytes(32).hex(), scriptpubkey_type="v1_p2tr",
+                    value=1000+n) for n in range(12)]
+    status = {"confirmed":confirmed}
+    if confirmed:
+        status.update(block_height=100, block_hash=random.randbytes(32).hex(), block_time=1800000000)
+    tx = dict(txid=txid, version=2, locktime=0, vin=[], vout=outputs, size=600, weight=2400,
+              fee=120, status=status)
+    return ("/tx/"+txid).encode(), json.dumps(tx, separators=(",",":")).encode()
 
 
 def sample(shared):
@@ -127,6 +142,27 @@ class PackingTests(unittest.TestCase):
                 r.unpack_chain(path, r.RESULT, r.HTTP_OK+invalid)
         missing = (404).to_bytes(2, "big")+b"missing"
         self.assertEqual(r.unpack_chain(path, r.RESULT, missing), missing)
+
+    def test_funding_transaction_info_is_read_only_and_bound_to_id(self):
+        r = self.relay
+        path, body = funding_fixture(True)
+        self.assertTrue(r.CHAIN.fullmatch(path))
+        for bad in (path[:-1],path+b"/",path+b"?a",path+b"/hex",b"/tx",path.upper()):
+            self.assertFalse(r.CHAIN.fullmatch(bad))
+        raw = r.HTTP_OK+body
+        wire = r.pack_chain(path, raw)
+        self.assertEqual(wire[0], r.PACKED_RESULT)
+        wrong = b"/tx/"+b"0"*64
+        for pair in (wire, (r.RESULT,raw)):
+            self.assertEqual(r.unpack_chain(path,*pair),raw)
+            with self.assertRaises(ValueError):
+                r.unpack_chain(wrong,*pair)
+        for bad in (b"{}",b"[]",body[:-1],body.replace(b"true",b"1"),
+                    body.replace(b'"status":',b'"status":{},"status":')):
+            with self.assertRaises(ValueError):
+                r.unpack_chain(path,r.RESULT,r.HTTP_OK+bad)
+        missing = (404).to_bytes(2,"big")+b"missing"
+        self.assertEqual(r.unpack_chain(path,r.RESULT,missing),missing)
 
     def test_public_chain_json_bounded_and_only_when_it_saves_fragments(self):
         r = self.relay

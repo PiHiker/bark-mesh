@@ -320,6 +320,9 @@ class RelayTest(unittest.TestCase):
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_renewal_across_a_new_tls_session(self):
         """Simulate Bark and Ark around the real journal and radio relay."""
+        import http.client
+        import json
+        from test_packing import funding_fixture
         from unittest.mock import patch, Mock
         from bark import Bark
         from engine import Engine
@@ -334,8 +337,27 @@ class RelayTest(unittest.TestCase):
                 return b"simulated"
             return answer
 
+        funding_path, _ = funding_fixture()
+        confirmed = False
+        def esplora(path):
+            if path == b"/blocks/tip/height":
+                return relay.HTTP_OK + b"105"
+            self.assertEqual(path, funding_path)
+            return relay.HTTP_OK + funding_fixture(confirmed)[1]
+
+        def read(path):
+            conn = http.client.HTTPConnection("127.0.0.1", 17882, timeout=5)
+            try:
+                conn.request("GET", path.decode())
+                response = conn.getresponse()
+                self.assertEqual(response.status, 200)
+                return json.loads(response.read())
+            finally:
+                conn.close()
+
         with patch.object(grpc, "secure_channel") as upstream, patch.object(
-                relay, "checked_host", return_value="fixture.invalid"):
+                relay, "checked_host", return_value="fixture.invalid"), patch.object(
+                relay, "chain_get", side_effect=esplora) as chain_reads:
             upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
             a, _, paired = self.managed_pair(relay.attach)
             server, chain = relay.start(a, 17881, 17882)
@@ -355,14 +377,20 @@ class RelayTest(unittest.TestCase):
                         request("SubmitRoundParticipation")
                         raise TimeoutError("Lost local reply after submission")
                     if path == "wallet/rounds":
-                        for method in ("RoundParticipationStatus", "RequestLeafVtxoCosign",
-                                       "RequestForfeitNonces", "ForfeitVtxos"):
+                        self.assertEqual(request("RoundParticipationStatus"), b"simulated")
+                        # Bark uses get_tx_info, which reads /tx/<id>, before forfeiting.
+                        if not read(funding_path)["status"]["confirmed"]:
+                            return [dict(participation={"inputs":["old"]}, state="awaiting-confirmations",
+                                         status={"status":"unconfirmed"})]
+                        for method in ("RequestLeafVtxoCosign", "RequestForfeitNonces", "ForfeitVtxos"):
                             self.assertEqual(request(method), b"simulated")
                         finished = True
                         return []
+                    if path == "bitcoin/tip":
+                        return {"tip_height":read(b"/blocks/tip/height")}
                     movement = dict(status="successful", subsystem=dict(name="bark.round", kind="refresh"),
                                     input_vtxos=["old"], output_vtxos=["new"])
-                    return {"wallet/ark-info":{"network":"signet"}, "bitcoin/tip":{"tip_height":100},
+                    return {"wallet/ark-info":{"network":"signet"},
                             "wallet/vtxos":[dict(id="new" if finished else "old", amount_sat=500,
                                                  expiry_height=600 if finished else 160,
                                                  state={"type":"spendable"})],
@@ -376,8 +404,13 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(job.start()["state"], "review")
                 a.current.close()
                 paired(1)
+                self.assertEqual(job.poll()["state"], "pending")
+                self.assertNotIn(relay.ARK+"ForfeitVtxos", calls)
+                confirmed = True
                 self.assertEqual(job.poll()["state"], "renewed")
                 self.assertEqual(job.report()["new_expiry"], 600)
+                self.assertEqual([c.args[0] for c in chain_reads.call_args_list],
+                                 [b"/blocks/tip/height", funding_path, funding_path, b"/blocks/tip/height"])
                 self.assertEqual(calls.count(relay.ARK+"SubmitRoundParticipation"), 1)
 
     def test_wrong_peer_fails_closed(self):
