@@ -1,6 +1,6 @@
 # Security and privacy
 
-BarkMesh is experimental. Physical payment trials used Signet. Mainnet coverage is simulated. Keep an independent recovery plan and separate backups under your control.
+BarkMesh is experimental. Start with Signet. [Mainnet testing](docs/results/history.md#mainnet-wallet-initialization-over-two-radios) includes wallet initialization through a radio gateway. Mainnet renewal remains unverified. Keep an independent recovery plan and separate backups under your control.
 
 ## Report a concern privately
 
@@ -19,6 +19,6 @@ Include the affected version, what you expected, what happened and the impact. P
 
 The dashboard controls both stations. Even a locked monitor can display balances and activity. Keep the dashboard on loopback. Use [the preview](docs/setup.md) for demonstrations.
 
-Both modes require mutually authenticated hybrid TLS over radio. Station B can read the Ark and chain requests it relays. A signs with its own wallet. Tor is the default upstream route and does not conceal local radio activity. See [privacy and scope](README.md#privacy-and-scope).
+Both modes require mutually authenticated hybrid TLS over radio. Station B can read the Ark and chain requests it relays. During initialization the gateway and chain service see script hashes and may correlate the queries. A signs with its own wallet. Tor is the default upstream route and does not conceal local radio activity. See [privacy and scope](docs/privacy.md#privacy-and-scope).
 
-If an actual payment or renewal times out, keep the original state and verify its outcome before taking further action. A radio receipt alone cannot establish settlement. See [payment recovery](README.md#request-a-payment-from-the-mesh-only-station) and [renewal checks](README.md#renew-expiring-funds).
+If an actual payment or renewal times out, keep the original state and verify its outcome before taking further action. A radio receipt alone cannot establish settlement. See [payment recovery](docs/payments.md#request-a-payment-from-the-mesh-only-station) and [renewal checks](docs/renewal.md#renew-expiring-funds).
