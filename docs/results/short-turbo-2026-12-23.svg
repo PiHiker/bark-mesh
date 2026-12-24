@@ -1,30 +1,44 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="364" viewBox="0 0 920 364" role="img" aria-labelledby="title desc">
-<title id="title">How much does shared history help?</title>
-<desc id="desc">One cold request compared with three warm requests. Timing ends when Station A reconstructs the reply.</desc>
-<rect width="920" height="364" fill="#102637" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="505" viewBox="0 0 920 505" role="img" aria-labelledby="title desc">
+<title id="title">How much data did Station B need to send?</title>
+<desc id="desc">Four generated replies with the same original size. No payments. Each timed round trip ends when Station A reconstructs the entire reply.</desc>
+<rect width="920" height="505" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   TWO RADIOS   /   SYNTHETIC MAILBOX</text>
-<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How much does shared history help?</text>
-<text x="32" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Shared bytes</text>
-<text x="216" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Reply fragments</text>
-<text x="880" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">Round trip</text>
-<text x="32" y="153" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">None</text>
-<rect x="216" y="134" width="460.00" height="24.00" rx="3" fill="#ffc775"/>
-<text x="688" y="153" fill="#ffc775" font-size="18" font-weight="700" text-anchor="start">141</text>
-<text x="880" y="153" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">26.70 s</text>
-<text x="32" y="196" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
-<rect x="216" y="177" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
-<text x="254.099" y="196" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
-<text x="880" y="196" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.21 s</text>
-<text x="32" y="239" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
-<rect x="216" y="220" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
-<text x="254.099" y="239" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
-<text x="880" y="239" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.29 s</text>
-<text x="32" y="282" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
-<rect x="216" y="263" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
-<text x="254.099" y="282" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
-<text x="880" y="282" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.39 s</text>
-<text x="32" y="334" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Generated replies. Excludes pairing, Internet requests and wallet verification.</text>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">DEC 23   /   SHORT TURBO   /   RADIO TEST ONLY</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How much data did Station B need to send?</text>
+<text x="32" y="117" fill="#b7ceda" font-size="19" font-weight="400" text-anchor="start">A rebuilt a 29,564-byte test message each time. No money changed hands.</text>
+<rect x="32" y="144" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="181" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Already on both stations</text>
+<text x="438" y="181" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="end">Reply sent</text>
+<text x="691" y="181" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="end">Packets</text>
+<text x="887" y="181" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="end">Round trip</text>
+<text x="32" y="223" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Run 1</text>
+<text x="133" y="223" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">None</text>
+<text x="438" y="223" fill="#f2fafc" font-size="21" font-weight="400" text-anchor="end">29,564 B</text>
+<rect x="474" y="203" width="145.00" height="23.00" rx="3" fill="#ffc775"/>
+<text x="691" y="223" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="end">141</text>
+<text x="887" y="223" fill="#f2fafc" font-size="23" font-weight="700" text-anchor="end">26.70 s</text>
+<rect x="32" y="244" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="277" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Run 2</text>
+<text x="133" y="277" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">28,000 B</text>
+<text x="438" y="277" fill="#f2fafc" font-size="21" font-weight="400" text-anchor="end">1,652 B</text>
+<rect x="474" y="257" width="8.23" height="23.00" rx="3" fill="#73e5c1"/>
+<text x="691" y="277" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="end">8</text>
+<text x="887" y="277" fill="#f2fafc" font-size="23" font-weight="700" text-anchor="end">2.21 s</text>
+<text x="32" y="331" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Run 3</text>
+<text x="133" y="331" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">28,000 B</text>
+<text x="438" y="331" fill="#f2fafc" font-size="21" font-weight="400" text-anchor="end">1,652 B</text>
+<rect x="474" y="311" width="8.23" height="23.00" rx="3" fill="#73e5c1"/>
+<text x="691" y="331" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="end">8</text>
+<text x="887" y="331" fill="#f2fafc" font-size="23" font-weight="700" text-anchor="end">2.29 s</text>
+<text x="32" y="385" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Run 4</text>
+<text x="133" y="385" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">28,000 B</text>
+<text x="438" y="385" fill="#f2fafc" font-size="21" font-weight="400" text-anchor="end">1,652 B</text>
+<rect x="474" y="365" width="8.23" height="23.00" rx="3" fill="#73e5c1"/>
+<text x="691" y="385" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="end">8</text>
+<text x="887" y="385" fill="#f2fafc" font-size="23" font-weight="700" text-anchor="end">2.39 s</text>
+<rect x="32" y="422" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="456" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">With shared data, B sent only the differences and instructions to rebuild the reply.</text>
+<text x="32" y="484" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Time includes A’s request and the work to rebuild the reply. Only reply packets are counted.</text>
 </g>
 </svg>

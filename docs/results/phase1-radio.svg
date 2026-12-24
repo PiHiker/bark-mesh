@@ -13,42 +13,32 @@
 <text x="781" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">B → A</text>
 <text x="32" y="162" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">208 B · window 4</text>
 <text x="32" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">0 pair retries · full header</text>
-<rect x="310" y="143" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="143" width="339.03" height="21.00" rx="3" fill="#73e5c1"/>
 <text x="658.03" y="160" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">37.67 s</text>
-<rect x="310" y="172" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="172" width="461.61" height="21.00" rx="3" fill="#85caff"/>
 <text x="780.61" y="189" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">51.29 s</text>
 <text x="32" y="260" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">216 B · window 8</text>
 <text x="32" y="283" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">1 pair retries · slim header</text>
-<rect x="310" y="241" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="241" width="262.71" height="21.00" rx="3" fill="#73e5c1"/>
 <text x="581.71" y="258" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">29.19 s</text>
-<rect x="310" y="270" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="270" width="435.69" height="21.00" rx="3" fill="#85caff"/>
 <text x="754.69" y="287" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">48.41 s</text>
 <text x="32" y="358" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">216 B · window 12</text>
 <text x="32" y="381" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">0 pair retries · slim header</text>
-<rect x="310" y="339" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="339" width="269.01" height="21.00" rx="3" fill="#73e5c1"/>
 <text x="588.01" y="356" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">29.89 s</text>
-<rect x="310" y="368" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="368" width="423.45" height="21.00" rx="3" fill="#85caff"/>
 <text x="742.45" y="385" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">47.05 s</text>
 <text x="32" y="456" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">216 B · window 16</text>
 <text x="32" y="479" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">1 pair retries · slim header</text>
-<rect x="310" y="437" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="437" width="275.22" height="21.00" rx="3" fill="#73e5c1"/>
 <text x="594.22" y="454" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">30.58 s</text>
-<rect x="310" y="466" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="466" width="423.63" height="21.00" rx="3" fill="#85caff"/>
 <text x="742.63" y="483" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">47.07 s</text>
 <text x="32" y="554" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">219 B · window 12</text>
 <text x="32" y="577" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">0 pair retries · slim header</text>
-<rect x="310" y="535" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="535" width="260.73" height="21.00" rx="3" fill="#73e5c1"/>
 <text x="579.73" y="552" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">28.97 s</text>
-<rect x="310" y="564" width="530.00" height="21.00" rx="3" fill="#325166"/>
 <rect x="310" y="564" width="424.71" height="21.00" rx="3" fill="#85caff"/>
 <text x="743.71" y="581" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">47.19 s</text>
 <rect x="32" y="642" width="856.00" height="1.00" rx="3" fill="#325166"/>

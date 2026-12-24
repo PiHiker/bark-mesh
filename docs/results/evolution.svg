@@ -1,41 +1,111 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="858" viewBox="0 0 920 858" role="img" aria-labelledby="title desc">
-<title id="title">From Long Fast to Short Turbo</title>
-<desc id="desc">The lab moved from payments between stations to external wallets and radio tests.</desc>
-<rect width="920" height="858" fill="#102637" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="880" viewBox="0 0 920 880" role="img" aria-labelledby="title desc">
+<title id="title">Ark payments by radio preset</title>
+<desc id="desc">39 payments, one dot each, on a logarithmic scale of seconds. Compare rows within a section, because each section starts and stops its timer differently.</desc>
+<rect width="920" height="880" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">BARKMESH   /   LAB TIMELINE   /   DECEMBER 2026</text>
-<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">From Long Fast to Short Turbo</text>
-<text x="32" y="111" fill="#b7ceda" font-size="19" font-weight="400" text-anchor="start">Dates show when the tests took place. The task changed along the way.</text>
-<rect x="45" y="158" width="2.00" height="591.00" rx="0" fill="#325166"/>
-<circle cx="46" cy="158" r="7" fill="#73e5c1"/>
-<text x="69" y="165" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 20</text>
-<text x="166" y="165" fill="#f2fafc" font-size="22" font-weight="700" text-anchor="start">Long Fast · First Signet payments</text>
-<text x="166" y="197" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">The first send needed recovery. The return took about 270 seconds.</text>
-<text x="166" y="224" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">With compression, the next pair took about 200 s out and 240 s back.</text>
-<circle cx="46" cy="280" r="7" fill="#73e5c1"/>
-<text x="69" y="287" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 21</text>
-<text x="166" y="287" fill="#f2fafc" font-size="22" font-weight="700" text-anchor="start">Long Fast and Medium Fast · Both stations verify</text>
-<text x="166" y="319" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Median time from offer to verification was 112.5 s on Long Fast</text>
-<text x="166" y="346" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">and 37 s on Medium Fast. A later Medium Fast pair took</text>
-<text x="166" y="373" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">24 s out and 22 s back with compact replies.</text>
-<circle cx="46" cy="428" r="7" fill="#73e5c1"/>
-<text x="69" y="435" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 21</text>
-<text x="166" y="435" fill="#f2fafc" font-size="22" font-weight="700" text-anchor="start">Medium Fast and Short Turbo · External Mainnet wallets</text>
-<text x="166" y="467" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Station A timed sends from confirmation to its own verified debit.</text>
-<text x="166" y="494" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">The large Medium Fast send took 362 s. Short Turbo sends took</text>
-<text x="166" y="521" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">24.5 s initially and 6.1 s in the final trial. Proof sizes varied.</text>
-<circle cx="46" cy="576" r="7" fill="#73e5c1"/>
-<text x="69" y="583" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 22</text>
-<text x="166" y="583" fill="#f2fafc" font-size="22" font-weight="700" text-anchor="start">Short Turbo · 500 sats each way on Signet</text>
-<text x="166" y="615" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Station A verified the Ark payment 5.35 s after the alert.</text>
-<text x="166" y="642" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">A separate send took 7.90 s from submission to local debit.</text>
-<text x="166" y="669" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">The receive timer excluded the time before the alert.</text>
-<circle cx="46" cy="724" r="7" fill="#73e5c1"/>
-<text x="69" y="731" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 23</text>
-<text x="166" y="731" fill="#f2fafc" font-size="22" font-weight="700" text-anchor="start">Short Turbo · Radio test with generated data</text>
-<text x="166" y="763" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">One reply took 26.70 s without shared history. With shared history,</text>
-<text x="166" y="790" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">the median was 2.29 s across three replies. This test excluded</text>
-<text x="166" y="817" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">wallet verification and Internet requests.</text>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">TWO PHYSICAL RADIOS   /   DECEMBER 20–22, 2026</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Ark payments by radio preset</text>
+<text x="32" y="110" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">One dot per payment. Only compare dots within a group. Each group has its own timer.</text>
+<circle cx="39.0" cy="139.0" r="6" fill="#e76624" stroke="#102637" stroke-width="2"/>
+<text x="54" y="145" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Long Fast</text>
+<circle cx="172.0" cy="139.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="187" y="145" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Medium Fast</text>
+<circle cx="325.0" cy="139.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<text x="340" y="145" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Short Turbo</text>
+<circle cx="478.0" cy="139.0" r="5" fill="#102637" stroke="#b7ceda" stroke-width="3"/>
+<text x="493" y="145" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Estimate</text>
+<rect x="330" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="330" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">5 s</text>
+<rect x="387.948" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="387.948" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">10</text>
+<rect x="479.794" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="479.794" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">30</text>
+<rect x="537.742" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="537.742" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">60</text>
+<rect x="595.691" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="595.691" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">120</text>
+<rect x="672.294" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="672.294" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">300</text>
+<rect x="715" y="194" width="1.00" height="614.00" rx="0" fill="#325166"/>
+<text x="715" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="middle">500</text>
+<text x="888" y="185" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="end">Result</text>
+<rect x="32" y="201" width="856.00" height="32.00" rx="6" fill="#183347"/>
+<text x="44" y="223" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Between the two stations</text>
+<text x="876" y="223" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">offer until both wallets verify</text>
+<text x="44" y="261" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Long Fast · Signet, first runs</text>
+<circle cx="638.4" cy="255.0" r="5" fill="#102637" stroke="#e76624" stroke-width="3"/>
+<circle cx="653.6" cy="255.0" r="5" fill="#102637" stroke="#e76624" stroke-width="3"/>
+<circle cx="663.5" cy="244.0" r="5" fill="#102637" stroke="#e76624" stroke-width="3"/>
+<text x="888" y="261" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">≈200, 240, 270 s</text>
+<text x="44" y="295" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Long Fast · Signet</text>
+<circle cx="579.6" cy="289.0" r="6" fill="#e76624" stroke="#102637" stroke-width="2"/>
+<circle cx="588.4" cy="278.0" r="6" fill="#e76624" stroke="#102637" stroke-width="2"/>
+<circle cx="592.1" cy="300.0" r="6" fill="#e76624" stroke="#102637" stroke-width="2"/>
+<circle cx="595.7" cy="289.0" r="6" fill="#e76624" stroke="#102637" stroke-width="2"/>
+<text x="888" y="295" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">112.5 s median</text>
+<text x="44" y="329" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Medium Fast · Signet</text>
+<circle cx="427.2" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="441.6" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="441.6" cy="312.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="441.6" cy="334.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="461.1" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="464.6" cy="312.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="495.0" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="499.6" cy="312.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="501.7" cy="334.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="501.7" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="513.7" cy="312.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="519.1" cy="334.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="530.5" cy="323.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="530.5" cy="312.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="888" y="329" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">37 s median</text>
+<text x="44" y="363" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Medium Fast · Signet, renewal tests</text>
+<circle cx="453.9" cy="357.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="467.8" cy="357.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="539.1" cy="357.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="547.0" cy="346.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="888" y="363" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">22 to 67 s</text>
+<text x="44" y="397" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Medium Fast · Signet, compact replies</text>
+<circle cx="453.9" cy="391.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<circle cx="461.1" cy="380.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="888" y="397" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">22, 24 s</text>
+<rect x="32" y="421" width="856.00" height="32.00" rx="6" fill="#183347"/>
+<text x="44" y="443" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Send to an outside wallet</text>
+<text x="876" y="443" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">confirmation to verified local debit</text>
+<text x="44" y="481" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Medium Fast · Mainnet, large proof</text>
+<circle cx="688.0" cy="475.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="888" y="481" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">362 s</text>
+<text x="44" y="515" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Short Turbo · Mainnet</text>
+<circle cx="346.6" cy="509.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<circle cx="424.0" cy="509.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<circle cx="425.1" cy="498.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<circle cx="462.9" cy="509.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<text x="888" y="515" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">6.1 to 24.5 s</text>
+<text x="44" y="549" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Short Turbo · Signet</text>
+<circle cx="368.3" cy="543.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<text x="888" y="549" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">7.90 s</text>
+<rect x="32" y="573" width="856.00" height="32.00" rx="6" fill="#183347"/>
+<text x="44" y="595" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Receive, starting at an inbox check</text>
+<text x="876" y="595" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">check to verified credit</text>
+<text x="44" y="633" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Medium Fast · Mainnet, large proof</text>
+<circle cx="707.7" cy="627.0" r="6" fill="#338ced" stroke="#102637" stroke-width="2"/>
+<text x="888" y="633" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">458 s</text>
+<text x="44" y="667" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Short Turbo · Mainnet</text>
+<circle cx="441.6" cy="661.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<circle cx="524.2" cy="661.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<text x="888" y="667" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">19, 51 s</text>
+<rect x="32" y="691" width="856.00" height="32.00" rx="6" fill="#183347"/>
+<text x="44" y="713" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Receive, starting at a radio alert</text>
+<text x="876" y="713" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">alert to verified credit</text>
+<text x="44" y="751" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Short Turbo · Mainnet</text>
+<circle cx="345.2" cy="745.0" r="5" fill="#102637" stroke="#00a888" stroke-width="3"/>
+<circle cx="445.9" cy="745.0" r="5" fill="#102637" stroke="#00a888" stroke-width="3"/>
+<text x="888" y="751" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">≈6, 20 s</text>
+<text x="44" y="785" fill="#f2fafc" font-size="16" font-weight="400" text-anchor="start">Short Turbo · Signet</text>
+<circle cx="335.7" cy="779.0" r="6" fill="#00a888" stroke="#102637" stroke-width="2"/>
+<text x="888" y="785" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">5.35 s</text>
+<text x="32" y="844" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Dots farther left are faster. The scale is logarithmic. Proof sizes and settings varied.</text>
+<text x="32" y="866" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Receive times leave out the wait before the check or alert. Lightning is timed separately.</text>
 </g>
 </svg>

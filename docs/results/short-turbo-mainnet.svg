@@ -1,11 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="920" height="700" viewBox="0 0 920 700" role="img" aria-labelledby="title desc">
-<title id="title">When did the payment timer start?</title>
+<title id="title">Short Turbo Mainnet payments</title>
 <desc id="desc">Four sends from confirmation to debit. The first two receives start at inbox check, the last two at wakeup. Each bar represents a single observation.</desc>
 <rect width="920" height="700" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   MAINNET ARK   /   DECEMBER 21</text>
-<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">When did the payment timer start?</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Short Turbo Mainnet payments</text>
 <text x="32" y="113" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Compare within each group. Every bar shows one payment observed by Station A.</text>
 <rect x="32" y="140" width="856.00" height="1.00" rx="3" fill="#325166"/>
 <text x="32" y="175" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="start">Send   ·   Confirmation to verified local debit</text>
