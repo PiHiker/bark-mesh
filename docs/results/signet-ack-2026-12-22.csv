@@ -1,0 +1,9 @@
+batch,methods,gap_ms,calls,call_1_ms,call_2_ms,call_3_ms,call_4_ms,a_tx_packets,b_tx_packets,a_tx_bytes,b_tx_bytes,a_bundles,b_bundles,retries,reconnects,scope
+1,Handshake+GetArkInfo,0,2,1653.37,614.32,,,4,6,98,513,0,0,0,0,info
+2,Handshake+GetArkInfo,0,2,6.76,4.58,,,0,0,0,0,0,0,0,0,cache
+3,NextRoundTime,0,1,755.84,,,,2,2,49,53,0,0,0,0,single
+4,NextRoundTime,0,4,571.84,400.59,418.93,501.15,5,8,181,212,3,0,0,0,consecutive
+5,NextRoundTime,350,4,771.39,631.87,515.44,372.55,8,8,196,212,0,0,0,0,spaced
+6,NextRoundTime,350,4,685.85,430.92,433.51,414.78,10,10,245,295,0,0,0,0,extra_traffic
+7,NextRoundTime,0,4,520.42,448.60,351.14,379.66,5,8,181,212,3,0,0,0,consecutive
+8,NextRoundTime,350,4,579.87,400.89,388.10,408.28,8,8,196,212,0,0,0,0,spaced

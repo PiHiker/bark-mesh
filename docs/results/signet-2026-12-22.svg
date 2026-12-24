@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="656" viewBox="0 0 920 656" role="img" aria-labelledby="title desc">
+<title id="title">500 sats each way over two radios</title>
+<desc id="desc">Ark and Lightning payment times on Signet, followed by separate synthetic proof transfers.</desc>
+<rect width="920" height="656" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SIGNET   /   SHORT TURBO</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">500 sats each way over two radios</text>
+<text x="888" y="34" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">22 DEC 2026</text>
+<text x="32" y="110" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Receive from wakeup   ·   Send from submission   ·   One observation each</text>
+<text x="32" y="151" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Ark receive</text>
+<rect x="227" y="136" width="53.53" height="17.00" rx="3" fill="#73e5c1"/>
+<text x="291.53" y="151" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">5.35 s</text>
+<text x="32" y="191" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Ark send</text>
+<rect x="227" y="176" width="79.01" height="17.00" rx="3" fill="#73e5c1"/>
+<text x="317.01" y="191" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">7.90 s</text>
+<text x="32" y="231" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Lightning receive</text>
+<rect x="227" y="216" width="280.00" height="17.00" rx="3" fill="#85caff"/>
+<text x="518" y="231" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">~28 s</text>
+<text x="32" y="271" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Lightning send</text>
+<rect x="227" y="256" width="510.00" height="17.00" rx="3" fill="#85caff"/>
+<text x="748" y="271" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">~51 s</text>
+<text x="32" y="312" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Lightning send settled on a fallback check. Ark send ends at local debit.</text>
+<rect x="32" y="339" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="381" fill="#f2fafc" font-size="24" font-weight="700" text-anchor="start">Synthetic proof transfers on the same radios</text>
+<text x="32" y="417" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="start">Pattern</text>
+<text x="470" y="417" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">Reply fragments</text>
+<text x="686" y="417" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">Verified transfer</text>
+<text x="886" y="417" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">Time saved</text>
+<text x="32" y="454" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Large source</text>
+<text x="470" y="454" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">108 → 29</text>
+<text x="686" y="454" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">18.26 → 6.82 s</text>
+<text x="886" y="454" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="end">62.7%</text>
+<text x="32" y="490" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Reordered blocks</text>
+<text x="470" y="490" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">39 → 11</text>
+<text x="686" y="490" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">8.48 → 2.46 s</text>
+<text x="886" y="490" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="end">71.0%</text>
+<text x="32" y="526" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">7 KiB new data</text>
+<text x="470" y="526" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">35 → 35</text>
+<text x="686" y="526" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">7.74 → 8.03 s</text>
+<text x="886" y="526" fill="#ffc775" font-size="18" font-weight="700" text-anchor="end">-3.7%</text>
+<text x="32" y="562" fill="#f2fafc" font-size="17" font-weight="400" text-anchor="start">Single-byte edits</text>
+<text x="470" y="562" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">103 → 47</text>
+<text x="686" y="562" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="end">22.66 → 10.30 s</text>
+<text x="886" y="562" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="end">54.5%</text>
+<text x="32" y="606" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Original → revised encoder   ·   One exchange each   ·   Pairing excluded</text>
+<text x="32" y="632" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">The synthetic tests used no wallets. Radio timing can vary between runs.</text>
+</g>
+</svg>

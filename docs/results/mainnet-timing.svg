@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="440" viewBox="0 0 920 440" role="img" aria-labelledby="title desc">
+<title id="title">First timed wallet operations</title>
+<desc id="desc">A 52-sat inbox check took 458 seconds to wallet credit. A separate 21-sat send took 362 seconds to a successful local wallet debit. Both used Medium Fast radios; the scopes differ and recipient credit is not yet confirmed.</desc>
+<rect width="920" height="440" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">MAINNET   /   TWO PHYSICAL RADIOS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">First timed wallet operations</text>
+<text x="32" y="112" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Medium Fast  ·  208-byte frames  ·  Four-packet window  ·  Pairing excluded</text>
+<text x="32" y="190" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="start">52-sat receive</text>
+<text x="32" y="212" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Check to credit</text>
+<rect x="266" y="166" width="570.00" height="30.00" rx="3" fill="#325166"/>
+<rect x="266" y="166" width="494.64" height="30.00" rx="3" fill="#73e5c1"/>
+<text x="772.64" y="189" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">458 s</text>
+<text x="836" y="214" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">9 retries, 0 reconnects</text>
+<text x="32" y="274" fill="#85caff" font-size="20" font-weight="700" text-anchor="start">21-sat send</text>
+<text x="32" y="296" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Confirm to debit</text>
+<rect x="266" y="250" width="570.00" height="30.00" rx="3" fill="#325166"/>
+<rect x="266" y="250" width="390.96" height="30.00" rx="3" fill="#85caff"/>
+<text x="668.96" y="273" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">362 s</text>
+<text x="836" y="298" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">2 retries, 0 reconnects</text>
+<path d="M330.80 149V316" stroke="#ffc775" stroke-width="2" stroke-dasharray="5 4"/>
+<text x="330.8" y="142" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">60 s</text>
+<rect x="32" y="348" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="381" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Receive timing starts after repair of the earlier size-limit failure.</text>
+<text x="32" y="409" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Send timing ends at A&#x27;s verified debit; the recipient confirms credit separately.</text>
+</g>
+</svg>

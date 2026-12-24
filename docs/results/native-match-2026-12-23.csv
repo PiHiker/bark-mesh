@@ -1,0 +1,6 @@
+variant,replies,mean_cpu_ms,median_cpu_ms,p95_cpu_ms,encoded_bytes,data_fragments,changed_replies,fewer_fragments,more_fragments
+base,2400,39.988,40.038,76.339,21804156,104640,0,0,0
+ng,2400,38.810,39.626,76.412,21802500,104656,599,0,16
+portable,2400,14.462,11.591,32.315,21804156,104640,0,0,0
+auto,2400,14.397,11.506,32.424,21804156,104640,0,0,0
+auto_ng,2400,13.217,10.757,29.385,21802500,104656,599,0,16

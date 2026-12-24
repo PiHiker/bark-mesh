@@ -1,0 +1,3 @@
+run,activity,network,radio_preset,frame_bytes,window,elapsed_s,retries,reconnects,scope
+1,52-sat external receive,Mainnet,Medium Fast,208,4,458,9,0,Manual inbox check start to verified wallet credit after size-limit repair
+2,21-sat external send,Mainnet,Medium Fast,208,4,362,2,0,Confirm submission to successful local wallet debit; recipient credit requires recipient confirmation

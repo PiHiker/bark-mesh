@@ -1,0 +1,12 @@
+case,kind,raw_bytes,wire_bytes,raw_packets,wire_packets
+Initial inbox proof,Measured,96470,29951,503,157
+First output registration,Measured,96466,30067,503,157
+Return output registration,Measured,96466,28692,503,150
+Warm output registration,Measured,96466,2412,503,13
+Second inbox proof,Measured,138356,39525,721,207
+Second output registration,Measured,138352,57,721,1
+Cold repeated proof,Synthetic,77008,39655,402,207
+Changed proof with history,Synthetic,38504,583,201,4
+Reordered outputs,Synthetic,96453,55,503,1
+Large cosign request,Synthetic,77014,39668,402,207
+Warm cosign proof reuse,Synthetic,96193,292,502,2

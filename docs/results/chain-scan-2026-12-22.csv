@@ -1,0 +1,4 @@
+scan,seconds,block_request_bytes,block_reply_bytes,tx_frames,rx_frames,tx_bytes,rx_bytes,retries,reconnects
+First,5.91,8,1363,13,19,671,1848,0,0
+Repeat 1,2.46,34,0,4,4,194,106,0,0
+Repeat 2,3.79,34,0,6,6,243,189,0,0

@@ -1,0 +1,9 @@
+trial,example,encoder,original_bytes,encoded_bytes,reply_fragments,tx_total,retries,missing_at_peer,elapsed_ms,encode_ms
+spacing,1,base,43690,12845,62,70,0,0,11825.27,58.31
+spacing,1,spacing,43690,9850,47,53,0,0,8434.92,51.85
+spacing,2,spacing,43638,9948,48,54,0,0,10325.73,46.67
+spacing,2,base,43638,12971,62,73,2,2,15012.98,52.95
+gaps,1,base,43690,12845,62,70,0,0,10412.47,53.06
+gaps,1,gaps,43690,7533,36,44,2,2,7340.68,77.66
+gaps,2,gaps,43638,7549,36,41,0,0,8320.16,62.63
+gaps,2,base,43638,12971,62,70,0,0,13519.28,47.86

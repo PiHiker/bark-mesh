@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="370" viewBox="0 0 920 370" role="img" aria-labelledby="title desc">
+<title id="title">How many data fragments crossed the radio?</title>
+<desc id="desc">Reply data only. Two generated examples with scattered matches in cached proofs.</desc>
+<rect width="920" height="370" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   SYNTHETIC MAILBOX REPLIES</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How many data fragments crossed the radio?</text>
+<rect x="32" y="106" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="54" y="120" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Example 1</text>
+<rect x="215" y="106" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="237" y="120" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Example 2</text>
+<text x="32" y="177" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Previous</text>
+<rect x="222" y="147" width="595.20" height="19.00" rx="3" fill="#85caff"/>
+<text x="830.2" y="163" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">62</text>
+<rect x="222" y="174" width="595.20" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="830.2" y="190" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">62</text>
+<text x="32" y="247" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Closer spacing</text>
+<rect x="222" y="217" width="451.20" height="19.00" rx="3" fill="#85caff"/>
+<text x="686.2" y="233" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">47</text>
+<rect x="222" y="244" width="460.80" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="695.8" y="260" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">48</text>
+<text x="32" y="317" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Plus gap search</text>
+<rect x="222" y="287" width="345.60" height="19.00" rx="3" fill="#85caff"/>
+<text x="580.6" y="303" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">36</text>
+<rect x="222" y="314" width="345.60" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="580.6" y="330" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">36</text>
+<text x="32" y="354" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Counts exclude requests, acknowledgements and retries. See the table for all transmissions.</text>
+</g>
+</svg>

@@ -1,0 +1,6 @@
+call,raw_bytes,wire_bytes,raw_packets,wire_packets
+First output registration,106054,34684,553,181
+Cosign request,4859,4111,26,22
+Cosign reply,3519,3519,19,19
+Changed output registration,110848,3488,578,19
+Payment delivery,110883,438,578,3

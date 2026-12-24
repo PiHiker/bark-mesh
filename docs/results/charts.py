@@ -53,6 +53,64 @@ class Chart:
             path.write_bytes(data)
 
 
+def radio_bench():
+    """Separate end-to-end Signet timing from the synthetic mailbox exchange."""
+    payments = read("signet-check")
+    assert [p["direction"] for p in payments] == ["A to B", "B to A"]
+    assert all(p["balances_reconciled"] == "True" and p["preset"] == "Medium Fast"
+               and p["retries"] == p["reconnects"] == "0" for p in payments)
+    tests = {row["case"]: row for row in read("radio-comparison")}
+    previous, compact = tests["mail-prior"], tests["mail-compact"]
+    assert previous["request_bytes"] == compact["request_bytes"]
+    assert all(row["retransmissions"] == "0" for row in tests.values())
+    before, after = (int(row["reply_packets"]) for row in (previous, compact))
+    savings = f"{1-after/before:.0%}"
+    times = [int(row["offer_to_verified_s"]) for row in payments]
+    chart = Chart(612, "TWO PHYSICAL RADIOS   /   MEDIUM FAST", "Signet payments over Meshtastic",
+                  f"A sent 11 test sats in {times[0]} seconds and received 11 in {times[1]}. "
+                  f"In a separate synthetic test, a mailbox reply fell from {before} data "
+                  f"packets to {after} with compact encoding.")
+    chart.text(888, 34, "21 DEC 2026", SOFT, 16, "end", True)
+    chart.text(32, 108, "11 test sats each way   ·   Both balances verified   ·   Zero retries   ·   Pairing excluded")
+    left, scale = 155, 8
+    chart.text(left, 150, "From offer", SOFT, 17, bold=True)
+    chart.text(888, 150, "From submission", SOFT, 17, "end", True)
+    target = left + 60*scale
+    chart.text(target, 150, "60 s target", GOLD, 17, "middle", True)
+    for i, (row, seconds) in enumerate(zip(payments, times)):
+        y = 167 + i*53
+        color = (MINT, SKY)[i]
+        chart.text(32, y+21, row["direction"].replace(" to ", " → "), color, 21, bold=True)
+        chart.rect(left, y, 60*scale, 26, GRID)
+        chart.rect(left, y, seconds*scale, 26, color)
+        chart.text(left+seconds*scale+12, y+20, f"{seconds} s", INK, 19, bold=True)
+        chart.text(888, y+21, row["submitted_to_verified_s"]+" s", INK, 20, "end", True)
+    chart.svg.append(f'<path d="M{target} 160V255" stroke="{GOLD}" stroke-width="2" stroke-dasharray="5 4"/>')
+    chart.rect(32, 276, 856, 1, GRID)
+    chart.text(32, 312, "SEPARATE TEST   /   FOUR SYNTHETIC MESSAGES", MINT, 16, bold=True)
+    chart.text(32, 353, f"Mailbox reply used {savings} fewer data packets", INK, 28, bold=True)
+    chart.text(32, 382, "Both stations had matching history. A verified the same four messages with each encoding.")
+    chart.text(left, 422, "One block per reply data packet", SOFT, 17, bold=True)
+    chart.text(737, 422, "Payload", SOFT, 17, "end", True)
+    chart.text(888, 422, "Round trip", SOFT, 17, "end", True)
+    for i, (row, count, label, color) in enumerate(((previous, before, "Previous", SKY),
+                                                    (compact, after, "Compact", MINT))):
+        y = 440 + i*48
+        chart.text(32, y+19, label, color, 19, bold=True)
+        for packet in range(count):
+            chart.rect(left + 9*packet, y, 7, 23, color, 1)
+        chart.text(left+9*count+9, y+19, count, color, 20, bold=True)
+        chart.text(737, y+19, f"{int(row['reply_bytes']):,} B", INK, 18, "end", True)
+        chart.text(888, y+19, f"{float(row['elapsed_s']):.2f} s", INK, 18, "end", True)
+    chart.text(32, 548, "Round trips cover one mailbox read. Packet counts exclude requests and acknowledgements.", SOFT, 16)
+    chart.rect(32, 564, 856, 1, GRID)
+    old, new = tests["reg-prior"], tests["reg-split"]
+    chart.text(32, 594, "Registration with split DEFLATE", INK, 18, bold=True)
+    chart.text(888, 594, f"{old['request_bytes']} → {new['request_bytes']} B     ·     "
+               f"Request packets   {old['request_packets']} → {new['request_packets']}", MINT, 18, "end", True)
+    chart.save("radio-bench")
+
+
 def evolution():
     """Keep historical estimates separate from per-direction trial medians."""
     early = read("early-payments")
@@ -252,11 +310,413 @@ def pairing():
     chart.save("pairing")
 
 
+def mainnet_timing():
+    rows = read("mainnet-timing")
+    assert [r["run"] for r in rows] == ["1", "2"]
+    assert [int(r["elapsed_s"]) for r in rows] == [458, 362]
+    chart = Chart(440, "MAINNET   /   TWO PHYSICAL RADIOS", "First timed wallet operations",
+                  "A 52-sat inbox check took 458 seconds to wallet credit. A separate 21-sat send took 362 seconds to a successful local wallet debit. Both used Medium Fast radios; the scopes differ and recipient credit is not yet confirmed.")
+    chart.text(32, 112, "Medium Fast  ·  208-byte frames  ·  Four-packet window  ·  Pairing excluded")
+    left, scale = 266, 1.08
+    for i, row in enumerate(rows):
+        y, seconds = 166 + i*84, int(row["elapsed_s"])
+        color = (MINT, SKY)[i]
+        chart.text(32, y+24, "52-sat receive" if i == 0 else "21-sat send", color, 20, bold=True)
+        chart.text(32, y+46, "Check to credit" if i == 0 else "Confirm to debit", SOFT, 16)
+        chart.rect(left, y, 570, 30, GRID)
+        chart.rect(left, y, seconds*scale, 30, color)
+        chart.text(left+seconds*scale+12, y+23, f"{seconds} s", INK, 19, bold=True)
+        chart.text(836, y+48, row["retries"]+" retries, "+row["reconnects"]+" reconnects", SOFT, 16, "end")
+    target = left+60*scale
+    chart.svg.append(f'<path d="M{target:.2f} 149V316" stroke="{GOLD}" stroke-width="2" stroke-dasharray="5 4"/>')
+    chart.text(target, 142, "60 s", GOLD, 16, "middle", True)
+    chart.rect(32, 348, 856, 1, GRID)
+    chart.text(32, 381, "Receive timing starts after repair of the earlier size-limit failure.", SOFT, 17)
+    chart.text(32, 409, "Send timing ends at A's verified debit; the recipient confirms credit separately.", SOFT, 17)
+    chart.save("mainnet-timing")
+
+
+def mainnet_send():
+    rows = read("mainnet-send")
+    assert len(rows) == 5
+    chart = Chart(525, "MAINNET   /   21-SAT SEND", "Where the radio bytes went",
+                  "Five measured Ark calls in one Mainnet send. Bars show minimum one-way data-fragment estimates before and after encoding. Counts exclude acknowledgements, TLS splitting, and retries.")
+    chart.text(32, 108, "106 KiB first registration dominates; later changed proof and delivery reuse session history.")
+    left, scale = 335, .78
+    for i,row in enumerate(rows):
+        y = 158+i*62
+        raw,wire = int(row["raw_packets"]),int(row["wire_packets"])
+        before,after = int(row["raw_bytes"]),int(row["wire_bytes"])
+        assert raw == (before+222)//192 and wire == (after+222)//192
+        chart.text(32, y+15, row["call"], INK, 17, bold=True)
+        chart.rect(left, y, raw*scale, 18, GRID)
+        chart.rect(left, y, wire*scale, 18, MINT)
+        chart.text(887, y+15, f"{raw} → {wire} fragments*", MINT, 17, "end", True)
+        chart.text(left, y+39, f"{before:,} → {after:,} B", SOFT, 15)
+    chart.rect(32, 474, 856, 1, GRID)
+    chart.text(32, 503, "* Estimated one-way data fragments. The full confirm-to-debit time was 362 seconds.", SOFT, 16)
+    chart.save("mainnet-send")
+
+
+def mainnet_proofs():
+    rows = read("mainnet-proofs")
+    measured = sum(row["kind"] == "Measured" for row in rows)
+    assert len(rows) == 11 and measured == 6 and [r["kind"] for r in rows] == ["Measured"]*6+["Synthetic"]*5
+    chart = Chart(850, "208-BYTE FRAMES   /   FOUR-PACKET WINDOW", "Large Ark proof traffic",
+                  "Six actual Mainnet radio payloads and five invented proof cases. Packet counts are minimum data-fragment estimates, excluding acknowledgements and retries.")
+    chart.text(32, 108, "Measured in the lab", MINT, 18, bold=True)
+    chart.text(32, 489, "Synthetic byte-exact round trips with the updated codec", GOLD, 18, bold=True)
+    for i,row in enumerate(rows):
+        y = 145+i*57+(i>=measured)*35
+        before,wire = int(row["raw_bytes"]),int(row["wire_bytes"])
+        raw_packets,wire_packets = int(row["raw_packets"]),int(row["wire_packets"])
+        assert raw_packets == (before+222)//192 and wire_packets == (wire+222)//192
+        pct = 100*(1-wire/before)
+        color = MINT if row["kind"]=="Measured" else GOLD
+        chart.text(32,y,row["case"],INK,17,bold=True)
+        chart.text(332,y,f"{before:,} → {wire:,} B",color,17,bold=True)
+        chart.text(598,y,f"{pct:.1f}% smaller",color,17)
+        chart.text(889,y,f"{raw_packets} → {wire_packets} {'packet' if wire_packets == 1 else 'packets'}*",SOFT,16,"end")
+    chart.text(32,822,"* Estimated data fragments for each one-way payload. Payment timing is tracked separately.",SOFT,15)
+    chart.save("mainnet-proofs")
+
+
+def firmware_radio():
+    rows = read("firmware-radio")
+    assert len(rows) == 6
+    old_tag, alpha_tag = "2.7.26.54e0d8d", "2.8.3.65961e2"
+    assert [(r["trial"], r["firmware"]) for r in rows] == [
+        (str(i), tag) for i in range(1, 4) for tag in (old_tag, alpha_tag)]
+    assert [int(r["payload_bytes"]) for r in rows] == [10000, 10000, 10000, 10000, 34684, 34684]
+    chart = Chart(555, "SYNTHETIC   /   TWO PHYSICAL RADIOS", "Meshtastic 2.8.3 Alpha trial",
+                  "One matched bench series used two radios, Medium Fast, 208-byte frames, "
+                  "four-packet window and hybrid TLS. Bars time verified calls after pairing, "
+                  "not payments or wallet operations. Three samples cannot establish a typical speedup.")
+    chart.text(32, 110, "Same payloads and BarkMesh transport  ·  Pairing excluded  ·  No wallet traffic")
+    chart.key(590, 35, "2.7.26", SKY)
+    chart.key(746, 35, "2.8.3", MINT)
+    left, scale = 280, 1.9
+    for i, label in enumerate(("10 KB   /   run 1", "10 KB   /   run 2", "34.7 KB   /   run 3")):
+        old, alpha = rows[2*i:2*i+2]
+        y = 153 + i*110
+        before, after = float(old["elapsed_s"]), float(alpha["elapsed_s"])
+        chart.text(32, y+18, label, INK, 19, bold=True)
+        chart.text(32, y+44, f"Retries  {old['retries']} → {alpha['retries']}", SOFT, 16)
+        for j, (row, color) in enumerate(((old, SKY), (alpha, MINT))):
+            top = y+j*29
+            seconds = float(row["elapsed_s"])
+            chart.rect(left, top, 570, 21, GRID)
+            chart.rect(left, top, seconds*scale, 21, color)
+            chart.text(left+seconds*scale+9, top+17, f"{seconds:.2f} s", INK, 16, bold=True)
+    chart.rect(32, 490, 856, 1, GRID)
+    chart.text(32, 520, "The 34.7 KB call: 267.21 → 227.27 s (15% faster in this trial).", MINT, 19, bold=True)
+    chart.text(32, 543, "Radio conditions vary; firmware impact needs more runs. No LNA AUTO on these boards.", SOFT, 15)
+    chart.save("firmware-radio")
+
+
+def preset_radio():
+    rows = read("preset-radio")
+    assert len(rows) == 6
+    assert [r["preset"] for r in rows] == ["Medium Fast", "Short Turbo"]*3
+    assert [int(r["payload_bytes"]) for r in rows] == [10000]*4+[34684]*2
+    assert all(r["firmware"] == "2.8.3.65961e2" for r in rows)
+    chart = Chart(555, "SYNTHETIC   /   TWO PHYSICAL RADIOS", "Short Turbo baseline",
+                  "One bench series on Meshtastic 2.8.3 Alpha with 208-byte frames, "
+                  "four-packet ACK windows and hybrid TLS. Bars are verified calls after "
+                  "pairing, not payments. Short Turbo has less range than Medium Fast.")
+    chart.text(32, 110, "Same payloads and BarkMesh transport  ·  Pairing excluded  ·  No wallet traffic")
+    chart.key(568, 35, "Medium Fast", SKY)
+    chart.key(758, 35, "Short Turbo", MINT)
+    left, scale = 280, 1.9
+    for i, label in enumerate(("10 KB   /   run 1", "10 KB   /   run 2", "34.7 KB   /   run 3")):
+        medium, turbo = rows[2*i:2*i+2]
+        y = 153+i*110
+        chart.text(32, y+18, label, INK, 19, bold=True)
+        chart.text(32, y+44, "Zero retries on both presets", SOFT, 16)
+        for j, (row, color) in enumerate(((medium, SKY), (turbo, MINT))):
+            top = y+j*29
+            seconds = float(row["elapsed_s"])
+            chart.rect(left, top, 570, 21, GRID)
+            chart.rect(left, top, seconds*scale, 21, color)
+            chart.text(left+seconds*scale+9, top+17, f"{seconds:.2f} s", INK, 16, bold=True)
+    chart.rect(32, 490, 856, 1, GRID)
+    chart.text(32, 520, "The 34.7 KB call: 227.27 → 44.64 s (5.1× faster in this trial).", MINT, 19, bold=True)
+    chart.text(32, 543, "Packet counts were unchanged; the speedup came from the radio preset.", SOFT, 15)
+    chart.save("preset-radio")
+
+
+def phase1_radio():
+    rows = read("phase1-radio")
+    trials = ("baseline", "w8", "w12", "w16-repeat", "w12-219")
+    assert all(row["status"] == "verified" and row["firmware"] == "2.8.3.65961e2"
+               and row["preset"] == "Short Turbo" for row in rows)
+    assert [(row["trial"], row["direction"]) for row in rows if row["trial"] in trials] == [
+        (trial, direction) for trial in trials for direction in ("A to B", "B to A")]
+    chart = Chart(700, "SYNTHETIC   /   TWO PHYSICAL RADIOS", "Phase 1 radio stack",
+                  "One close-range pair of exact-byte verified calls per setting on Meshtastic "
+                  "2.8.3 Alpha. Full 16-byte handshake headers and pinned hybrid TLS are retained. "
+                  "Bars exclude pairing and wallet operations; individual trials vary.")
+    chart.text(32, 110, "34.7 KB A → B request   ·   39.5 KB B → A reply   ·   Pairing excluded")
+    chart.key(604, 35, "A → B", MINT)
+    chart.key(759, 35, "B → A", SKY)
+    selected = {trial: [row for row in rows if row["trial"] == trial] for trial in trials}
+    labels = ("208 B · window 4", "216 B · window 8", "216 B · window 12",
+              "216 B · window 16", "219 B · window 12")
+    for i, (trial, label) in enumerate(zip(trials, labels)):
+        y = 143+i*98
+        a, b = selected[trial]
+        chart.text(32, y+19, label, INK, 19, bold=True)
+        chart.text(32, y+42, f"{a['pair_retries']} pair retries" +
+                   (" · slim header" if trial != "baseline" else " · full header"), SOFT, 15)
+        for j, (row, color) in enumerate(((a, MINT), (b, SKY))):
+            top = y+j*29
+            seconds = float(row["elapsed_s"])
+            chart.rect(310, top, 530, 21, GRID)
+            chart.rect(310, top, seconds*9, 21, color)
+            chart.text(310+seconds*9+9, top+17, f"{seconds:.2f} s", INK, 16, bold=True)
+    chart.rect(32, 642, 856, 1, GRID)
+    chart.text(32, 669, "Window 12 finished both directions with zero retries in this sweep.", MINT, 18, bold=True)
+    chart.text(32, 690, "A 219-byte repeat had 1 retry; zero hop gave no clear speed gain.", SOFT, 15)
+    chart.save("phase1-radio")
+
+
+def december22():
+    payments = read("signet-2026-12-22")
+    assert [(x["rail"],x["direction"]) for x in payments] == [
+        (rail,d) for rail in ("Ark","Lightning") for d in ("receive","send")]
+    rows = read("proof-radio-2026-12-22")
+    chart = Chart(656, "SIGNET   /   SHORT TURBO", "500 sats each way over two radios",
+                  "Ark and Lightning payment times on Signet, followed by separate synthetic proof transfers.")
+    chart.text(888,34,"22 DEC 2026",SOFT,16,"end",True)
+    chart.text(32,110,"Receive from wakeup   ·   Send from submission   ·   One observation each",SOFT,17)
+    for i,p in enumerate(payments):
+        y = 151 + i*40
+        seconds = float(p["seconds"])
+        title = p["rail"]+" "+p["direction"]
+        chart.text(32,y,title,INK,17)
+        width = seconds*10
+        chart.rect(227,y-15,width,17,MINT if i<2 else SKY)
+        label = f"{seconds:.2f} s" if i<2 else f"~{seconds:.0f} s"
+        chart.text(238+width,y,label,INK,17,bold=True)
+    chart.text(32,312,"Lightning send settled on a fallback check. Ark send ends at local debit.",SOFT,16)
+    chart.rect(32,339,856,1,GRID)
+    chart.text(32,381,"Synthetic proof transfers on the same radios",INK,24,bold=True)
+    for x,label in [(32,"Pattern"),(470,"Reply fragments"),(686,"Verified transfer"),(886,"Time saved")]:
+        chart.text(x,417,label,SOFT,16,"start" if x==32 else "end",True)
+    for i,title in enumerate(("Large source","Reordered blocks","7 KiB new data","Single-byte edits")):
+        before,after = rows[2*i:2*i+2]
+        assert before["pattern"]==after["pattern"] and [before["version"],after["version"]]==["original","revised"]
+        y = 454+i*36
+        a,b = (float(row["seconds"]) for row in (before,after))
+        chart.text(32,y,title,INK,17)
+        chart.text(470,y,before["fragments"]+" → "+after["fragments"],INK,18,"end")
+        chart.text(686,y,f"{a:.2f} → {b:.2f} s",INK,18,"end")
+        chart.text(886,y,f"{1-b/a:.1%}",MINT if b<a else GOLD,18,"end",True)
+    chart.text(32,606,"Original → revised encoder   ·   One exchange each   ·   Pairing excluded",SOFT,16)
+    chart.text(32,632,"The synthetic tests used no wallets. Radio timing can vary between runs.",SOFT,16)
+    chart.save("signet-2026-12-22")
+
+
+def chain_scan():
+    name = "chain-scan-2026-12-22"
+    rows = read(name)
+    assert len(rows) == 3 and all(int(r["retries"]) == int(r["reconnects"]) == 0 for r in rows)
+    sizes = [int(r["block_request_bytes"])+int(r["block_reply_bytes"]) for r in rows]
+    assert sizes[1] == sizes[2] < sizes[0]
+    chart = Chart(425, "SIGNET   /   TWO RADIOS", "Checking recent blocks over the mesh",
+                  "Application bytes for one block list lookup, with full wallet scan times in a separate column.")
+    chart.text(888,34,"22 DEC 2026",SOFT,16,"end",True)
+    chart.text(32,117,"Station B checked Esplora over Tor on all three scans.",SOFT,18)
+    chart.text(174,166,"Recent blocks · request + reply",SKY,17,bold=True)
+    chart.text(884,166,"Full scan time",SOFT,17,"end",True)
+    for i,(row,size) in enumerate(zip(rows,sizes)):
+        y = 211 + i*48
+        width = 401*size/sizes[0]
+        chart.text(32,y,row["scan"],INK,18,bold=True)
+        chart.rect(174,y-17,width,20,SKY if not i else MINT)
+        chart.text(186+width,y,f"{size:,} B",INK,18,bold=True)
+        chart.text(884,y,row["seconds"]+" s",INK,19,"end",True)
+    chart.rect(32,331,856,1,GRID)
+    chart.text(32,365,f"{1-sizes[1]/sizes[0]:.1%} fewer application bytes on each unchanged lookup.",MINT,20,bold=True)
+    chart.text(32,398,"Full scans included other reads. No retries or reconnects were recorded.",SOFT,17)
+    chart.save(name)
+
+
+def slim_ack():
+    name = "slim-ack-2026-12-22"
+    rows = read(name)
+    assert all(r["retries_to_date"] == "0" for r in rows)
+    groups = [[r for r in rows if r["mode"] == mode] for mode in ("separate", "bundle")]
+    assert len(groups[0]) == len(groups[1]) == 80
+    packets = [sum(4-int(r["bundled_acks"]) for r in group) for group in groups]
+    chart = Chart(352, "SHORT TURBO   /   TWO RADIOS", "A short reply can carry the acknowledgement",
+                  "Median synthetic round trips for a mailbox notice or chat message and a test receipt.")
+    chart.key(32, 118, "Separate ACK", SKY)
+    chart.key(262, 118, "Bundling enabled", MINT)
+    chart.text(888, 118, "22 DEC 2026", SOFT, 16, "end", True)
+    for i, (kind, label) in enumerate((("watch","Mailbox notice"), ("chat","Chat message"))):
+        chart.text(32, 179+i*72, label, INK, 19, bold=True)
+        for j, group in enumerate(groups):
+            ms = median(float(r["turn_ms"]) for r in group if r["kind"] == kind)
+            y = 146+i*72+j*28
+            chart.rect(224, y, ms*1.65, 19, (SKY, MINT)[j])
+            chart.text(236+ms*1.65, y+16, f"{ms:.0f} ms", INK, 18, bold=True)
+    chart.text(32, 302, f"{packets[0]} → {packets[1]} packets across 80 exchanges per mode. Zero retries.", MINT, 19, bold=True)
+    chart.text(32, 332, "Median round trips with synthetic messages. Wallet processing and Tor were excluded.", SOFT, 17)
+    chart.save(name)
+
+
+def chained_ack():
+    name = "chain-ack-2026-12-23"
+    data = [row for row in read(name) if row["link"] == "radio" and row["trial"] == "guarded"]
+    assert len(data) == 48 and all(row["match"] == "1" for row in data)
+    chart = Chart(438, "SHORT TURBO   /   TWO RADIOS   /   192 SYNTHETIC CALLS",
+                  "Four calls on one warm connection",
+                  "Median time to the fourth reply and transmissions per batch, by reply delay.")
+    chart.key(32, 121, "Previous", SKY)
+    chart.key(185, 121, "Chained ACKs", MINT)
+    chart.text(882, 121, "Median packets", INK, 17, "end", True)
+    scale = 430 / max(median(float(r["four_calls_ms"]) for r in data
+                             if r["reply"] == mode and r["chaining"] == flag)
+                      for mode in ("fast", "mixed", "slow") for flag in "01")
+    for i, (mode, label) in enumerate((("fast", "Immediate"), ("mixed", "Mixed"), ("slow", "Delayed"))):
+        chart.text(32, 178 + 75*i, label, INK, 19, bold=True)
+        for j, color in enumerate((SKY, MINT)):
+            group = [r for r in data if r["reply"] == mode and r["chaining"] == str(j)]
+            assert {int(r["batch"]) for r in group} == set(range(1, 9))
+            ms = median(float(r["four_calls_ms"]) for r in group)
+            packets = median(int(r["tx"]) for r in group)
+            y = 147 + 75*i + 28*j
+            chart.rect(180, y, ms*scale, 19, color)
+            chart.text(192 + ms*scale, y+16, f"{ms/1000:.2f} s", INK, 18, bold=True)
+            chart.text(842, y+16, f"{packets:g}", color, 19, "end", True)
+    chart.text(32, 386, "Eight paired batches per row. Mixed adds 35 ms to alternate replies.", SOFT, 17)
+    chart.text(32, 413, "Delayed adds 35 ms to every reply. These times exclude Ark, Tor and wallet checks.", SOFT, 17)
+    chart.save(name)
+
+
+def mailbox_gaps():
+    name = "mailbox-gaps-2026-12-23"
+    rows = read(name)
+    chart = Chart(370, "SHORT TURBO   /   SYNTHETIC MAILBOX REPLIES",
+                  "How many data fragments crossed the radio?",
+                  "Reply data only. Two generated examples with scattered matches in cached proofs.")
+    chart.key(32, 120, "Example 1", SKY)
+    chart.key(215, 120, "Example 2", MINT)
+    for i, (encoder, label) in enumerate((("base", "Previous"), ("spacing", "Closer spacing"),
+                                           ("gaps", "Plus gap search"))):
+        chart.text(32, 177+70*i, label, INK, 18, bold=True)
+        for j, color in enumerate((SKY, MINT)):
+            values = {int(row["reply_fragments"]) for row in rows
+                      if row["encoder"] == encoder and row["example"] == str(j+1)}
+            count, = values
+            y = 147+70*i+27*j
+            chart.rect(222, y, count*9.6, 19, color)
+            chart.text(235+count*9.6, y+16, count, INK, 18, bold=True)
+    chart.text(32, 354, "Counts exclude requests, acknowledgements and retries. See the table for all transmissions.", SOFT, 16)
+    chart.save(name)
+
+
+def transport():
+    name = "transport-2026-12-23"
+    data = {r["mode"]: r for r in read(name) if r["phase"] == "holdout" and r["group"] == "all"}
+    assert len(data) == 22 and {r["cases"] for r in data.values()} == {"55157760"}
+    chart = Chart(375, "SIMULATED   /   55,157,760 CASES PER POLICY",
+                  "Faster retries left more transfers unfinished",
+                  "Share of held-out cases completed within 60 seconds, later or never.")
+    chart.key(32, 120, "Within 60 s", MINT)
+    chart.key(242, 120, "Later", SKY)
+    chart.key(396, 120, "Unfinished", GOLD)
+    chart.text(886, 120, "Total completed", INK, 17, "end", True)
+    for i, (mode, label) in enumerate((("current", "Current 16/12"), ("w15", "Fixed 15/15"),
+                                      ("step", "Adaptive steps"), ("w16-probe", "16/16 early probes"))):
+        y = 149+i*44
+        row = data[mode]
+        ok, fast = float(row["success_pct"]), float(row["within_60s_pct"])
+        assert 0 < fast < ok < 100
+        chart.text(32, y+18, label, INK, 17, bold=True)
+        chart.rect(232, y, fast*5.2, 24, MINT)
+        chart.rect(232+fast*5.2, y, (ok-fast)*5.2, 24, SKY)
+        chart.rect(232+ok*5.2, y, (100-ok)*5.2, 24, GOLD)
+        chart.text(244, y+18, f"{fast:.2f}%", "#102637", 16, bold=True)
+        chart.text(886, y+19, f"{ok:.3f}%", INK, 19, "end", True)
+    chart.text(32, 350, "Stress cases include outages, queue pressure, jitter and loss. Timing ends at the last ACK.", SOFT, 17)
+    chart.save(name)
+
+
+def native_match():
+    name = "native-match-2026-12-23"
+    rows = {r["variant"]: r for r in read(name)}
+    chart = Chart(390, "OFFLINE  /  MAILBOX ENCODING  /  DECEMBER 23, 2026",
+                  "CPU time per synthetic reply",
+                  "The portable C and AVX2 matchers both reduced CPU time by about 64% "
+                  "with identical encoded bytes. Each zlib-ng variant added 16 fragments in total.")
+    chart.text(32, 115, "Range matcher + codec", SOFT, 16)
+    chart.text(296, 115, "Mean CPU time", SOFT, 16)
+    chart.text(886, 115, "Total fragments", SOFT, 16, "end")
+    labels = [("base", "Python + zlib"), ("portable", "Portable C + zlib"),
+              ("auto", "C with AVX2 + zlib"), ("ng", "Python + zlib-ng"),
+              ("auto_ng", "C with AVX2 + zlib-ng")]
+    scale = 325 / max(float(r["mean_cpu_ms"]) for r in rows.values())
+    for i, (mode, label) in enumerate(labels):
+        row = rows[mode]
+        cpu = float(row["mean_cpu_ms"])
+        color = GOLD if int(row["more_fragments"]) else SKY if mode == "base" else MINT
+        y = 132 + 42 * i
+        chart.text(32, y+19, label, INK)
+        chart.rect(296, y, cpu * scale, 24, color)
+        chart.text(308+cpu*scale, y+19, f"{cpu:.2f} ms", INK, 17, bold=True)
+        chart.text(886, y+19, f'{int(row["data_fragments"]):,}', color, 18, "end", True)
+    count = int(rows["base"]["replies"])
+    chart.text(32, 366, f"{count:,} replies per variant. Fragment counts are estimates. No radio or wallet was used.", SOFT, 17)
+    chart.save(name)
+
+
+def short_turbo():
+    name = "short-turbo-2026-12-23"
+    cases = read(name)
+    cold, = [r for r in cases if r["case"] == "receive-cold"]
+    warm = [r for r in cases if r["case"].startswith("receive-warm")]
+    assert len(warm) == 3 and len({r["raw_reply_bytes"] for r in [cold, *warm]}) == 1
+    chart = Chart(364, "SHORT TURBO   /   TWO RADIOS   /   SYNTHETIC MAILBOX",
+                  "How much does shared history help?",
+                  "One cold request compared with three warm requests. "
+                  "Timing ends when Station A reconstructs the reply.")
+    chart.text(32, 118, "Shared bytes", size=16)
+    chart.text(216, 118, "Reply fragments", size=16)
+    chart.text(880, 118, "Round trip", size=16, anchor="end")
+    for i, (row, label) in enumerate(zip([cold, *warm], ["None"] + ["28,000"] * len(warm))):
+        y, color = 134 + i*43, MINT if i else GOLD
+        count = int(row["b_data_fragments"])
+        width = 460 * count / int(cold["b_data_fragments"])
+        chart.text(32, y+19, label, INK)
+        chart.rect(216, y, width, 24, color)
+        chart.text(228+width, y+19, count, color, 18, bold=True)
+        chart.text(880, y+19, f'{float(row["round_trip_ms"])/1000:.2f} s', INK, 18, "end", True)
+    chart.text(32, 334, "Generated replies. Excludes pairing, Internet requests and wallet verification.", size=17)
+    chart.save(name)
+
+
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--check"]):
         raise SystemExit("Usage: python3 docs/results/charts.py [--check]")
+    radio_bench()
     evolution()
     payments()
     renewal_payments()
     mailbox()
     pairing()
+    mainnet_timing()
+    mainnet_send()
+    mainnet_proofs()
+    firmware_radio()
+    preset_radio()
+    phase1_radio()
+    december22()
+    chain_scan()
+    slim_ack()
+    chained_ack()
+    mailbox_gaps()
+    native_match()
+    short_turbo()
+    transport()

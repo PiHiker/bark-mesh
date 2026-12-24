@@ -1,0 +1,5 @@
+rail,direction,sats,fee_sats,start,end,seconds,precision,settlement
+Ark,receive,500,0,mailbox wake,verified credit,5.353,milliseconds,automatic
+Ark,send,500,0,confirmed submission,verified local debit,7.901,milliseconds,automatic
+Lightning,receive,500,0,Lightning wake,Bark settled,28,approximate seconds,automatic
+Lightning,send,500,20,confirmed submission,Bark paid,51,approximate seconds,automatic fallback

@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="364" viewBox="0 0 920 364" role="img" aria-labelledby="title desc">
+<title id="title">How much does shared history help?</title>
+<desc id="desc">One cold request compared with three warm requests. Timing ends when Station A reconstructs the reply.</desc>
+<rect width="920" height="364" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   TWO RADIOS   /   SYNTHETIC MAILBOX</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How much does shared history help?</text>
+<text x="32" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Shared bytes</text>
+<text x="216" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Reply fragments</text>
+<text x="880" y="118" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">Round trip</text>
+<text x="32" y="153" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">None</text>
+<rect x="216" y="134" width="460.00" height="24.00" rx="3" fill="#ffc775"/>
+<text x="688" y="153" fill="#ffc775" font-size="18" font-weight="700" text-anchor="start">141</text>
+<text x="880" y="153" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">26.70 s</text>
+<text x="32" y="196" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
+<rect x="216" y="177" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
+<text x="254.099" y="196" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
+<text x="880" y="196" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.21 s</text>
+<text x="32" y="239" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
+<rect x="216" y="220" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
+<text x="254.099" y="239" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
+<text x="880" y="239" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.29 s</text>
+<text x="32" y="282" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">28,000</text>
+<rect x="216" y="263" width="26.10" height="24.00" rx="3" fill="#73e5c1"/>
+<text x="254.099" y="282" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">8</text>
+<text x="880" y="282" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">2.39 s</text>
+<text x="32" y="334" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Generated replies. Excludes pairing, Internet requests and wallet verification.</text>
+</g>
+</svg>

@@ -1,0 +1,3 @@
+direction,request_bytes,reply_bytes,elapsed_s,retries,tx_packets,rx_packets,setup_s
+A to B,34684,32,37.67,0,184,47,4.00
+B to A,32,39525,51.29,0,53,208,4.00

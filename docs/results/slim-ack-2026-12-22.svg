@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="352" viewBox="0 0 920 352" role="img" aria-labelledby="title desc">
+<title id="title">A short reply can carry the acknowledgement</title>
+<desc id="desc">Median synthetic round trips for a mailbox notice or chat message and a test receipt.</desc>
+<rect width="920" height="352" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   TWO RADIOS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">A short reply can carry the acknowledgement</text>
+<rect x="32" y="104" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="54" y="118" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Separate ACK</text>
+<rect x="262" y="104" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="284" y="118" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Bundling enabled</text>
+<text x="888" y="118" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">22 DEC 2026</text>
+<text x="32" y="179" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Mailbox notice</text>
+<rect x="224" y="146" width="485.85" height="19.00" rx="3" fill="#85caff"/>
+<text x="721.848" y="162" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">294 ms</text>
+<rect x="224" y="174" width="353.94" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="589.941" y="190" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">215 ms</text>
+<text x="32" y="251" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Chat message</text>
+<rect x="224" y="218" width="533.80" height="19.00" rx="3" fill="#85caff"/>
+<text x="769.796" y="234" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">324 ms</text>
+<rect x="224" y="246" width="366.03" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="602.033" y="262" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">222 ms</text>
+<text x="32" y="302" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="start">320 → 241 packets across 80 exchanges per mode. Zero retries.</text>
+<text x="32" y="332" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Median round trips with synthetic messages. Wallet processing and Tor were excluded.</text>
+</g>
+</svg>

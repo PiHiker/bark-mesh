@@ -1,0 +1,5 @@
+case,request_bytes,reply_bytes,request_packets,reply_packets,retransmissions,transmissions,elapsed_s
+reg-prior,203,0,2,1,0,4,2.74
+reg-split,160,0,1,1,0,3,2.3
+mail-compact,161,1059,1,6,0,10,9.77
+mail-prior,161,9286,1,49,0,64,73.38

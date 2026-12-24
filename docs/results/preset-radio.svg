@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="555" viewBox="0 0 920 555" role="img" aria-labelledby="title desc">
+<title id="title">Short Turbo baseline</title>
+<desc id="desc">One bench series on Meshtastic 2.8.3 Alpha with 208-byte frames, four-packet ACK windows and hybrid TLS. Bars are verified calls after pairing, not payments. Short Turbo has less range than Medium Fast.</desc>
+<rect width="920" height="555" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SYNTHETIC   /   TWO PHYSICAL RADIOS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Short Turbo baseline</text>
+<text x="32" y="110" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Same payloads and BarkMesh transport  ·  Pairing excluded  ·  No wallet traffic</text>
+<rect x="568" y="21" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="590" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Medium Fast</text>
+<rect x="758" y="21" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="780" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Short Turbo</text>
+<text x="32" y="171" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">10 KB   /   run 1</text>
+<text x="32" y="197" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Zero retries on both presets</text>
+<rect x="280" y="153" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="153" width="110.73" height="21.00" rx="3" fill="#85caff"/>
+<text x="399.732" y="170" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">58.28 s</text>
+<rect x="280" y="182" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="182" width="19.23" height="21.00" rx="3" fill="#73e5c1"/>
+<text x="308.228" y="199" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">10.12 s</text>
+<text x="32" y="281" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">10 KB   /   run 2</text>
+<text x="32" y="307" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Zero retries on both presets</text>
+<rect x="280" y="263" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="263" width="120.38" height="21.00" rx="3" fill="#85caff"/>
+<text x="409.384" y="280" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">63.36 s</text>
+<rect x="280" y="292" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="292" width="18.03" height="21.00" rx="3" fill="#73e5c1"/>
+<text x="307.031" y="309" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">9.49 s</text>
+<text x="32" y="391" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">34.7 KB   /   run 3</text>
+<text x="32" y="417" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Zero retries on both presets</text>
+<rect x="280" y="373" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="373" width="431.81" height="21.00" rx="3" fill="#85caff"/>
+<text x="720.813" y="390" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">227.27 s</text>
+<rect x="280" y="402" width="570.00" height="21.00" rx="3" fill="#325166"/>
+<rect x="280" y="402" width="84.82" height="21.00" rx="3" fill="#73e5c1"/>
+<text x="373.816" y="419" fill="#f2fafc" font-size="16" font-weight="700" text-anchor="start">44.64 s</text>
+<rect x="32" y="490" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="520" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="start">The 34.7 KB call: 227.27 → 44.64 s (5.1× faster in this trial).</text>
+<text x="32" y="543" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">Packet counts were unchanged; the speedup came from the radio preset.</text>
+</g>
+</svg>

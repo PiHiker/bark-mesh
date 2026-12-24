@@ -1,0 +1,6 @@
+policy,condition,requests,delivered,confirmed,suppressed,clean_tx_frames,clean_tx_bytes
+five,clean,4,4,4,0,16,408
+single_extra,clean,4,4,4,0,16,408
+five,ack_loss,1,1,0,5,,
+single_extra,ack_loss,1,1,1,5,,
+single_extra,fragment_gap,1,1,1,5,,

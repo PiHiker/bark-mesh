@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="375" viewBox="0 0 920 375" role="img" aria-labelledby="title desc">
+<title id="title">Faster retries left more transfers unfinished</title>
+<desc id="desc">Share of held-out cases completed within 60 seconds, later or never.</desc>
+<rect width="920" height="375" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SIMULATED   /   55,157,760 CASES PER POLICY</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Faster retries left more transfers unfinished</text>
+<rect x="32" y="106" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="54" y="120" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Within 60 s</text>
+<rect x="242" y="106" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="264" y="120" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Later</text>
+<rect x="396" y="106" width="14.00" height="14.00" rx="3" fill="#ffc775"/>
+<text x="418" y="120" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Unfinished</text>
+<text x="886" y="120" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">Total completed</text>
+<text x="32" y="167" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Current 16/12</text>
+<rect x="232" y="149" width="366.49" height="24.00" rx="3" fill="#73e5c1"/>
+<rect x="598.49" y="149" width="90.92" height="24.00" rx="3" fill="#85caff"/>
+<rect x="689.413" y="149" width="62.59" height="24.00" rx="3" fill="#ffc775"/>
+<text x="244" y="167" fill="#102637" font-size="16" font-weight="700" text-anchor="start">70.48%</text>
+<text x="886" y="168" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">87.964%</text>
+<text x="32" y="211" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Fixed 15/15</text>
+<rect x="232" y="193" width="369.11" height="24.00" rx="3" fill="#73e5c1"/>
+<rect x="601.108" y="193" width="88.42" height="24.00" rx="3" fill="#85caff"/>
+<rect x="689.527" y="193" width="62.47" height="24.00" rx="3" fill="#ffc775"/>
+<text x="244" y="211" fill="#102637" font-size="16" font-weight="700" text-anchor="start">70.98%</text>
+<text x="886" y="212" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">87.986%</text>
+<text x="32" y="255" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Adaptive steps</text>
+<rect x="232" y="237" width="361.50" height="24.00" rx="3" fill="#73e5c1"/>
+<rect x="593.497" y="237" width="96.50" height="24.00" rx="3" fill="#85caff"/>
+<rect x="690.002" y="237" width="62.00" height="24.00" rx="3" fill="#ffc775"/>
+<text x="244" y="255" fill="#102637" font-size="16" font-weight="700" text-anchor="start">69.52%</text>
+<text x="886" y="256" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">88.077%</text>
+<text x="32" y="299" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">16/16 early probes</text>
+<rect x="232" y="281" width="417.28" height="24.00" rx="3" fill="#73e5c1"/>
+<rect x="649.281" y="281" width="15.91" height="24.00" rx="3" fill="#85caff"/>
+<rect x="665.186" y="281" width="86.81" height="24.00" rx="3" fill="#ffc775"/>
+<text x="244" y="299" fill="#102637" font-size="16" font-weight="700" text-anchor="start">80.25%</text>
+<text x="886" y="300" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">83.305%</text>
+<text x="32" y="350" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Stress cases include outages, queue pressure, jitter and loss. Timing ends at the last ACK.</text>
+</g>
+</svg>

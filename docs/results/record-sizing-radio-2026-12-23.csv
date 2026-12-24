@@ -1,0 +1,5 @@
+order,sizing,a_data,b_data,acks,total_frames,total_bytes,retries,turn_ms
+0,adaptive,9,13,3,25,4457,0,3885
+1,fixed,8,12,2,22,4389,0,3494
+2,fixed,8,12,2,22,4389,0,3923
+3,adaptive,9,13,4,26,4465,0,4735

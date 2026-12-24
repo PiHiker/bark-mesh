@@ -1,0 +1,9 @@
+pattern,version,synthetic_seed,wire_bytes,estimated_fragments,fragments,station_a_tx_packets,station_a_rx_packets,seconds,encode_cpu_ms
+large,original,500009,22514,107,108,11,109,18.261,38.16
+large,revised,500009,5879,29,29,5,30,6.818,60.8
+reorder,original,80004,8061,39,39,5,40,8.478,88.56
+reorder,revised,80004,2225,11,11,2,12,2.457,98.01
+tail,original,80000,7194,35,35,4,36,7.741,81.62
+tail,revised,80000,7194,35,35,4,36,8.026,86.37
+striped,original,80018,21303,102,103,12,104,22.661,92.44
+striped,revised,80018,9837,47,47,5,48,10.305,104.15

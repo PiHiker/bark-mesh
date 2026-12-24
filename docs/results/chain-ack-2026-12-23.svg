@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="438" viewBox="0 0 920 438" role="img" aria-labelledby="title desc">
+<title id="title">Four calls on one warm connection</title>
+<desc id="desc">Median time to the fourth reply and transmissions per batch, by reply delay.</desc>
+<rect width="920" height="438" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   TWO RADIOS   /   192 SYNTHETIC CALLS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Four calls on one warm connection</text>
+<rect x="32" y="107" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="54" y="121" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Previous</text>
+<rect x="185" y="107" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="207" y="121" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Chained ACKs</text>
+<text x="882" y="121" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="end">Median packets</text>
+<text x="32" y="178" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Immediate</text>
+<rect x="180" y="147" width="395.27" height="19.00" rx="3" fill="#85caff"/>
+<text x="587.274" y="163" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.49 s</text>
+<text x="842" y="163" fill="#85caff" font-size="19" font-weight="700" text-anchor="end">12</text>
+<rect x="180" y="175" width="337.40" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="529.402" y="191" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.27 s</text>
+<text x="842" y="191" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="end">9</text>
+<text x="32" y="253" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Mixed</text>
+<rect x="180" y="222" width="430.00" height="19.00" rx="3" fill="#85caff"/>
+<text x="622" y="238" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.62 s</text>
+<text x="842" y="238" fill="#85caff" font-size="19" font-weight="700" text-anchor="end">13</text>
+<rect x="180" y="250" width="412.43" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="604.427" y="266" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.55 s</text>
+<text x="842" y="266" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="end">12</text>
+<text x="32" y="328" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Delayed</text>
+<rect x="180" y="297" width="409.53" height="19.00" rx="3" fill="#85caff"/>
+<text x="601.528" y="313" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.54 s</text>
+<text x="842" y="313" fill="#85caff" font-size="19" font-weight="700" text-anchor="end">13</text>
+<rect x="180" y="325" width="423.04" height="19.00" rx="3" fill="#73e5c1"/>
+<text x="615.037" y="341" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">1.59 s</text>
+<text x="842" y="341" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="end">13</text>
+<text x="32" y="386" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Eight paired batches per row. Mixed adds 35 ms to alternate replies.</text>
+<text x="32" y="413" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Delayed adds 35 ms to every reply. These times exclude Ark, Tor and wallet checks.</text>
+</g>
+</svg>

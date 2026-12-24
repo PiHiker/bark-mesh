@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="612" viewBox="0 0 920 612" role="img" aria-labelledby="title desc">
+<title id="title">Signet payments over Meshtastic</title>
+<desc id="desc">A sent 11 test sats in 24 seconds and received 11 in 22. In a separate synthetic test, a mailbox reply fell from 49 data packets to 6 with compact encoding.</desc>
+<rect width="920" height="612" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">TWO PHYSICAL RADIOS   /   MEDIUM FAST</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Signet payments over Meshtastic</text>
+<text x="888" y="34" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">21 DEC 2026</text>
+<text x="32" y="108" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">11 test sats each way   ·   Both balances verified   ·   Zero retries   ·   Pairing excluded</text>
+<text x="155" y="150" fill="#b7ceda" font-size="17" font-weight="700" text-anchor="start">From offer</text>
+<text x="888" y="150" fill="#b7ceda" font-size="17" font-weight="700" text-anchor="end">From submission</text>
+<text x="635" y="150" fill="#ffc775" font-size="17" font-weight="700" text-anchor="middle">60 s target</text>
+<text x="32" y="188" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="start">A → B</text>
+<rect x="155" y="167" width="480.00" height="26.00" rx="3" fill="#325166"/>
+<rect x="155" y="167" width="192.00" height="26.00" rx="3" fill="#73e5c1"/>
+<text x="359" y="187" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">24 s</text>
+<text x="888" y="188" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="end">21 s</text>
+<text x="32" y="241" fill="#85caff" font-size="21" font-weight="700" text-anchor="start">B → A</text>
+<rect x="155" y="220" width="480.00" height="26.00" rx="3" fill="#325166"/>
+<rect x="155" y="220" width="176.00" height="26.00" rx="3" fill="#85caff"/>
+<text x="343" y="240" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">22 s</text>
+<text x="888" y="241" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="end">19 s</text>
+<path d="M635 160V255" stroke="#ffc775" stroke-width="2" stroke-dasharray="5 4"/>
+<rect x="32" y="276" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="312" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SEPARATE TEST   /   FOUR SYNTHETIC MESSAGES</text>
+<text x="32" y="353" fill="#f2fafc" font-size="28" font-weight="700" text-anchor="start">Mailbox reply used 88% fewer data packets</text>
+<text x="32" y="382" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Both stations had matching history. A verified the same four messages with each encoding.</text>
+<text x="155" y="422" fill="#b7ceda" font-size="17" font-weight="700" text-anchor="start">One block per reply data packet</text>
+<text x="737" y="422" fill="#b7ceda" font-size="17" font-weight="700" text-anchor="end">Payload</text>
+<text x="888" y="422" fill="#b7ceda" font-size="17" font-weight="700" text-anchor="end">Round trip</text>
+<text x="32" y="459" fill="#85caff" font-size="19" font-weight="700" text-anchor="start">Previous</text>
+<rect x="155" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="164" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="173" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="182" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="191" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="200" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="209" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="218" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="227" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="236" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="245" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="254" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="263" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="272" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="281" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="290" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="299" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="308" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="317" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="326" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="335" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="344" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="353" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="362" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="371" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="380" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="389" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="398" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="407" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="416" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="425" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="434" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="443" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="452" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="461" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="470" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="479" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="488" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="497" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="506" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="515" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="524" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="533" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="542" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="551" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="560" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="569" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="578" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<rect x="587" y="440" width="7.00" height="23.00" rx="1" fill="#85caff"/>
+<text x="605" y="459" fill="#85caff" font-size="20" font-weight="700" text-anchor="start">49</text>
+<text x="737" y="459" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">9,286 B</text>
+<text x="888" y="459" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">73.38 s</text>
+<text x="32" y="507" fill="#73e5c1" font-size="19" font-weight="700" text-anchor="start">Compact</text>
+<rect x="155" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<rect x="164" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<rect x="173" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<rect x="182" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<rect x="191" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<rect x="200" y="488" width="7.00" height="23.00" rx="1" fill="#73e5c1"/>
+<text x="218" y="507" fill="#73e5c1" font-size="20" font-weight="700" text-anchor="start">6</text>
+<text x="737" y="507" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">1,059 B</text>
+<text x="888" y="507" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="end">9.77 s</text>
+<text x="32" y="548" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="start">Round trips cover one mailbox read. Packet counts exclude requests and acknowledgements.</text>
+<rect x="32" y="564" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="594" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Registration with split DEFLATE</text>
+<text x="888" y="594" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="end">203 → 160 B     ·     Request packets   2 → 1</text>
+</g>
+</svg>

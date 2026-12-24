@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="850" viewBox="0 0 920 850" role="img" aria-labelledby="title desc">
+<title id="title">Large Ark proof traffic</title>
+<desc id="desc">Six actual Mainnet radio payloads and five invented proof cases. Packet counts are minimum data-fragment estimates, excluding acknowledgements and retries.</desc>
+<rect width="920" height="850" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">208-BYTE FRAMES   /   FOUR-PACKET WINDOW</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Large Ark proof traffic</text>
+<text x="32" y="108" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">Measured in the lab</text>
+<text x="32" y="489" fill="#ffc775" font-size="18" font-weight="700" text-anchor="start">Synthetic byte-exact round trips with the updated codec</text>
+<text x="32" y="145" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Initial inbox proof</text>
+<text x="332" y="145" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">96,470 → 29,951 B</text>
+<text x="598" y="145" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">69.0% smaller</text>
+<text x="889" y="145" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">503 → 157 packets*</text>
+<text x="32" y="202" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">First output registration</text>
+<text x="332" y="202" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">96,466 → 30,067 B</text>
+<text x="598" y="202" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">68.8% smaller</text>
+<text x="889" y="202" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">503 → 157 packets*</text>
+<text x="32" y="259" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Return output registration</text>
+<text x="332" y="259" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">96,466 → 28,692 B</text>
+<text x="598" y="259" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">70.3% smaller</text>
+<text x="889" y="259" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">503 → 150 packets*</text>
+<text x="32" y="316" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Warm output registration</text>
+<text x="332" y="316" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">96,466 → 2,412 B</text>
+<text x="598" y="316" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">97.5% smaller</text>
+<text x="889" y="316" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">503 → 13 packets*</text>
+<text x="32" y="373" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Second inbox proof</text>
+<text x="332" y="373" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">138,356 → 39,525 B</text>
+<text x="598" y="373" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">71.4% smaller</text>
+<text x="889" y="373" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">721 → 207 packets*</text>
+<text x="32" y="430" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Second output registration</text>
+<text x="332" y="430" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">138,352 → 57 B</text>
+<text x="598" y="430" fill="#73e5c1" font-size="17" font-weight="400" text-anchor="start">100.0% smaller</text>
+<text x="889" y="430" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">721 → 1 packet*</text>
+<text x="32" y="522" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Cold repeated proof</text>
+<text x="332" y="522" fill="#ffc775" font-size="17" font-weight="700" text-anchor="start">77,008 → 39,655 B</text>
+<text x="598" y="522" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">48.5% smaller</text>
+<text x="889" y="522" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">402 → 207 packets*</text>
+<text x="32" y="579" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Changed proof with history</text>
+<text x="332" y="579" fill="#ffc775" font-size="17" font-weight="700" text-anchor="start">38,504 → 583 B</text>
+<text x="598" y="579" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">98.5% smaller</text>
+<text x="889" y="579" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">201 → 4 packets*</text>
+<text x="32" y="636" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Reordered outputs</text>
+<text x="332" y="636" fill="#ffc775" font-size="17" font-weight="700" text-anchor="start">96,453 → 55 B</text>
+<text x="598" y="636" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">99.9% smaller</text>
+<text x="889" y="636" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">503 → 1 packet*</text>
+<text x="32" y="693" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Large cosign request</text>
+<text x="332" y="693" fill="#ffc775" font-size="17" font-weight="700" text-anchor="start">77,014 → 39,668 B</text>
+<text x="598" y="693" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">48.5% smaller</text>
+<text x="889" y="693" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">402 → 207 packets*</text>
+<text x="32" y="750" fill="#f2fafc" font-size="17" font-weight="700" text-anchor="start">Warm cosign proof reuse</text>
+<text x="332" y="750" fill="#ffc775" font-size="17" font-weight="700" text-anchor="start">96,193 → 292 B</text>
+<text x="598" y="750" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">99.7% smaller</text>
+<text x="889" y="750" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="end">502 → 2 packets*</text>
+<text x="32" y="822" fill="#b7ceda" font-size="15" font-weight="400" text-anchor="start">* Estimated data fragments for each one-way payload. Payment timing is tracked separately.</text>
+</g>
+</svg>

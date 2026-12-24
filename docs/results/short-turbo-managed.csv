@@ -1,0 +1,4 @@
+firmware,preset,frame_bytes,slim_header_bytes,hop_limit,ack_window,setup_a_s,setup_b_s,request_34684_s,request_a_tx,request_a_rx,reply_39525_s,reply_a_tx,reply_a_rx,retries_a,retries_b,reconnects
+2.8.3,Short Turbo,219,8,0,16,4.2,4.3,29.19,167,12,47.99,14,191,0,2,0
+2.8.3,Short Turbo,219,8,0,12,4.8,4.8,33.78,167,16,46.61,18,191,0,1,0
+2.8.3,Short Turbo,219,8,0,8,4.9,4.9,32.96,167,23,47.55,26,191,0,0,0
