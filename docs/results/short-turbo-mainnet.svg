@@ -1,43 +1,50 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="700" viewBox="0 0 920 700" role="img" aria-labelledby="title desc">
-<title id="title">Short Turbo Mainnet payments</title>
-<desc id="desc">Four sends from confirmation to debit. The first two receives start at inbox check, the last two at wakeup. Each bar represents a single observation.</desc>
-<rect width="920" height="700" fill="#102637" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="574" viewBox="0 0 920 574" role="img" aria-labelledby="title desc">
+<title id="title">Station A payments over two radios</title>
+<desc id="desc">One send and one separate receive on Medium Fast, then four of each on Short Turbo. Sends end at local debit. Receives start at the inbox check or the gateway alert.</desc>
+<rect width="920" height="574" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   MAINNET ARK   /   DECEMBER 21</text>
-<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Short Turbo Mainnet payments</text>
-<text x="32" y="113" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Compare within each group. Every bar shows one payment observed by Station A.</text>
-<rect x="32" y="140" width="856.00" height="1.00" rx="3" fill="#325166"/>
-<text x="32" y="175" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="start">Send   ·   Confirmation to verified local debit</text>
-<text x="32" y="214" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Initial</text>
-<rect x="250" y="197" width="245.00" height="20.00" rx="3" fill="#73e5c1"/>
-<text x="507" y="214" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">24.5 s</text>
-<text x="32" y="250" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Session reuse</text>
-<rect x="250" y="233" width="156.00" height="20.00" rx="3" fill="#73e5c1"/>
-<text x="418" y="250" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">15.6 s</text>
-<text x="32" y="286" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Mailbox watch</text>
-<rect x="250" y="269" width="154.00" height="20.00" rx="3" fill="#73e5c1"/>
-<text x="416" y="286" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">15.4 s</text>
-<text x="32" y="322" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Shared proof hit</text>
-<rect x="250" y="305" width="61.00" height="20.00" rx="3" fill="#73e5c1"/>
-<text x="323" y="322" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">6.1 s</text>
-<rect x="32" y="359" width="856.00" height="1.00" rx="3" fill="#325166"/>
-<text x="32" y="394" fill="#85caff" font-size="21" font-weight="700" text-anchor="start">Receive   ·   Inbox check to verified credit</text>
-<text x="32" y="433" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Initial</text>
-<rect x="250" y="416" width="510.00" height="20.00" rx="3" fill="#85caff"/>
-<text x="772" y="433" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">51 s</text>
-<text x="32" y="469" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Session reuse</text>
-<rect x="250" y="452" width="190.00" height="20.00" rx="3" fill="#85caff"/>
-<text x="452" y="469" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">19 s</text>
-<rect x="32" y="506" width="856.00" height="1.00" rx="3" fill="#325166"/>
-<text x="32" y="541" fill="#ffc775" font-size="21" font-weight="700" text-anchor="start">Receive   ·   Radio alert to verified credit</text>
-<text x="32" y="580" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Mailbox watch</text>
-<rect x="250" y="563" width="200.00" height="20.00" rx="3" fill="#ffc775"/>
-<text x="462" y="580" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">≈20 s</text>
-<text x="32" y="616" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Shared proof hit</text>
-<rect x="250" y="599" width="60.00" height="20.00" rx="3" fill="#ffc775"/>
-<text x="322" y="616" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">≈6 s</text>
-<text x="32" y="660" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Receive times exclude the wait for a check or alert. The ≈ symbol marks an estimate.</text>
-<text x="32" y="686" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">A local debit tells us when A recorded the send. The recipient verifies arrival separately.</text>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">BITCOIN MAINNET   /   ARK   /   DECEMBER 21, 2026</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Station A payments over two radios</text>
+<rect x="32" y="111" width="14.00" height="14.00" rx="3" fill="#338ced"/>
+<text x="54" y="125" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Medium Fast</text>
+<text x="256" y="125" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Send   ·   21 sats</text>
+<text x="536" y="125" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Receive   ·   52 sats</text>
+<text x="256" y="165" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">362 s</text>
+<text x="536" y="165" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">458 s</text>
+<text x="256" y="193" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Approval to local debit</text>
+<text x="536" y="193" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Manual inbox check to credit</text>
+<rect x="32" y="215" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<rect x="32" y="240" width="14.00" height="14.00" rx="3" fill="#00a888"/>
+<text x="54" y="254" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Short Turbo</text>
+<text x="256" y="254" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Send</text>
+<text x="536" y="254" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Receive</text>
+<text x="256" y="282" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Approval to local debit</text>
+<text x="536" y="282" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Inbox check to credit</text>
+<text x="32" y="318" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">First trials</text>
+<rect x="256" y="301" width="122.50" height="20.00" rx="3" fill="#00a888"/>
+<text x="388.5" y="318" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">24.5 s</text>
+<rect x="536" y="301" width="255.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="801" y="318" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">51 s</text>
+<text x="32" y="359" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Reused session</text>
+<rect x="256" y="342" width="78.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="344" y="359" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">15.6 s</text>
+<rect x="536" y="342" width="95.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="641" y="359" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">19 s</text>
+<rect x="32" y="384" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="536" y="408" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Radio alert to credit</text>
+<text x="32" y="440" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Gateway alerts</text>
+<rect x="256" y="423" width="77.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="343" y="440" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">15.4 s</text>
+<rect x="536" y="423" width="100.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="646" y="440" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">≈20 s</text>
+<text x="32" y="481" fill="#f2fafc" font-size="18" font-weight="400" text-anchor="start">Reused proof data</text>
+<rect x="256" y="464" width="30.50" height="20.00" rx="3" fill="#00a888"/>
+<text x="296.5" y="481" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">6.1 s</text>
+<rect x="536" y="464" width="30.00" height="20.00" rx="3" fill="#00a888"/>
+<text x="576" y="481" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">≈6 s</text>
+<rect x="32" y="509" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="536" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Each row shows two separate payments. The ≈ symbol marks an estimate.</text>
+<text x="32" y="559" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Receive times exclude the wait before the inbox check or alert.</text>
 </g>
 </svg>

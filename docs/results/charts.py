@@ -314,31 +314,47 @@ def receive_label(row):
 
 
 def turbo_mainnet():
+    incoming, outgoing = read("mainnet-timing")
+    assert all(r["network"] == "Mainnet" and r["radio_preset"] == "Medium Fast"
+               for r in (incoming, outgoing))
+    assert incoming["activity"] == "52-sat external receive"
+    assert outgoing["activity"] == "21-sat external send"
     rows = read("short-turbo-mainnet")
     assert [r["receive_start"] for r in rows] == ["Inbox check"]*2 + ["Wakeup"]*2
-    chart = Chart(700, "SHORT TURBO   /   MAINNET ARK   /   DECEMBER 21",
-                  "Short Turbo Mainnet payments",
-                  "Four sends from confirmation to debit. The first two receives start at inbox check, "
-                  "the last two at wakeup. Each bar represents a single observation.")
-    chart.text(32, 113, "Compare within each group. Every bar shows one payment observed by Station A.", size=18)
-
-    def bars(top, title, group, color, send=False):
-        chart.rect(32, top, 856, 1, GRID)
-        chart.text(32, top+35, title, color, 21, bold=True)
-        for i, row in enumerate(group):
-            seconds = row["send_to_debit_s" if send else "receive_to_credit_s"]
-            label = seconds+" s" if send else receive_label(row)
-            y = top+57+i*36
-            width = 10*float(seconds)
-            chart.text(32, y+17, row["stage"], INK, 18)
-            chart.rect(250, y, width, 20, color)
-            chart.text(262+width, y+17, label, INK, 18, bold=True)
-
-    bars(140, "Send   ·   Confirmation to verified local debit", rows, MINT, send=True)
-    bars(359, "Receive   ·   Inbox check to verified credit", rows[:2], SKY)
-    bars(506, "Receive   ·   Radio alert to verified credit", rows[2:], GOLD)
-    chart.text(32, 660, "Receive times exclude the wait for a check or alert. The ≈ symbol marks an estimate.", size=17)
-    chart.text(32, 686, "A local debit tells us when A recorded the send. The recipient verifies arrival separately.", size=17)
+    stages = {"Initial": "First trials", "Session reuse": "Reused session",
+              "Mailbox watch": "Gateway alerts", "Shared proof hit": "Reused proof data"}
+    assert [r["stage"] for r in rows] == list(stages)
+    chart = Chart(574, "BITCOIN MAINNET   /   ARK   /   DECEMBER 21, 2026",
+                  "Station A payments over two radios",
+                  "One send and one separate receive on Medium Fast, then four of each on Short Turbo. "
+                  "Sends end at local debit. Receives start at the inbox check or the gateway alert.")
+    chart.key(32, 125, "Medium Fast", PRESET["Medium Fast"])
+    chart.text(256, 125, "Send   ·   21 sats", INK, 20, bold=True)
+    chart.text(536, 125, "Receive   ·   52 sats", INK, 20, bold=True)
+    chart.text(256, 165, outgoing["elapsed_s"]+" s", INK, 30, bold=True)
+    chart.text(536, 165, incoming["elapsed_s"]+" s", INK, 30, bold=True)
+    chart.text(256, 193, "Approval to local debit")
+    chart.text(536, 193, "Manual inbox check to credit")
+    chart.rect(32, 215, 856, 1, GRID)
+    chart.key(32, 254, "Short Turbo", PRESET["Short Turbo"])
+    chart.text(256, 254, "Send", INK, 20, bold=True)
+    chart.text(536, 254, "Receive", INK, 20, bold=True)
+    chart.text(256, 282, "Approval to local debit")
+    chart.text(536, 282, "Inbox check to credit")
+    for i, row in enumerate(rows):
+        y = 301 + 41*i + (40 if i >= 2 else 0)
+        if i == 2:
+            chart.rect(32, y-39, 856, 1, GRID)
+            chart.text(536, y-15, "Radio alert to credit")
+        chart.text(32, y+17, stages[row["stage"]], INK, 18)
+        for x, field, label in ((256, "send_to_debit_s", row["send_to_debit_s"]+" s"),
+                                (536, "receive_to_credit_s", receive_label(row))):
+            width = 5 * float(row[field])
+            chart.rect(x, y, width, 20, PRESET["Short Turbo"])
+            chart.text(x+width+10, y+17, label, INK, 19, bold=True)
+    chart.rect(32, 509, 856, 1, GRID)
+    chart.text(32, 536, "Each row shows two separate payments. The ≈ symbol marks an estimate.", size=17)
+    chart.text(32, 559, "Receive times exclude the wait before the inbox check or alert.", size=17)
     chart.save("short-turbo-mainnet")
 
 
