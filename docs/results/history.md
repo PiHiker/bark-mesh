@@ -44,7 +44,7 @@ The savings column uses the ordinary compressed size as its baseline. For exampl
 
 #### Reproduce the charts
 
-The [timeline](evolution.svg) uses the eight datasets linked [under the chart](README.md#from-long-fast-to-short-turbo). The [Mainnet stages](short-turbo-mainnet.svg) use [four Short Turbo pairs](short-turbo-mainnet.csv). The [window comparison](short-turbo-managed.svg) reads [six synthetic transfers](short-turbo-managed.csv).
+The [comparison chart](compare.svg) reads [peer payments](payments.csv), [matched radio calls](preset-radio.csv) and [Mainnet receipts](short-turbo-mainnet.csv). The [timeline](evolution.svg) follows the [dated measurement log](README.md#measurement-log). The [Mainnet stages](short-turbo-mainnet.svg) use [four Short Turbo pairs](short-turbo-mainnet.csv). The [window comparison](short-turbo-managed.svg) reads [six synthetic transfers](short-turbo-managed.csv).
 
 The [Medium Fast chart](radio-bench.svg) reads [two Signet payments](signet-check.csv) and [four synthetic radio exchanges](radio-comparison.csv). The mailbox comparison counts data packets in the reply. The registration comparison counts data packets in the request.
 

@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 23, 2026
 
+- Grouped [timings by test](docs/results/README.md#which-times-can-i-compare) and separated the full Signet receive wait from the part after the radio alert.
 - Extended the [payment timeline](docs/results/README.md#from-long-fast-to-short-turbo) through Short Turbo. Added [Mainnet send and receive timings](docs/results/README.md#short-turbo-on-mainnet) and [radio window trials](docs/results/short-turbo-managed.svg) with separate timing definitions.
 - Skip LZMA2 for [one-fragment mixed registrations](docs/results/registration-2026-12-23.md). Median encoder CPU fell from 12.17 to 1.80 ms across 96 synthetic pairs.
 - Measured [12 synthetic exchanges on two Short Turbo radios](docs/results/short-turbo-2026-12-23.md), including three eight-fragment mailbox replies.

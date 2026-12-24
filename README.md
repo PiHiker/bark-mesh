@@ -35,11 +35,13 @@ Both stations require mutually authenticated TLS 1.3 with hybrid post-quantum ke
 
 ## How fast is it?
 
-The first Long Fast Signet return took about **4½ minutes**. A later Short Turbo Mainnet receive took **about 6 seconds from wakeup to verified credit** with shared proof data. A separate Mainnet send took **6.1 seconds to verified local debit**. Those are individual observations with different timers, proof sizes and software versions.
+For an 11-sat Signet payment between stations, we started the clock when one station made the offer and stopped when **both wallets verified the payment**. The median was **112.5 seconds on Long Fast** (4 payments) and **37 seconds on Medium Fast** (14 payments). Radio settings and retries also varied.
 
-[![December 20–23 payment timeline over two radios, from Long Fast through Medium Fast to Short Turbo. The last row is a synthetic radio benchmark.](docs/results/evolution.svg)](docs/results/README.md#from-long-fast-to-short-turbo)
+We haven’t repeated that same test on Short Turbo. In a [separate 500-sat Signet test](docs/results/README.md#short-turbo-on-signet), Station A verified an incoming Ark payment about **14 seconds after the faucet request**. The last **5.35 seconds** ran from the radio alert to verified credit.
 
-[Mainnet chart](docs/results/README.md#short-turbo-on-mainnet) · [Signet Ark and Lightning](docs/results/README.md#short-turbo-on-signet) · [Radio tuning trials](docs/results/README.md#short-turbo-radio-tests) · [Timing definitions and CSVs](docs/results/README.md)
+[![Three comparisons with separate timers for peer payments, radio transfers and Mainnet receipts.](docs/results/compare.svg)](docs/results/README.md#which-times-can-i-compare)
+
+[Full timeline](docs/results/README.md#from-long-fast-to-short-turbo) · [Mainnet results](docs/results/README.md#short-turbo-on-mainnet) · [Signet Ark and Lightning](docs/results/README.md#short-turbo-on-signet) · [Radio tests](docs/results/README.md#short-turbo-radio-tests)
 
 ## Guides
 
