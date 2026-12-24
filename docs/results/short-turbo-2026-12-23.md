@@ -1,6 +1,6 @@
 # Short Turbo over two physical radios
 
-[Payment timeline](README.md#from-long-fast-to-short-turbo) · [Mainnet payments](README.md#short-turbo-on-mainnet) · [Signet payments](README.md#short-turbo-on-signet)
+[Payment timeline](history.md#measurement-log) · [Mainnet payments](README.md#short-turbo-on-mainnet) · [Signet payments](README.md#short-turbo-on-signet)
 
 December 23, 2026 · [All 12 exchanges (CSV)](short-turbo-2026-12-23.csv)
 

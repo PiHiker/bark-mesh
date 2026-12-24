@@ -8,13 +8,14 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 24, 2026
 
+- Added the [Mainnet payment history](docs/results/README.md#mainnet-ark-payments) to the front page and lab results. The chart shows two Medium Fast payments and eight Short Turbo payments, with separate start times for inbox checks and gateway alerts.
 - Separated [December 22 payment times](docs/results/README.md#short-turbo-on-signet) from [December 23 radio tests](docs/results/README.md#short-turbo-radio-tests). The payment chart shows how much of the full wait occurred after the radio alert. The radio chart lists all four transfers.
 - Shortened the [lab results](docs/results/README.md) and kept the [detailed measurements](docs/results/history.md#measurement-log) and source data available.
 
 ## December 23, 2026
 
 - Grouped [timings by test](docs/results/README.md#which-times-can-i-compare) and separated the full Signet receive wait from the part after the radio alert.
-- Extended the [payment timeline](docs/results/README.md#from-long-fast-to-short-turbo) through Short Turbo. Added [Mainnet send and receive timings](docs/results/README.md#short-turbo-on-mainnet) and [radio window trials](docs/results/short-turbo-managed.svg) with separate timing definitions.
+- Extended the [payment timeline](docs/results/history.md#measurement-log) through Short Turbo. Added [Mainnet send and receive timings](docs/results/README.md#short-turbo-on-mainnet) and [radio window trials](docs/results/short-turbo-managed.svg) with separate timing definitions.
 - Skip LZMA2 for [one-fragment mixed registrations](docs/results/registration-2026-12-23.md). Median encoder CPU fell from 12.17 to 1.80 ms across 96 synthetic pairs.
 - Measured [12 synthetic exchanges on two Short Turbo radios](docs/results/short-turbo-2026-12-23.md), including three eight-fragment mailbox replies.
 - Split the operator guides, [results](docs/results/README.md) and [implementation notes](docs/implementation.md) into separate pages. Expanded recovery guidance for an uncertain external Ark debit.

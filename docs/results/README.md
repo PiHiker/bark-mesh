@@ -1,36 +1,43 @@
 # Lab results
 
-**Station A has no Internet connection.** It signs payments locally and talks by radio to Station B, which connects to Ark over Tor. We tested two radios close together using three speed presets.
+Station A had no Internet connection. It signed payments locally and used a radio to reach Station B, which connected to Ark over Tor. The two radios were close together on a bench.
 
-[Timeline](#from-long-fast-to-short-turbo) · [Mainnet](#short-turbo-on-mainnet) · [Signet](#short-turbo-on-signet) · [Radio tests](#short-turbo-radio-tests) · [All measurements](#measurement-log)
+[Mainnet](#mainnet-ark-payments) · [Signet](#signet-payments) · [Radio tests](#short-turbo-radio-tests) · [Full timeline](history.md#measurement-log)
 
-## From Long Fast to Short Turbo
+## Mainnet Ark payments
 
-| Date | What we tested | What happened |
-| --- | --- | --- |
-| Dec 20 | First Signet payments on Long Fast | The first send needed recovery. The return took about **270 seconds**. |
-| Dec 21 | 18 Signet payments between stations | Both wallets verified the payment in a median **112.5 seconds on Long Fast** and **37 seconds on Medium Fast**. |
-| Dec 21 | Mainnet payments through the Short Turbo gateway | In the final pair of trials, A recorded a send in **6.1 seconds** and verified a separate incoming payment **about 6 seconds after B alerted it**. |
-| Dec 22 | Ark and Lightning payments on Signet | After requesting 500 sats from the faucet, A received Ark funds in **about 14 seconds** and Lightning funds in **about 38 seconds**. |
-| Dec 23 | Radio data only | When both stations already had most of a test message, B sent **8 packets instead of 141**. No payment was made. |
+**December 21, 2026 · First payment and return.** Station A created a fresh Mainnet wallet and checked the network in **98.4 seconds after pairing**. A then received **21 sats** and sent them back. A USB disconnect interrupted the return. Bark resumed the original send, and wallet history showed one credit and one debit. [Setup and recovery notes](history.md#mainnet-wallet-initialization-over-two-radios)
 
-## Which times can I compare?
-
-Use the same start and finish for both runs. We timed the **11-sat peer payments** from the offer until both wallets verified it. We ran four on Long Fast and fourteen on Medium Fast. We haven't repeated that test on Short Turbo.
-
-[Compare matching tests](compare.svg) · [See individual Ark payments](evolution.svg) · [All 18 peer payments](payments.csv)
+**Medium Fast.** In separate timed trials, A took **458 seconds** to verify a 52-sat payment after starting a manual inbox check. A 21-sat send took **362 seconds** from approval until A recorded the debit. Both payments carried large proofs. [Timings](mainnet-timing.csv) · [Proof sizes](mainnet-proofs.svg)
 
 ### Short Turbo on Mainnet
 
-**Did both directions take less than ten seconds?** Yes, in two separate trials. For the send, we started when the user confirmed and stopped when A recorded the debit. For the receive, we started when A received a radio alert from B. A then checked its wallet and verified the credit.
+A recorded its fastest send **6.1 seconds after approval**. On a separate payment, A verified the incoming funds **about 6 seconds after B alerted it**. We don’t know when the sender paid.
 
-[![Four sends, two receipts timed from an inbox check and two receipts timed from a radio alert. The last send took 6.1 seconds. The last receipt took about 6 seconds after the alert.](short-turbo-mainnet.svg)](short-turbo-mainnet.svg)
+[![Medium Fast took 362 seconds to send and 458 seconds to receive. Short Turbo results follow in the table.](short-turbo-mainnet.svg)](short-turbo-mainnet.svg)
 
-The sender's payment time was unknown. The six seconds exclude any wait before A received the alert. On that run both stations already held some of the payment data. The reply shrank from 15,444 bytes in the previous trial to 1,610 bytes. Radio settings also changed. [Mainnet measurements](short-turbo-mainnet.csv)
+Each row shows two separate payments. Sends end when A records the debit. Receives end when A verifies the credit.
+
+| Trial | Send | Receive |
+| --- | ---: | --- |
+| First trials | 24.5 s | 51 s from check |
+| Reused session | 15.6 s | 19 s from check |
+| Gateway alerts | 15.4 s | ≈20 s from alert |
+| Reused proof data | **6.1 s** | **≈6 s** from alert |
+
+**Why did the last receive take less time?** Both stations already had part of the proof. B sent 1,610 bytes instead of 15,444 in the previous trial. We also changed how often the radios acknowledged packets. With one payment per direction at each stage, we can’t separate the effects of those changes. [Short Turbo data](short-turbo-mainnet.csv) · [Timing details](history.md#short-turbo-on-mainnet)
+
+## Signet payments
+
+### From Long Fast to Short Turbo
+
+**December 20 · Long Fast.** The first Signet send needed recovery. The return took about **270 seconds**. After early compression changes, the next pair took about 200 seconds out and 240 seconds back. [First trials](peer-history.svg)
+
+**December 21 · Long Fast and Medium Fast.** We timed 18 payments of 11 test sats from the offer until both wallets verified the payment. The median was **112.5 seconds on Long Fast** (4 payments) and **37 seconds on Medium Fast** (14 payments). We haven’t repeated this test on Short Turbo. [All 18 payments](payments.csv)
 
 ### Short Turbo on Signet
 
-On December 22 we requested 500 test sats from [ArkFaucet](https://arkfaucet.com/) once via Ark and once via Lightning. We also sent 500 sats back over Ark and another 500 over Lightning.
+**December 22 · External payments.** We requested 500 test sats from [ArkFaucet](https://arkfaucet.com/) once via Ark and once via Lightning. We also sent 500 sats back over Ark and another 500 over Lightning.
 
 [![Ark took about 14 seconds to receive and 7.90 seconds to send. Lightning took about 38 seconds to receive and 51 seconds to send.](signet-2026-12-22.svg)](signet-2026-12-22.svg)
 
@@ -41,6 +48,12 @@ On December 22 we requested 500 test sats from [ArkFaucet](https://arkfaucet.com
 | Send, separate payment | 7.90 s | ≈51 s |
 
 **The 14-second Ark wait includes the final 5.35 seconds.** The full wait began when we asked the faucet to pay. The alert came later, when B told A to check its wallet. [Payment data](signet-2026-12-22.csv) · [Timing notes](../../CHANGELOG.md#four-signet-payments-and-a-radio-comparison)
+
+## Which times can I compare?
+
+Compare runs that start and stop at the same events. For example, both Mainnet gateway alerts started the same timer, so compare **≈20 seconds with ≈6 seconds**. The 19-second receive started at an inbox check. Only the Signet faucet tests measured the full wait from requesting funds to receiving them.
+
+[Compare matching tests](compare.svg) · [Individual Ark payments grouped by timer](evolution.svg)
 
 ## Short Turbo radio tests
 
@@ -69,11 +82,12 @@ We sent the same 34,684 bytes with the same firmware and packet count. Medium Fa
 
 | Topic | Chart | Measurements |
 | --- | --- | --- |
+| Mainnet payments | [Send and receive](short-turbo-mainnet.svg) | [Medium Fast](mainnet-timing.csv) · [Short Turbo](short-turbo-mainnet.csv) |
 | First Signet payments | [Long Fast](peer-history.svg) | [Estimates](early-payments.csv) |
 | Peer payments | [All 18](payments.svg) | [CSV](payments.csv) |
 | Payments during renewal | [Four trials](renewal-payments.svg) | [CSV](renewal-payments.csv) |
 | Compact replies | [Medium Fast](radio-bench.svg) | [Payments](signet-check.csv) · [Radio](radio-comparison.csv) |
-| Mainnet baseline | [Large payment proofs](mainnet-proofs.svg) | [Timing](mainnet-timing.csv) · [Proofs](mainnet-proofs.csv) |
+| Mainnet proofs | [Large payment proofs](mainnet-proofs.svg) | [Proofs](mainnet-proofs.csv) |
 | Radio settings | [Firmware](firmware-radio.svg) · [Packet size](phase1-radio.svg) | [Firmware](firmware-radio.csv) · [Packet size](phase1-radio.csv) |
 | Acknowledgements | [Window size](short-turbo-managed.svg) | [CSV](short-turbo-managed.csv) |
 

@@ -1,6 +1,6 @@
 # Lab results
 
-[Timeline through Short Turbo](README.md#from-long-fast-to-short-turbo) · [Mainnet chart](README.md#short-turbo-on-mainnet) · [Signet chart](README.md#short-turbo-on-signet)
+[Full timeline](#measurement-log) · [Mainnet chart](README.md#short-turbo-on-mainnet) · [Signet chart](README.md#short-turbo-on-signet)
 
 [Dated test notes](#measurement-log) · [Payment times](#payment-timing-over-two-radios) · [Pairing](#pairing-with-wider-windows) · [Automatic renewal](#automatic-renewal-over-two-radios) · [Funded Signet tests](#funded-signet-tests) · [Radio comparison](#two-radio-compression-comparison) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results)
 
@@ -368,10 +368,12 @@ References are scoped to one authenticated session. A missing reference cannot a
 
 | Date in 2026 | Test | Measurements and timing notes |
 | --- | --- | --- |
-| Dec 20 | [First Long Fast payments](#early-gateway-timings) | The first send needed recovery. The return took roughly 270 s. After compression, the next two payments took about 200 s out and 240 s back. These are estimates. |
+| Dec 20 | [First Signet payments on Long Fast](#early-gateway-timings) | The first send needed recovery. The return took roughly 270 s. After compression, the next two payments took about 200 s out and 240 s back. These are estimates. |
 | Dec 21 | [18 Signet peer payments](#the-18-timed-transfers) | From offer to verification by both stations. The A → B and B → A medians were 107 s and 115 s on Long Fast, then 39 s and 25 s on Medium Fast. |
-| Dec 21 | [Medium Fast follow-ups](#payments-during-renewal-testing) | Same timer. During renewal testing, A → B took 26 s and 22 s. B → A took 67 s and 61 s. A [later pair](signet-check.csv) took 24 s out and 22 s back. |
-| Dec 21 | [Mainnet payments](#short-turbo-on-mainnet) | Station A exchanged payments with external wallets. The [large Medium Fast transfers](#medium-fast-mainnet-baseline) and the Short Turbo trials used different proofs. See the separate send, inbox and alert timers below. |
+| Dec 21 | [Signet follow-ups on Medium Fast](#payments-during-renewal-testing) | Same timer. During renewal testing, A → B took 26 s and 22 s. B → A took 67 s and 61 s. A [later pair](signet-check.csv) took 24 s out and 22 s back. |
+| Dec 21 | [Mainnet setup and first payment](#mainnet-wallet-initialization-over-two-radios) | A created a wallet and checked the network 98.4 s after pairing. It received and returned 21 sats, recovering from a USB disconnect. |
+| Dec 21 | [Mainnet on Medium Fast](#medium-fast-mainnet-baseline) | A 52-sat receive took 458 s from inbox check to credit. A separate 21-sat send took 362 s from approval to local debit. |
+| Dec 21 | [Mainnet on Short Turbo](#short-turbo-on-mainnet) | Four sends took 24.5, 15.6, 15.4 and 6.1 s to local debit. Four receives took 51 and 19 s from inbox check, then ≈20 and ≈6 s from radio alert to credit. |
 | Dec 22 | [Signet Ark and Lightning](README.md#short-turbo-on-signet) | One 500-sat payment each way using Ark and another using Lightning. The payment chart shows the full wait and the portion after the alert. |
 | Dec 23 | [Synthetic mailbox test](short-turbo-2026-12-23.md) | A requested and reconstructed generated data. The three runs with shared data took 2.21, 2.29 and 2.39 seconds. No wallet or Internet call was involved. |
 

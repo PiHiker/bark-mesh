@@ -35,13 +35,15 @@ Both stations require mutually authenticated TLS 1.3 with hybrid post-quantum ke
 
 ## How fast is it?
 
-On Short Turbo, Station A recorded a Mainnet Ark send in **6.1 seconds**. In a separate trial it verified an incoming payment **about 6 seconds after the gateway alerted it**. We don’t know how long the sender waited before that alert.
+**Mainnet Ark payments · December 21, 2026.** Station A created a wallet over radio, received **21 sats** and sent them back. In separate Medium Fast trials, A took **362 seconds** to record a send and **458 seconds** to verify a receive after starting an inbox check.
 
-On Signet we could time the full wait. We requested 500 sats from [ArkFaucet](https://arkfaucet.com/). Station A verified the Ark payment **about 14 seconds later**, including 5.35 seconds after the alert. We tested each direction once with Ark and once with Lightning.
+On Short Turbo, the fastest send took **6.1 seconds** from approval to local debit. A separate receive took **about 6 seconds** from the gateway’s radio alert to verified credit. The sender’s payment time was unknown. Proof sizes and radio settings varied across trials.
 
-[![Signet trials over two radios. Ark took about 14 seconds to receive and 7.90 seconds to send. Lightning took about 38 seconds to receive and 51 seconds to send.](docs/results/signet-2026-12-22.svg)](docs/results/README.md#short-turbo-on-signet)
+[![Mainnet Ark payments. Four Short Turbo sends took 24.5, 15.6, 15.4 and 6.1 seconds. Receives took 51 and 19 seconds from an inbox check, then about 20 and 6 seconds from a radio alert.](docs/results/short-turbo-mainnet.svg)](docs/results/README.md#mainnet-ark-payments)
 
-[Full timeline](docs/results/README.md#from-long-fast-to-short-turbo) · [Mainnet payments](docs/results/README.md#short-turbo-on-mainnet) · [Compare radio presets](docs/results/compare.svg) · [Radio tests without wallets](docs/results/README.md#short-turbo-radio-tests)
+**Signet · December 22.** We measured the full wait from requesting 500 test sats at [ArkFaucet](https://arkfaucet.com/) to verified credit. Ark took **about 14 seconds** and Lightning took **about 38 seconds**.
+
+[Mainnet trials](docs/results/README.md#mainnet-ark-payments) · [Signet payments](docs/results/README.md#signet-payments) · [Full timeline](docs/results/history.md#measurement-log) · [Radio tests](docs/results/README.md#short-turbo-radio-tests)
 
 ## Guides
 
