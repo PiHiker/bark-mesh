@@ -1,0 +1,21 @@
+.scan,#btcForm .scan{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 12px;border-radius:10px;background:#183837;color:var(--mint);font-size:14px;font-weight:600}
+.scan::before{content:"";width:15px;height:15px;background:conic-gradient(from 90deg at 3px 3px,transparent 75%,currentColor 0) 0 0/8px 8px;outline:1px solid;border-radius:2px}
+[readonly]+.scan,[hidden]+.scan{display:none}
+#arkForm .scan,#lnForm .scan{margin-bottom:12px}
+#scanMonitor{min-height:34px;margin-right:8px;font-size:13px}
+.headline:has(#scanMonitor){flex-wrap:wrap;gap:8px;margin:12px 0}
+.headline:has(#scanMonitor) h1{margin:0}
+.qrScan{background:#111f29;color:var(--ink);border:1px solid #36515d;border-radius:20px;width:min(94vw,395px);max-height:92dvh;padding:22px}
+.qrScan::backdrop{background:#03090ede}
+.qrScan h2{font-size:22px;margin:0}
+.qrScan .dismiss{position:absolute;right:10px;top:10px;width:42px;height:42px;font-size:26px;color:var(--muted)}
+.qrScan .hint{color:var(--mint);margin:4px 0 16px}
+.qrScan video,.qrScan textarea{width:100%;border-radius:12px;background:#07121a;max-height:46dvh}
+.qrScan textarea{resize:vertical;color:var(--ink);border:1px solid #375460;overflow-wrap:anywhere;font:15px/1.5 monospace;padding:12px}
+.qrScan [role=status]{font-size:14px;color:var(--gold)}
+.qrScan [role=status]:empty{display:none}
+.qrScan div:not([hidden]){display:flex;gap:10px}
+.qrScan div button,.qrScan .use{flex:1;min-height:46px;background:var(--mint);color:#092318;border-radius:11px;font-weight:650}
+.qrScan .use{width:100%}
+.qrScan .camera:not([hidden])+.photo{background:#203743;color:var(--ink)}
+.qrScan small{display:block;margin-top:15px;color:var(--muted);text-align:center}
