@@ -1,10 +1,15 @@
 # BarkMesh changelog
 
-[December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
+[December 24](#december-24-2026) · [December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
 
 Unreleased development milestones, newest first. Dates mark when changes landed or tests were recorded. The v2 and v3 labels refer to the radio protocol.
 
 **Upgrading an existing pair?** Finish pending operations and [update both stations together](#upgrade-notes). Older gateways cannot answer the new bundled chain query.
+
+## December 24, 2026
+
+- Separated [December 22 payment times](docs/results/README.md#short-turbo-on-signet) from [December 23 radio tests](docs/results/README.md#short-turbo-radio-tests). The payment chart shows how much of the full wait occurred after the radio alert. The radio chart lists all four transfers.
+- Shortened the [lab results](docs/results/README.md) and kept the [detailed measurements](docs/results/history.md#measurement-log) and source data available.
 
 ## December 23, 2026
 

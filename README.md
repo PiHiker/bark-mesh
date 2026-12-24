@@ -35,13 +35,13 @@ Both stations require mutually authenticated TLS 1.3 with hybrid post-quantum ke
 
 ## How fast is it?
 
-For an 11-sat Signet payment between stations, we started the clock when one station made the offer and stopped when **both wallets verified the payment**. The median was **112.5 seconds on Long Fast** (4 payments) and **37 seconds on Medium Fast** (14 payments). Radio settings and retries also varied.
+On Short Turbo, Station A recorded a Mainnet Ark send in **6.1 seconds**. In a separate trial it verified an incoming payment **about 6 seconds after the gateway alerted it**. We don’t know how long the sender waited before that alert.
 
-We haven’t repeated that same test on Short Turbo. In a [separate 500-sat Signet test](docs/results/README.md#short-turbo-on-signet), Station A verified an incoming Ark payment about **14 seconds after the faucet request**. The last **5.35 seconds** ran from the radio alert to verified credit.
+On Signet we could time the full wait. We requested 500 sats from [ArkFaucet](https://arkfaucet.com/). Station A verified the Ark payment **about 14 seconds later**, including 5.35 seconds after the alert. We tested each direction once with Ark and once with Lightning.
 
-[![Three comparisons with separate timers for peer payments, radio transfers and Mainnet receipts.](docs/results/compare.svg)](docs/results/README.md#which-times-can-i-compare)
+[![Signet trials over two radios. Ark took about 14 seconds to receive and 7.90 seconds to send. Lightning took about 38 seconds to receive and 51 seconds to send.](docs/results/signet-2026-12-22.svg)](docs/results/README.md#short-turbo-on-signet)
 
-[Full timeline](docs/results/README.md#from-long-fast-to-short-turbo) · [Mainnet results](docs/results/README.md#short-turbo-on-mainnet) · [Signet Ark and Lightning](docs/results/README.md#short-turbo-on-signet) · [Radio tests](docs/results/README.md#short-turbo-radio-tests)
+[Full timeline](docs/results/README.md#from-long-fast-to-short-turbo) · [Mainnet payments](docs/results/README.md#short-turbo-on-mainnet) · [Compare radio presets](docs/results/compare.svg) · [Radio tests without wallets](docs/results/README.md#short-turbo-radio-tests)
 
 ## Guides
 
