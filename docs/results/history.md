@@ -1,5 +1,7 @@
 # Lab results
 
+[Full timeline through Short Turbo](README.md#from-long-fast-to-short-turbo) · [Mainnet chart](README.md#short-turbo-on-mainnet) · [Signet chart](README.md#short-turbo-on-signet)
+
 [Payment times](#payment-timing-over-two-radios) · [Pairing](#pairing-with-wider-windows) · [Automatic renewal](#automatic-renewal-over-two-radios) · [Funded Signet tests](#funded-signet-tests) · [Radio comparison](#two-radio-compression-comparison) · [Compression measurements](#compression-progress) · [Reproduce the results](#reproduce-the-results)
 
 ### Early gateway timings
@@ -8,7 +10,7 @@ The first 11-sat Signet send from A to B timed out during registration. A later 
 
 With early compression and automatic recovery, the next Long Fast pair took about **200 seconds A → B** and **240 seconds B → A**, from the offer until both station reports updated. Both completed without manual intervention.
 
-[![Approximate early Long Fast timings followed by medians of the later measured transfers, grouped by radio preset and direction.](evolution.svg)](evolution.svg)
+[![Approximate early Long Fast timings followed by medians of the later measured transfers, grouped by radio preset and direction.](peer-history.svg)](peer-history.svg)
 
 The [early estimates](early-payments.csv) are excluded from the 18 timed transfers below. Later medians use the time from offer creation to the later of verified debit and credit. Long Fast has two timed transfers each way. Medium Fast has seven each way. The chart shows the fastest individual runs separately. Different histories, retries, software and radio presets prevent attributing the entire change to compression.
 
@@ -42,7 +44,9 @@ The savings column uses the ordinary compressed size as its baseline. For exampl
 
 #### Reproduce the charts
 
-The [latest chart](radio-bench.svg) reads [two Signet payments](signet-check.csv) and [four synthetic radio exchanges](radio-comparison.csv). The mailbox comparison counts data packets in the reply. The registration comparison counts data packets in the request.
+The [timeline](evolution.svg) uses the eight datasets linked [under the chart](README.md#from-long-fast-to-short-turbo). The [Mainnet stages](short-turbo-mainnet.svg) use [four Short Turbo pairs](short-turbo-mainnet.csv). The [window comparison](short-turbo-managed.svg) reads [six synthetic transfers](short-turbo-managed.csv).
+
+The [Medium Fast chart](radio-bench.svg) reads [two Signet payments](signet-check.csv) and [four synthetic radio exchanges](radio-comparison.csv). The mailbox comparison counts data packets in the reply. The registration comparison counts data packets in the request.
 
 The charts use [early estimates](early-payments.csv), [payment timings](payments.csv), [payments during renewal testing](renewal-payments.csv), [mailbox sizes](mailbox.csv) and [pairing observations](pairing.csv). Run numbers refer to payment order across sessions. In the payment CSVs, `ack_window` is the maximum group after pairing and `combined_acks` records whether a reply can carry an acknowledgement. Retry counts cover both radios during each observation window.
 

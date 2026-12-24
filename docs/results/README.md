@@ -2,25 +2,47 @@
 
 [Full lab history](history.md) · [What the evidence supports](../evidence.md) · [Rebuild the charts](history.md#reproduce-the-charts)
 
-## December 23 · Short Turbo
+## From Long Fast to Short Turbo
 
-Three synthetic warm replies took 2.21–2.39 seconds. One cold reply took 26.70 seconds. These tests isolate the radio path. [Method and CSV](short-turbo-2026-12-23.md) · [Portable C benchmark](native-match-2026-12-23.md) · [One-fragment registrations](registration-2026-12-23.md)
+[Mainnet payments](#short-turbo-on-mainnet) · [Signet payments](#short-turbo-on-signet) · [Radio settings](#short-turbo-radio-tests) · [Mailbox compression](#synthetic-short-turbo-mailbox) · [All 18 peer transfers](#the-18-timed-transfers)
 
-![Cold and warm mailbox exchanges on two radios](short-turbo-2026-12-23.svg)
+[![December 20–23 timeline. The first Long Fast return took about 270 seconds. Later Short Turbo Mainnet observations took 6.1 seconds to debit and about 6 seconds from wakeup to credit.](evolution.svg)](evolution.svg)
+
+**How to read the timeline.** Early Signet peer tests timed both stations. The external Ark tests stop at Station A's wallet. An incoming timer starts at a check or wakeup, excluding any earlier wait. The final row measures a generated mailbox reply over physical radios. Proof sizes, software, radio settings and timing boundaries changed during the week.
+
+[Early estimates](early-payments.csv) · [Peer medians](payments.csv) · [Renewal trials](renewal-payments.csv) · [Compact replies](signet-check.csv) · [Medium Fast Mainnet](mainnet-timing.csv) · [Short Turbo Mainnet](short-turbo-mainnet.csv) · [Signet Ark and Lightning](signet-2026-12-22.csv) · [Generated replies](short-turbo-2026-12-23.csv)
 
 ## Payment trials
 
-**December 22 · Short Turbo on Signet.** Station A received 500 sats over Ark in **5.35 seconds from wakeup** and sent 500 sats back in **7.90 seconds from submission to local debit**. Lightning took about 28 seconds from wakeup to settlement and 51 seconds from submission to confirmed payment. Each direction was tested once. [Timing boundaries and radio data](../../CHANGELOG.md#four-signet-payments-and-a-radio-comparison)
+### Short Turbo on Mainnet
+
+[![Four Short Turbo Mainnet stages. Sends took 24.5, 15.6, 15.4 and 6.1 seconds. Receives took 51, 19, about 20 and about 6 seconds.](short-turbo-mainnet.svg)](short-turbo-mainnet.svg)
+
+**Four separate sends and four separate receives.** A reached Ark through B and Tor. Each stage used a 219-byte frame and zero relay hops. The first two receives were timed from the automatic inbox check. In the 19-second trial, that check began 327 seconds after address creation. The sender's payment time was unknown. The last two receives were timed from the mailbox wakeup. All send timers end at A's local debit. The recipient confirmed the final send separately.
+
+**Why the final receive was faster.** The radios shared part of the proof. The encoded reply fell from 15,444 bytes in the prior trial to 1,610 bytes for a 55,934-byte original. B's acknowledgement window also changed from 16 to 12. There were no new retries on the final pair of transfers. The proof and settings changed together, so this test cannot isolate the effect of the window. [Measurements](short-turbo-mainnet.csv)
+
+Two later Mainnet checks took 9.30 and 5.01 seconds from mailbox read to registration. Those timers stopped before credit verification, so they are [recorded separately](../../CHANGELOG.md#receive-measurements).
+
+### Short Turbo on Signet
+
+On December 22, Station A received 500 sats over Ark in **5.35 seconds from wakeup** and sent 500 sats back in **7.90 seconds from submission to local debit**. Lightning took about 28 seconds from wakeup to settlement and 51 seconds from submission to confirmed payment. Each direction was tested once. [Timing boundaries and radio data](../../CHANGELOG.md#four-signet-payments-and-a-radio-comparison)
 
 [![Four Signet payment timings and four synthetic before-and-after transfers over physical radios](signet-2026-12-22.svg)](signet-2026-12-22.svg)
 
-**Earlier Signet check.** On two physical radios using Medium Fast, an 11-sat payment from the off-grid wallet to the gateway verified in **24 seconds**. The return took **22 seconds**. Both balances reconciled with zero radio retries. [See the Medium Fast chart](#compression-on-the-bench) · [Timing and renewal checks](history.md#signet-payments-after-the-compression-update)
+## Synthetic Short Turbo mailbox
 
-**Short Turbo Mainnet test.** Station A sent a payment over two radios through Station B and Tor. Confirmation to verified local debit took **24.5 seconds** with zero retries. The recipient confirmed delivery separately. An incoming payment took **51 seconds** from automatic inbox check to verified credit, excluding the wait for the next check. Both used 219-byte frames and a 16-packet window before the Phase 1B changes.
+On December 23, three synthetic warm replies took 2.21–2.39 seconds. One cold reply took 26.70 seconds. These tests isolate the radio path. [Method and CSV](short-turbo-2026-12-23.md) · [Portable C benchmark](native-match-2026-12-23.md) · [One-fragment registrations](registration-2026-12-23.md)
+
+![Cold and warm mailbox exchanges on two radios](short-turbo-2026-12-23.svg)
+
+## Medium Fast Mainnet baseline
 
 **Mainnet large-proof baseline.** A 52-sat external receive took **458 seconds** from the start of a successful manual inbox check to wallet credit. The first Ark reply carried **138,356 → 39,525 bytes** after radio encoding, an estimated **721 → 207 data fragments** before acknowledgements and retries. Nine radio retries occurred. This is a larger wallet reply than the small Signet transfers below, so the times do not isolate a network effect. [Mainnet timing](mainnet-timing.csv) · [Proof chart](mainnet-proofs.svg)
 
 **Mainnet send on the updated build.** A's 21-sat send reached a successful local wallet debit in **362 seconds**, with two radio retries and no new reconnects. The recipient confirms credit separately. The first registration still took **34,684 radio bytes**; later changed proof and delivery messages reused session history. [Mainnet timing chart](mainnet-timing.svg) · [Radio bytes by call](mainnet-send.svg)
+
+## Short Turbo radio tests
 
 **Meshtastic 2.8.3 Alpha radio trial.** With the same two bench radios and synthetic payloads, a 34.7 KB verified call took **227 seconds** on 2.8.3 versus **267 seconds** on 2.7.26, with zero versus two retries. The smaller 10 KB calls also completed on both versions. This is one matched series, not a payment benchmark or a proven typical speedup. The trial used ordinary PKI mode; transparent mode and automatic LNA control were not used. Neither radio has the switchable LNA needed for the [new AUTO feature](https://github.com/meshtastic/firmware/releases/tag/v2.8.3.65961e2). [Data](firmware-radio.csv) · [Upgrade notes](../../CHANGELOG.md#upgrade-notes)
 
@@ -32,11 +54,7 @@ Three synthetic warm replies took 2.21–2.39 seconds. One cold reply took 26.70
 
 **Short Turbo with the station reconnect handler.** After fixing compact packet routing and lost ACK recovery, we tested both stations over two 2.8.3 Alpha radios with 219-byte frames, eight-byte slim headers and zero hops. Each row covers two synthetic calls after pairing. The other side of each call carried 32 bytes. Both ends verified every byte, and no session reconnected.
 
-| ACK window | 34,684 B request A → B | 39,525 B reply B → A | Retries A / B |
-|---:|---:|---:|---:|
-| 16 | 29.19 s | 47.99 s | 0 / 2 |
-| 12 | 33.78 s | 46.61 s | 0 / 1 |
-| 8 | 32.96 s | 47.55 s | 0 / 0 |
+[![Short Turbo windows 16, 12 and 8. Window 16 gave the fastest request and window 8 had no retries.](short-turbo-managed.svg)](short-turbo-managed.svg)
 
 Window 16 had the fastest outbound call. Window 8 was the only setting with zero retries in this sweep. Each width had one trial, and timing excludes wallet operations. [Packet counts and pairing times](short-turbo-managed.csv) · [Failed frame probes](phase1-frame-probes.csv)
 
@@ -44,9 +62,13 @@ Window 16 had the fastest outbound call. Window 8 was the only setting with zero
 
 [![Verified synthetic proof-sized transfers over two Meshtastic 2.8.3 Alpha radios, comparing 208-byte window 4 with slim-header 216-byte windows 8, 12 and 16 and a 219-byte window 12.](phase1-radio.svg)](phase1-radio.svg)
 
+## Long Fast and Medium Fast peer trials
+
+**Earlier Signet check.** On two physical radios using Medium Fast, an 11-sat payment from the off-grid wallet to the gateway verified in **24 seconds**. The return took **22 seconds**. Both balances reconciled with zero radio retries. [See the Medium Fast chart](#compression-on-the-bench) · [Timing and renewal checks](history.md#signet-payments-after-the-compression-update)
+
 **The first Long Fast return took about 4½ minutes.** Later, the median for that same B → A direction was 115 seconds on Long Fast and 25 seconds on Medium Fast. These runs span changes to the software, payloads and radio preset.
 
-[![The first Long Fast return took about 270 seconds. An early pair took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](evolution.svg)](evolution.svg)
+[![The first Long Fast return took about 270 seconds. An early pair took about 200 seconds from A to B and 240 seconds back. Later Medium Fast medians were 39 and 25 seconds respectively.](peer-history.svg)](peer-history.svg)
 
 The early times are estimates from bench notes. The first A → B send needed recovery, so it has no timing bar. [Early observations](early-payments.csv) · [How the measurements differ](history.md#early-gateway-timings)
 

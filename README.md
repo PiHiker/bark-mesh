@@ -35,15 +35,11 @@ Both stations require mutually authenticated TLS 1.3 with hybrid post-quantum ke
 
 ## How fast is it?
 
-| Two physical radios on Short Turbo | Observation | What the timer covered |
-| --- | --- | --- |
-| [500-sat Signet Ark receive](docs/results/signet-2026-12-22.csv) | 5.35 s, one trial | Mailbox wakeup to verified credit |
-| [500-sat Signet Ark send](docs/results/signet-2026-12-22.csv) | 7.90 s, one trial | Submission to verified local debit |
-| [Generated mailbox with shared history](docs/results/short-turbo-2026-12-23.md) | 2.29 s median, three trials | Radio request through reply reconstruction |
+The first Long Fast Signet return took about **4½ minutes**. A later Short Turbo Mainnet receive took **about 6 seconds from wakeup to verified credit** with shared proof data. A separate Mainnet send took **6.1 seconds to verified local debit**. Those are individual observations with different timers, proof sizes and software versions.
 
-The generated mailbox took **26.70 s** in one cold trial. Shared proof bytes reduced the reply from 141 fragments to eight. The synthetic test excludes Internet requests and wallet verification. Larger proofs and retries can take minutes. [See the full test history](docs/results/history.md)
+[![December 20–23 payment timeline over two radios, from Long Fast through Medium Fast to Short Turbo. The last row is a synthetic radio benchmark.](docs/results/evolution.svg)](docs/results/README.md#from-long-fast-to-short-turbo)
 
-[![Cold and warm reply timing on Short Turbo](docs/results/short-turbo-2026-12-23.svg)](docs/results/short-turbo-2026-12-23.md)
+[Mainnet chart](docs/results/README.md#short-turbo-on-mainnet) · [Signet Ark and Lightning](docs/results/README.md#short-turbo-on-signet) · [Radio tuning trials](docs/results/README.md#short-turbo-radio-tests) · [Timing definitions and CSVs](docs/results/README.md)
 
 ## Guides
 

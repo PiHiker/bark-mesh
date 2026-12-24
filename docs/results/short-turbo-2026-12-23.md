@@ -1,5 +1,7 @@
 # Short Turbo over two physical radios
 
+[Payment timeline](README.md#from-long-fast-to-short-turbo) · [Mainnet payments](README.md#short-turbo-on-mainnet) · [Signet payments](README.md#short-turbo-on-signet)
+
 December 23, 2026 · [All 12 exchanges (CSV)](short-turbo-2026-12-23.csv)
 
 **Station A reconstructed a warm mailbox reply in a median 2.29 seconds.** The pair had already established hybrid TLS. Neither station used a wallet in this test. No payment was submitted or credited.
