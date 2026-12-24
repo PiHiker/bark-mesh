@@ -1,0 +1,26 @@
+name: Bug report
+description: Report a reproducible failure using simulated or redacted data.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Read SECURITY.md for private reporting. Omit raw logs, screenshots, addresses, invoices, identifiers, secrets and payment details.
+  - type: input
+    id: version
+    attributes:
+      label: Version or short commit and operating system
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How can we reproduce this safely?
+      description: Prefer the offline preview. Never resend an uncertain payment to reproduce a bug.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What did you expect and what happened?
+    validations:
+      required: true

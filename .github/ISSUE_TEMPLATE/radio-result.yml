@@ -1,0 +1,36 @@
+name: Radio result
+description: Share aggregate radio measurements without identifying the stations.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Omit locations, dates and times of transfers, node IDs, serial numbers, addresses, packet contents, logs and screenshots.
+  - type: dropdown
+    id: scope
+    attributes:
+      label: Measurement
+      options:
+        - Simulated link
+        - Generated data over physical radios
+        - Signet payment over physical radios
+    validations:
+      required: true
+  - type: input
+    id: pair
+    attributes:
+      label: Software version, radio model, firmware and modem preset
+    validations:
+      required: true
+  - type: input
+    id: tuning
+    attributes:
+      label: Frame bytes, ACK window for each station, hop limit and approximate distance band
+    validations:
+      required: true
+  - type: textarea
+    id: observations
+    attributes:
+      label: What did you measure?
+      description: Include timer start and end, sample count, shared history, fragments, retries and failures.
+    validations:
+      required: true

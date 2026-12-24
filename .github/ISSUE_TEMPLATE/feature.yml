@@ -1,0 +1,19 @@
+name: Feature request
+description: Suggest a change for a user or operator.
+body:
+  - type: markdown
+    attributes:
+      value: Use examples with invented data. Keep wallet information and radio identifiers private.
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: How could we test that the change helps?
+      description: Include any effects on radio airtime, offline operation or privacy.
+    validations:
+      required: true
