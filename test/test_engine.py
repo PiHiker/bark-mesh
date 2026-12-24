@@ -81,6 +81,79 @@ class Pair(unittest.TestCase):
         self.assertNotIn(address,public)
         self.assertNotIn(review["ticket"],public)
 
+    def test_gateway_offer_requires_spare_balance_and_a_different_local_payout(self):
+        e = self.a
+        address = "tark1"+"q"*126
+        payout = "tark1"+"p"*126
+        for config in ("", "invalid", "ark1"+"p"*126, address):
+            e.gateway_fee_address = config
+            self.assertNotIn("optional_fee_sats", e.review_destination(address, 11))
+        e.gateway_fee_address = payout
+        e.wallet.balance.return_value = 11
+        self.assertNotIn("optional_fee_sats", e.review_destination(address, 11))
+        e.wallet.balance.return_value = 12
+        self.assertEqual(e.review_destination(address, 11)["optional_fee_sats"], 1)
+        e.gateway = True
+        self.assertNotIn("optional_fee_sats", e.review_destination(address, 11))
+        e.wallet.send.assert_not_called()
+
+    def test_gateway_fee_requires_its_own_valid_ticket_and_destination(self):
+        for fault in ("purpose", "expired", "changed", "balance", "invalid", "restarted"):
+            with self.subTest(fault=fault):
+                e = self.node(fault)
+                e.gateway_fee_address = "tark1"+"p"*126
+                e.wallet.external_history.side_effect = [{}, {12:("successful",11)}]
+                review = e.review_destination("tark1"+"q"*126, 11)
+                offer = e.send_external(review["ticket"])["gateway_fee"]
+                self.assertEqual(offer["sats"], 1)
+                offer["address"] = "tark1"+"c"*126
+                if fault=="expired":
+                    self.t += 300
+                if fault=="changed":
+                    e.gateway_fee_address = offer["address"]
+                if fault=="balance":
+                    e.wallet.balance.return_value = 0
+                if fault=="invalid":
+                    e.wallet.check.side_effect = ValueError("Invalid payout")
+                if fault=="restarted":
+                    e = self.node(fault)
+                with self.assertRaises(ValueError):
+                    command(e, ["confirm-send" if fault=="purpose" else "confirm-gateway-fee", offer["ticket"]])
+                self.assertEqual(len(e.external_activity()), 1)
+                self.assertEqual(e.wallet.send.call_count, int(fault!="restarted"))
+
+    def test_gateway_fee_never_offered_for_late_or_failed_debit(self):
+        for outcome in ("failed", "submitted", "uncertain"):
+            e = self.node(outcome)
+            e.gateway_fee_address = "tark1"+"p"*126
+            e.wallet.external_history.return_value = {}
+            if outcome == "uncertain":
+                e.wallet.send.side_effect = TimeoutError
+            if outcome == "failed":
+                e.wallet.external_history.side_effect = [{}, {12:("failed",11)}]
+            ticket = e.review_destination("tark1"+"q"*126, 11)["ticket"]
+            self.assertEqual(e.send_external(ticket), {"state":outcome})
+            if outcome != "failed":
+                e.wallet.external_history.return_value = {12:("successful",11)}
+                self.assertEqual(e.check_external()[0]["state"], "sent")
+            self.assertIsNone(e.external_review)
+            e.wallet.send.assert_called_once()
+
+    def test_uncertain_fee_stays_separate_through_restart(self):
+        e = self.a
+        e.gateway_fee_address = "tark1"+"p"*126
+        e.wallet.external_history.side_effect = [{}, {12:("successful",11)}, {}]
+        e.wallet.send.side_effect = [12, TimeoutError]
+        ticket = e.review_destination("tark1"+"q"*126, 11)["ticket"]
+        offer = e.send_external(ticket)["gateway_fee"]
+        self.assertEqual(command(e, ["confirm-gateway-fee",offer["ticket"]]), {"state":"uncertain"})
+        again = self.node("a")
+        self.assertEqual(again.pending_debits(), 1)
+        again.wallet.external_history.return_value = {13:("successful",1)}
+        self.assertEqual([(x["sats"],x["state"],x["gateway_fee"]) for x in again.check_external()],
+                         [(1,"sent",True),(11,"sent",False)])
+        again.wallet.send.assert_not_called()
+
     def test_external_uncertain_restart_reconciles_without_repaying(self):
         e=self.a
         address="tark1"+"p"*126
@@ -197,8 +270,53 @@ class Pair(unittest.TestCase):
         with self.assertRaises(ValueError):demo("confirm-send",review["ticket"],4)
         with patch.dict(os.environ,BM_NETWORK="mainnet"):
             with self.assertRaises(ValueError): command(e,["receive-address"])
-            with self.assertRaises(ValueError): command(e,["check-external"])
+            with self.assertRaises(ValueError): command(e,["external","--abandon"])
             with self.assertRaises(ValueError): command(e,["review-send",addr,"5"])
+        e.wallet.send.assert_not_called()
+
+    @patch.dict(os.environ, BM_NETWORK="mainnet", SIDE="a")
+    def test_external_mainnet_cli_receive_review_and_confirm_once(self):
+        e = self.a
+        ours, theirs = ("ark1"+c*126 for c in "qp")
+        e.wallet.address.return_value = ours
+        e.wallet.external_history.return_value = {}
+        self.assertEqual(command(e, ["receive-address"]), {"address":ours})
+        e.wallet.external_history.return_value = {3:("successful",21)}
+        receipt = command(e, ["check-external"])[0]
+        self.assertEqual((receipt["state"],receipt["sats"]), ("received",21))
+        self.assertNotIn(ours, json.dumps(receipt))
+        e.wallet.external_history.return_value = {}
+        ticket = command(e, ["review-send",theirs,"21"])["ticket"]
+        with self.assertRaisesRegex(ValueError, "confirm-mainnet"):
+            command(e, ["confirm-send",ticket])
+        with self.assertRaises(ValueError):
+            e.send_external(ticket)
+        e.wallet.send.assert_not_called()
+        e.wallet.external_history.side_effect = [{}, {12:("successful",21)}]
+        args = ["confirm-send",ticket,"--confirm-mainnet"]
+        self.assertEqual(command(e, args), {"state":"sent"})
+        with self.assertRaises(ValueError):
+            command(e, args)
+        e.wallet.send.assert_called_once_with(theirs, 21)
+        self.assertEqual(e.pending_debits(), 0)
+
+    @patch.dict(os.environ, BM_NETWORK="mainnet")
+    def test_external_mainnet_wrong_network_or_used_destination_blocks_send(self):
+        e = self.a
+        addr = "ark1"+"p"*126
+        e.wallet.external_history.return_value = {}
+        for bad in ("t"+addr, addr+"?amount=21", addr.upper()):
+            with self.assertRaises(ValueError):
+                e.review_destination(bad,21)
+        t = e.review_destination(addr,21)["ticket"]
+        with patch.dict(os.environ, BM_NETWORK="signet"), self.assertRaises(ValueError):
+            command(e, ["confirm-send", t])
+        t = e.review_destination(addr,21)["ticket"]
+        e.wallet.require_unused.side_effect = ValueError("used")
+        with self.assertRaisesRegex(ValueError, "used"):
+            command(e, ["confirm-send", t,"--confirm-mainnet"])
+        with self.assertRaisesRegex(ValueError, "used"):
+            e.review_destination(addr,21)
         e.wallet.send.assert_not_called()
 
     def deliver(self, sender, recipient):

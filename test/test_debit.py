@@ -1,0 +1,207 @@
+"""Synthetic rejected sends, lost replies and operator review, without a wallet."""
+import hashlib
+import os
+from unittest import TestCase
+from unittest.mock import patch
+
+import chainproof
+import test_lightning as ln
+import test_onchain as btc
+from renewal import Renewal
+from station import command, demo_command
+
+
+def transaction(n=500, marker=1, witness=True):
+    script = b"\x51\x20" + bytes(32)
+    version = bytes.fromhex("02000000")
+    body = (b"\x01" + bytes([marker])*32 + bytes(4) + b"\x00" + bytes(4)
+            + b"\x01" + n.to_bytes(8, "little") + bytes([len(script)]) + script)
+    base = version + body + bytes(4)
+    txid = hashlib.sha256(hashlib.sha256(base).digest()).digest()[::-1].hex()
+    raw = version + b"\x00\x01" + body + b"\x01\x01x" + bytes(4) if witness else base
+    return dict(txid=txid, tx=raw.hex(), confirmation={"height": 50, "hash": "ab"*32},
+                onchain_fee_sat=200, balance_change_sat=-n-200, is_cpfp=False)
+
+
+@patch.dict(os.environ, BM_NETWORK="signet", BM_EGRESS="tor", BM_ONCHAIN="1", BM_LIGHTNING="1", SIDE="a")
+class DebitTests(TestCase):
+    def refused(self, kind):
+        lightning = kind == "lightning"
+        c = ln.LightningTests() if lightning else btc.ChainTests()
+        c.setUp()
+        self.addCleanup(c.doCleanups)
+        self.c = c
+        self.sent = 0
+        self.calls = []
+        self.balance = {k: 0 for k in ("pending_lightning_send_sat", "pending_offboard_sat",
+            "pending_arkoor_send_sat", "pending_in_round_sat", "pending_board_sat")}
+        self.when = c.e.now()
+        self.history = [{"id": 5, "status": "successful"}]
+        self.status = dict(state="unknown", payment_hash=ln.KEY, invoice=None, preimage=None)
+
+        def call(path, body=None):
+            self.calls.append(path)
+            if path in ("onchain/send", "wallet/send-onchain", "lightning/pay"):
+                self.sent += 1
+                raise RuntimeError("Barkd HTTP 400")
+            if path == "wallet/balance":
+                return dict(self.balance, spendable_sat=1000)
+            if path == "history":
+                return self.history
+            if path.startswith("lightning/sends/"):
+                return self.status
+            if path == "wallet/sync":
+                return None
+            return c.rest(path, body) if lightning else c.call(path, body)
+
+        (c.wallet if lightning else c.w).call.side_effect = call
+        if lightning:
+            ticket = c.e.lightning.prepare(c.invoice)["ticket"]
+            self.assertEqual(c.e.lightning.pay(ticket, confirmed=True)["state"], "uncertain")
+        else:
+            ticket = c.e.onchain.prepare(kind, btc.DEST, 500)["ticket"]
+            with self.assertRaisesRegex(RuntimeError, "uncertain"):
+                c.e.onchain.pay(ticket)
+        c.e.db.close()
+        c.open()
+        self.e = c.e
+        self.e.clock = lambda: self.when
+        self.e.renewal = Renewal(self.e)
+        self.assertTrue(self.e.renewal.busy())
+        self.assertEqual(self.e.pending_debits(), 1)
+        self.assertEqual(self.sent, 1)
+
+    def approve(self, kind, *flags):
+        review = command(self.e, ["debit-review", kind])
+        return command(self.e, ["debit-abandon", review["ticket"], "--verified-unpaid", *flags])
+
+    def test_native_exact_match_after_scan(self):
+        self.refused("bitcoin")
+        self.c.transactions.append(transaction())
+        self.e.onchain.status()
+        self.assertTrue(self.e.renewal.busy())
+        self.calls.clear()
+        result = self.e.onchain.status(scan=True)
+        self.assertEqual(result["activity"][0]["state"], "confirmed")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.calls.count("wallet/balance"), 1)
+        self.assertEqual(self.calls.count("onchain/transactions"), 1)
+        self.assertEqual(self.sent, 1)
+        self.assertNotIn(btc.DEST, str(result))
+
+    def test_bitcoin_ambiguity_keeps_lock(self):
+        self.refused("bitcoin")
+        orig, = self.c.transactions
+        first = transaction()
+        self.when += 601
+        for changed in ([first], [orig, first, transaction(marker=2)], [orig, transaction(499)],
+                        [orig, dict(first, confirmation=None)], [orig, dict(first, is_cpfp=True)],
+                        [orig, dict(first, tx="ab"*65)], [orig, dict(first, balance_change_sat=700)],
+                        [orig, dict(first, txid="00"*32)], [orig, dict(first, onchain_fee_sat=True)]):
+            self.c.transactions = changed
+            self.e.onchain.status(scan=True)
+            with self.assertRaises(ValueError):
+                self.approve("bitcoin")
+            self.assertEqual(self.e.pending_debits(), 1)
+        self.assertEqual(self.sent, 1)
+
+    def test_native_failed_before_history(self):
+        self.refused("bitcoin")
+        with self.assertRaisesRegex(ValueError, "ten minutes"):
+            self.approve("bitcoin")
+        self.when += 601
+        self.assertEqual(self.approve("bitcoin")["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.sent, 1)
+        self.assertIn("onchain/sync", self.calls)
+        with self.assertRaises(ValueError):
+            self.approve("bitcoin")
+
+    def test_offboard_refusal_and_incomplete_or_late_history(self):
+        self.refused("ark")
+        self.when += 600
+        before = self.history
+        for self.history in ([], None, before*2, before+[dict(id=6, status="pending")],
+                             before+[self.c.movement(id=6)]):
+            with self.assertRaises(ValueError):
+                self.approve("ark")
+            self.assertTrue(self.e.renewal.busy())
+        self.history = before
+        self.assertEqual(self.approve("ark")["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.sent, 1)
+
+    def test_strict_ticket_and_fresh_checks(self):
+        self.refused("ark")
+        self.when += 601
+        review = command(self.e, ["debit-review", "ark"])
+        args = ["debit-abandon", review["ticket"], "--verified-unpaid"]
+        with self.assertRaises(ValueError):
+            command(self.e, args[:2])
+        with self.assertRaises(ValueError):
+            demo_command(self.e, dict(action="debit-review", value="ark", nonce="f"*32))
+        self.when += 301
+        with self.assertRaises(ValueError):
+            command(self.e, args)
+        for key in self.balance:
+            self.balance[key] = 1
+            with self.assertRaises(ValueError):
+                self.approve("ark")
+            self.balance[key] = 0
+        self.balance.pop("pending_offboard_sat")
+        with self.assertRaises(ValueError):
+            self.approve("ark")
+        self.assertTrue(self.e.renewal.busy())
+
+    def test_lightning_expiry_and_permanent_invoice_guard(self):
+        self.refused("lightning")
+        self.when += 601
+        with self.assertRaisesRegex(ValueError, "expire"):
+            self.approve("lightning")
+        self.when += 2*365*86400
+        self.assertEqual(self.approve("lightning")["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.e.lightning.check()[0]["state"], "abandoned")
+        self.when = self.c.now
+        with self.assertRaisesRegex(ValueError, "tracked"):
+            self.e.lightning.prepare(ln.INV)
+        self.assertEqual(self.sent, 1)
+
+    def test_lightning_prior_htlc_cannot_be_abandoned(self):
+        self.refused("lightning")
+        self.status["state"] = "htlc-received"
+        self.e.lightning.check()
+        self.status["state"] = "unknown"
+        self.e.lightning.check()
+        self.when += 2*365*86400
+        with self.assertRaises(ValueError):
+            self.approve("lightning")
+        self.assertTrue(self.e.renewal.busy())
+
+    def test_late_settlement_cannot_be_abandoned(self):
+        self.refused("lightning")
+        self.when += 2*365*86400
+        self.status["state"] = "paid"
+        with self.assertRaises(ValueError):
+            self.approve("lightning")
+        self.assertEqual(self.e.lightning.check()[0]["state"], "paid")
+        self.assertEqual(self.sent, 1)
+
+    def test_mainnet_separate_confirmation(self):
+        with patch.dict(os.environ, BM_NETWORK="mainnet"), patch.object(ln, "INV", ln.MAIN):
+            self.refused("lightning")
+            self.when += 2*365*86400
+            with self.assertRaisesRegex(ValueError, "confirm-mainnet"):
+                self.approve("lightning")
+            self.assertTrue(self.e.renewal.busy())
+            self.assertEqual(self.approve("lightning", "--confirm-mainnet")["state"], "abandoned")
+            self.assertFalse(self.e.renewal.busy())
+
+    def test_bitcoin_parsing(self):
+        for witness in (False, True):
+            tx = transaction(witness=witness)
+            (_, script), = chainproof.outputs(tx)
+            self.assertEqual(chainproof.script_digest(btc.DEST), hashlib.sha256(script).digest())
+            for text in (tx["tx"][:-2], tx["tx"]+"00", "xx"*100):
+                with self.assertRaises(ValueError):
+                    chainproof.outputs(dict(tx, tx=text))

@@ -1,0 +1,308 @@
+"""Synthetic Lightning API responses only. No external calls or spendable invoices."""
+import json
+import queue
+import lnwatch
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+from bark import Bark
+from engine import Engine
+from station import command, demo_command, snapshot
+
+KEY = "a1"*32
+INV = "lntbs210n1"+"q"*128
+MAIN = INV.replace("lntbs","lnbc")
+
+
+@patch.dict(os.environ, BM_LIGHTNING="1", BM_NETWORK="signet", BM_EGRESS="tor", SIDE="a")
+class LightningTests(unittest.TestCase):
+    def setUp(self):
+        self.path = Path(self.enterContext(tempfile.TemporaryDirectory()))/"fixture.sqlite"
+        self.wallet = Bark()
+        self.wallet.call = Mock(side_effect=self.rest)
+        self.now = 1800000000
+        self.radio = Mock()
+        self.radio.ready.return_value = True
+        self.open()
+        self.fee = 2
+        self.sent = 0
+        self.history = []
+        self.locked = 0
+        self.coins = []
+        self.state = "unknown"
+        self.reply = "payment-initiated"
+        self.invoice = INV
+        self.options = [dict(kind="lightning",errors=[],requires_amount=False,
+                             payment_hash=KEY,expires_at="2028-01-01T00:00:00+00:00")]
+
+    def open(self):
+        self.e = Engine(self.path,self.wallet,self.radio,lambda:self.now)
+        self.addCleanup(self.e.db.close)
+
+    def rest(self,path,body=None):
+        if path=="wallet/ark-info":
+            return dict(network=os.environ["BM_NETWORK"])
+        if path=="wallet/balance":
+            return dict(spendable_sat=100,pending_lightning_send_sat=self.locked)
+        if path=="history":
+            return self.history
+        if path=="wallet/vtxos":
+            return self.coins
+        if path=="wallet/parse-destination":
+            return dict(amount_sat=None,options=self.options)
+        if path=="fees/lightning/pay?amount_sat=21":
+            return dict(fee_sat=self.fee,gross_amount_sat=21+self.fee,net_amount_sat=21)
+        if path=="fees/lightning/receive?amount_sat=21":
+            return dict(fee_sat=2,gross_amount_sat=21,net_amount_sat=19)
+        if path=="lightning/receives/invoice":
+            self.assertEqual(body,{"amount_sat":21})
+            return dict(invoice=self.invoice,payment_hash=KEY)
+        if path in ("lightning/receives/"+KEY,"lightning/sends/"+KEY):
+            return dict(payment_hash=KEY,state=self.state,amount_sat=21,
+                        preimage=None if self.state=="unknown" else "sensitive",payment_preimage="sensitive",invoice=self.invoice)
+        if path=="lightning/pay":
+            self.assertEqual(body,{"destination":self.invoice})
+            self.sent += 1
+            self.assertEqual(self.e.pending_debits(),1)
+            if self.reply is None:
+                raise TimeoutError()
+            self.state = self.reply
+            return dict(payment_hash=KEY)
+        if path=="wallet/sync":
+            self.assertEqual(body,{})
+            self.state = "settled"
+            return
+        self.fail(path)
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_receive_wakes_only_on_matching_hint(self):
+        q = self.radio.current.ln_ready = queue.Queue()
+        ln = self.e.lightning
+        ln.invoice(21)
+        published = []
+        self.e.publish = lambda: published.append(ln.checking)
+        q.put(42)
+        self.assertFalse(ln.tick())
+        q.put(lnwatch.token(bytes.fromhex(KEY)))
+        q.put(lnwatch.token(bytes.fromhex(KEY)))
+        self.assertTrue(ln.tick())
+        self.assertEqual(ln.activity()[0]["state"],"settled")
+        self.assertEqual((ln.auto_checks,ln.auto_wakes),(1,1))
+        self.assertEqual(published,[True])
+        self.assertFalse(ln.checking)
+        self.now += 121
+        self.assertFalse(ln.tick())
+        self.assertEqual(self.sent,0)
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_auto_send_checks_now_and_never_resubmits(self):
+        self.radio.current.ln_ready = queue.Queue()
+        ln = self.e.lightning
+        ln.pay(ln.prepare(INV)["ticket"])
+        self.assertTrue(ln.tick())
+        self.assertFalse(ln.tick())
+        self.now += 30
+        self.assertTrue(ln.tick())
+        self.assertEqual(self.sent,1)
+        self.now += lnwatch.TTL
+        self.assertFalse(ln.tick())
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_auto_fallback_after_restart_and_mainnet_gate(self):
+        self.radio.current.ln_ready = queue.Queue()
+        ln = self.e.lightning
+        ln.invoice(21)
+        self.now += 119
+        self.assertFalse(ln.tick())
+        self.now += 1
+        with patch.dict(os.environ,BM_NETWORK="mainnet"):
+            self.assertFalse(ln.tick())
+        with patch.dict(os.environ,BM_EGRESS="direct"):
+            self.assertFalse(ln.tick())
+        self.e.db.close()
+        self.open()
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_pending_wait_is_silent_and_later_transition_can_wake(self):
+        from concurrent.futures import Future
+        waits = lnwatch.Waits(self.radio)
+        f = Future()
+        f.set_result(b"\x0a\x00")
+        waits.pending[4] = f
+        waits.done(4,f,lnwatch.CHECK)
+        self.assertEqual(waits.metrics()["completed"],0)
+        q = self.radio.current.ln_ready = queue.Queue()
+        ln = self.e.lightning
+        ln.invoice(21)
+        token = lnwatch.token(bytes.fromhex(KEY))
+        with patch.object(ln,"check"):
+            q.put(token)
+            self.assertTrue(ln.tick())
+            q.put(token)
+            self.assertFalse(ln.tick())
+            self.now += 6
+            q.put(token)
+            self.assertTrue(ln.tick())
+            self.assertEqual(ln.auto_wakes,2)
+            self.assertEqual(self.sent,0)
+
+    def test_teardown_cancels_wait_without_counting_a_failure(self):
+        from concurrent.futures import Future
+        waits = lnwatch.Waits(self.radio)
+        f = Future()
+        waits.pending[4] = f
+        f.add_done_callback(lambda done: waits.done(4,done,lnwatch.CHECK))
+        waits.cancel()
+        self.assertTrue(f.cancelled())
+        self.assertEqual(waits.metrics()["active"],0)
+        self.assertEqual(waits.metrics()["errors"],0)
+        self.radio.write.assert_not_called()
+
+    def test_receive_sync_and_public_report(self):
+        info = command(self.e,["ln-invoice","21"])
+        self.assertEqual(info["invoice"],INV)
+        self.assertEqual(info["fee"],2)
+        self.assertEqual(command(self.e,["ln-status"])[0]["state"],"waiting")
+        self.assertEqual(command(self.e,["ln-sync"])[0]["state"],"settled")
+        for secret in (INV,KEY,"sensitive"):
+            self.assertNotIn(secret,json.dumps(snapshot(self.e,0)))
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-review",INV])
+
+    def test_older_receive_is_not_starved_by_display_limit(self):
+        self.e.lightning.invoice(21)
+        for i in range(12):
+            self.e.db.execute("INSERT INTO lightning VALUES (?,'receive',21,'waiting',?)",
+                              (str(i),self.now))
+        def lookup(key,role,sats):
+            return "settled" if key==KEY else "waiting"
+        self.e.lightning.status = Mock(side_effect=lookup)
+        self.e.lightning.check()
+        self.assertEqual(self.e.lightning.status.call_count,12)
+        self.now += 1
+        self.assertEqual(self.e.lightning.check()[0]["state"],"settled")
+
+    def test_revocation_and_unknown_phases_keep_spending_blocked(self):
+        ticket = self.e.lightning.prepare(INV)["ticket"]
+        self.e.lightning.pay(ticket)
+        for phase in ("revocable-htlcs","revocation-stuck","future"):
+            self.state = phase
+            expected = "uncertain" if phase=="future" else phase
+            self.assertEqual(self.e.lightning.check()[0]["state"],expected)
+            self.assertEqual(self.e.pending_debits(),1)
+
+    def test_status_checks_wallet_network_once(self):
+        self.wallet.call.reset_mock()
+        self.e.lightning.check()
+        self.wallet.call.assert_called_once_with("wallet/ark-info")
+
+    def test_pay_once_and_reconcile(self):
+        review = command(self.e,["ln-review",INV])
+        self.assertEqual((review["sats"],review["fee"]),(21,2))
+        self.assertEqual(command(self.e,["ln-pay",review["ticket"]])["state"],"pending")
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-pay",review["ticket"]])
+        with self.assertRaises(ValueError):
+            self.e.available()
+        self.state = "paid"
+        self.assertEqual(command(self.e,["ln-status"])[0]["state"],"paid")
+        self.assertEqual(self.e.pending_debits(),0)
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-review",INV])
+        self.assertEqual(self.sent,1)
+
+    def test_only_a_new_recovered_failure_releases_spending(self):
+        move = dict(id=5,subsystem=dict(name="bark.lightning_send",kind="send"),
+                    status="failed",metadata=dict(payment_hash=KEY,htlc_vtxos=["locked"]),
+                    intended_balance_sat=-21,effective_balance_sat=0,exited_vtxos=[],
+                    output_vtxos=["returned"])
+        self.history = [move]
+        ln = self.e.lightning
+        ln.pay(ln.prepare(INV)["ticket"])
+        self.state = "unknown"
+        self.coins = [dict(id="returned",state=dict(type="spendable"),expiry_height=50,amount_sat=23)]
+        for change in ({},{"id":6,"exited_vtxos":["locked"]},{"id":6,"status":"pending"},
+                       {"id":6,"output_vtxos":["missing"]},{"id":6,"effective_balance_sat":-1},
+                       {"id":6,"intended_balance_sat":-30},{"id":6,"metadata":{"payment_hash":"other"}}):
+            self.history = [dict(move,**change)]
+            self.assertEqual(ln.check()[0]["state"],"uncertain")
+            self.assertEqual(self.e.pending_debits(),1)
+        self.history = [dict(move,id=6)]
+        self.locked = 23
+        self.assertEqual(ln.check()[0]["state"],"uncertain")
+        self.locked = 0
+        self.e.db.close()
+        self.open()
+        self.assertEqual(self.e.lightning.check()[0]["state"],"failed")
+        self.assertEqual(self.e.pending_debits(),0)
+        with self.assertRaises(ValueError):
+            self.e.lightning.prepare(INV)
+        self.assertEqual(self.sent,1)
+
+    def test_lost_reply_survives_restart_and_unknown(self):
+        ticket = self.e.lightning.prepare(INV)["ticket"]
+        self.reply = None
+        self.assertEqual(self.e.lightning.pay(ticket)["state"],"uncertain")
+        self.e.db.close()
+        self.open()
+        self.assertEqual(self.e.lightning.check()[0]["state"],"uncertain")
+        with self.assertRaises(ValueError):
+            self.e.lightning.prepare(INV)
+        self.assertTrue(self.e.external_pending())
+        self.state = "paid"
+        self.e.lightning.check()
+        self.assertFalse(self.e.external_pending())
+        self.assertEqual(self.sent,1)
+
+    def test_fee_change_expiry_and_bad_inputs(self):
+        for value in (MAIN,"pay@example.com","lno1"+"q"*140,INV.replace("210","211"),
+                      INV.replace("210n",""),INV.upper()[:-1]+"q",INV+"q"*1500):
+            with self.assertRaises(ValueError):
+                self.e.lightning.prepare(value)
+        for change in ("fee","deadline","hash","offline"):
+            self.options[0]["payment_hash"] = KEY
+            ticket = self.e.lightning.prepare(INV)["ticket"]
+            if change=="fee": self.fee += 1
+            if change=="deadline": self.now += 300
+            if change=="hash": self.options[0]["payment_hash"]="ab"*32
+            if change=="offline": self.radio.ready.return_value=False
+            with self.assertRaises(ValueError):
+                self.e.lightning.pay(ticket)
+        self.assertEqual(self.sent,0)
+
+    def test_disabled_direct_and_relay_only(self):
+        for env in (dict(BM_LIGHTNING="0"),dict(BM_EGRESS="direct")):
+            with patch.dict(os.environ,**env),self.assertRaises(ValueError):
+                command(self.e,["ln-invoice","21"])
+        self.e.relay_only=True
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-review",INV])
+        self.wallet.call.assert_not_called()
+
+    def test_mainnet_and_demo_limits(self):
+        os.environ["BM_NETWORK"]="mainnet"
+        self.invoice = MAIN
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-sync"])
+        def submit(action,value,n,**extra):
+            return demo_command(self.e,dict(action=action,value=value,nonce=f"{n:032x}",network="mainnet",**extra))
+        with self.assertRaises(ValueError):
+            submit("ln-invoice",101,1)
+        with self.assertRaises(ValueError):
+            submit("ln-review",MAIN.replace("210n","1010n"),2)
+        ticket = submit("ln-review",MAIN,3)["ticket"]
+        with self.assertRaises(ValueError):
+            command(self.e,["ln-pay",ticket])
+        with self.assertRaises(ValueError):
+            submit("ln-pay",ticket,4)
+        self.assertEqual(self.sent,0)
+        self.reply = "paid"
+        self.assertEqual(submit("ln-pay",ticket,5,confirm="MAINNET")["state"],"paid")
+        with self.assertRaises(ValueError):
+            submit("ln-pay",ticket,5,confirm="MAINNET")
+        self.assertEqual(self.sent,1)

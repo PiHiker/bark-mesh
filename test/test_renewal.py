@@ -260,6 +260,36 @@ class RenewalTests(unittest.TestCase):
         self.assertEqual(self.job.report()["scheduled_height"],426)
         self.assertEqual(len(self.submissions),1)
 
+    def test_only_successful_lightning_spend_retires_the_matched_schedule(self):
+        self.check_scheduled_spend("bark.lightning_send", "send")
+
+    def test_only_successful_offboard_retires_the_matched_schedule(self):
+        self.check_scheduled_spend("bark.offboard", "send_onchain")
+        self.assertEqual(len(self.submissions), 1)
+        self.round.update(scheduled_height=456, participation={"inputs":["change"]})
+        self.time += 301
+        self.assertTrue(self.job.tick())
+        self.assertEqual(self.submissions[-1], {"height":456, "vtxos":["change"]})
+        self.assertEqual(len(self.submissions), 2)
+
+    def check_scheduled_spend(self, name, kind):
+        self.enable_schedule()
+        self.assertTrue(self.job.tick())
+        self.outputs = [self.coin("change",480)]
+        self.rounds = []
+        self.time += 300
+        move = dict(subsystem=dict(name=name, kind=kind), input_vtxos=["old"])
+        self.history = [move]
+        for status in ("pending","failed","canceled"):
+            move["status"] = status
+            self.assertEqual(self.job.poll()["state"],"review")
+        move.update(status="successful", subsystem=dict(name=name, kind="other"))
+        self.assertEqual(self.job.poll()["state"], "review")
+        move.update(subsystem=dict(name=name, kind=kind), input_vtxos=["other"])
+        self.assertEqual(self.job.poll()["state"],"review")
+        move.update(input_vtxos=["old"])
+        self.assertEqual(self.job.poll()["state"],"changed")
+
     def test_auto_spent_schedule_needs_positive_history_before_replanning(self):
         self.enable_schedule()
         self.assertTrue(self.job.tick())

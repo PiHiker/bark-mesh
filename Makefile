@@ -7,7 +7,7 @@ help:
 	  'make preview       Open a simulated Gateway mode server on loopback' \
 	  'make preview-mesh  Open a simulated Mesh mode server on loopback' \
 	  'make test-ui       Run the JavaScript tests with Node.js' \
-	  'make test          Run the full offline suite (see README, Tests)' \
+	  'make test          Run the full offline suite (see docs/testing.md)' \
 	  'make charts        Regenerate the tracked charts from CSV'
 
 check preview preview-mesh: export PYTHONDONTWRITEBYTECODE = 1

@@ -69,10 +69,11 @@ test("mark the last wallet report independently from current radio traffic", () 
 test("route shows the configured group only for valid opt-in windows", () => {
   const health = {retries:2,reconnects:1};
   assert.equal(scope.stationHealth("a",null),"");
-  for (const ack_window of [1,undefined,0,"4",5]) {
+  for (const ack_window of [1,undefined,0,"4",17]) {
     assert.equal(scope.stationHealth("a",{...health,ack_window}),"A · 2 retries · 1 reconnect");
   }
   assert.match(scope.stationHealth("b",{...health,ack_window:4}),/up to 4 packets per ACK/);
+  assert.match(scope.stationHealth("b",{...health,ack_window:16}),/up to 16 packets per ACK/);
   const link={...health,tx_packets:9,rx_packets:6,tx_bytes:1024,rx_bytes:512,rssi:-72,snr:0};
   assert.match(scope.stationHealth("a",link),/9 TX \/ 6 RX · 1.5 KiB · -72 dBm · SNR 0 dB/);
   assert.doesNotMatch(scope.stationHealth("a",{...link,rssi:null}),/dBm/);
@@ -180,4 +181,106 @@ test("partial renewal reports uncovered outputs without claiming complete covera
   assert.equal(scope.renewalSchedule(info),"Partial · 3 of 4 scheduled · earliest expiry 450");
   for(const uncovered of [null,-1,0,4,5,"1"])
     assert.equal(scope.renewalSchedule({...info,uncovered}),"Check partial renewal");
+});
+
+test("unlock and amount dialogs need no renewal details",()=>{
+  const source = fs.readFileSync(require.resolve("../app/web/demo.js"), "utf8");
+  const view = {renewalSchedule:()=>"Scheduled"};
+  vm.runInNewContext(source.slice(source.indexOf("function renewalDetails("),source.indexOf('$("renew").onclick')), view);
+  assert.equal(view.renewalDetails(null),"");
+  assert.equal(view.renewalDetails(undefined),"");
+  assert.match(view.renewalDetails({state:"scheduled",auto_enabled:true}),/Scheduled/);
+});
+
+test("missing balances never imply a wallet-free relay",()=>{
+  const relay={relay_only:true,transport:{role:"gateway"},balance:null};
+  assert.equal(scope.relayOnly(relay),true);
+  assert.equal(scope.relayOnly({...relay,balance:0}),false);
+  assert.equal(scope.relayOnly({...relay,relay_only:undefined}),false);
+  assert.equal(scope.relayOnly({...relay,transport:{role:"offline"}}),false);
+  assert.equal(scope.relayOnly(null),false);
+});
+
+test("route details show session measurements without trusting arbitrary labels",()=>{
+  assert.equal(scope.mailboxHealth({}),"");
+  const proof={raw_bytes:17804,encoded_bytes:2041,last:"range_deflate",methods:{range_deflate:2,private:8}};
+  const link={mailbox_compression:proof,mailbox_timing:{wakeups:3,credited_wakes:2,last_dispatch_us:124,last_credit_ms:5012}};
+  const text=scope.mailboxHealth(link);
+  assert.match(text,/5.012 s/);
+  assert.match(text,/Last wake to station loop · 0\.124 ms/);
+  for(const last_dispatch_us of [undefined,null,-4,"fake",1.5])
+    assert.doesNotMatch(scope.mailboxHealth({mailbox_timing:{wakeups:1,credited_wakes:0,last_dispatch_us}}),/station loop/);
+  assert.match(text,/17804 → 2041 B/);
+  assert.match(text,/range deflate × 2/);
+  assert.doesNotMatch(text,/private/);
+  assert.match(scope.mailboxHealth({prefetch:{hits:2,attempts:3}}),/2 hits \/ 3 attempts/);
+  assert.equal(scope.mailboxHealth({mailbox_compression:{...proof,last:"private"}}),"");
+});
+
+test("monitor uses verified history and bounded numeric counters only",()=>{
+  const view={document:{getElementById:()=>({disabled:true})},setInterval(){}};
+  const load=name=>fs.readFileSync(require.resolve("../app/web/"+name+".js"),"utf8");
+  vm.runInNewContext(load("network")+"\n"+load("view"),view);
+  const row={from:"a",to:"b",a:{state:"sent",started:100,updated:101},b:{state:"received",updated:105}};
+  const stat={mailbox_timing:{last_credit_ms:1230},prefetch:{hits:3,attempts:4},
+    mailbox_compression:{raw_bytes:8000,encoded_bytes:2000}};
+  const html=view.performanceStrip(Array(15).fill(row),[stat],false);
+  assert.equal(html.match(/<rect /g).length,12);
+  for(const n of ["5 s","1.23 s","3/4","75% saved"]) assert.ok(html.includes(n));
+  assert.equal(view.performanceStrip([row],[],true),"");
+  assert.equal(view.performanceStrip([{...row,b:null}],[{prefetch:{hits:5,attempts:1},
+    mailbox_timing:{last_credit_ms:"<b>"},mailbox_compression:{raw_bytes:0}}],false),"");
+});
+
+test("on-demand QR encoder keeps a four-module quiet zone at payment sizes",async()=>{
+  const src=fs.readFileSync(require.resolve("../app/web/qr.js"));
+  const {encode}=await import("data:text/javascript;base64,"+src.toString("base64"));
+  for(const n of [62,225,1200]) {
+    const {size,data}=encode("q".repeat(n),{ecc:"M",border:4});
+    assert.ok(size<=185 && data[4][4]);
+    assert.ok(data.every((row,y)=>row.every((dark,x)=>!dark ||
+      Math.min(x,y,size-1-x,size-1-y)>=4)));
+  }
+});
+
+test("local scanner decodes the dashboard encoder at all three payment sizes",async()=>{
+  const module=async name=>{
+    const src=fs.readFileSync(require.resolve("../app/web/"+name+".js"));
+    return import("data:text/javascript;base64,"+src.toString("base64"));
+  };
+  const {encode}=await module("qr"), {default:read}=await module("decoder");
+  for(const text of ["tb1p"+"q".repeat(58),"tark1"+"r".repeat(126),"lntbs50n1"+"p".repeat(1191)]) {
+    const {size,data}=encode(text,{ecc:"M",border:4});
+    const width=size*4, pixels=new Uint8ClampedArray(width*width*4).fill(255);
+    for(let i=0;i<width*width;i++) {
+      if(data[Math.floor(i/width/4)][Math.floor(i%width/4)]) pixels.fill(0,i*4,i*4+3);
+    }
+    assert.equal(read(pixels,width,width)?.data,text);
+  }
+});
+
+test("QR scan stays bound to one destination, payment method and network",()=>{
+  const context={document:{getElementById:()=>null}};
+  vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/scan.js"),"utf8"),context);
+  const parse=context.qrDestination;
+  const ark="tark1"+"q".repeat(126), btc="tb1p"+"r".repeat(58), ln="lntbs50n1"+"p".repeat(150);
+  for(const [kind,text] of [["ark",ark],["lightning",ln],["bitcoin",btc]]) {
+    assert.equal(parse(text,"signet",kind).text,text);
+    assert.equal(parse(kind+":"+text.toUpperCase(),"signet").text,text);
+    assert.equal(parse(text,"mainnet"),null);
+    assert.equal(parse(text,"signet",kind==="ark"?"bitcoin":"ark"),null);
+    assert.equal(parse(text+"?amount=1","signet"),null);
+    assert.equal(parse(text+"\n"+text,"signet"),null);
+  }
+  assert.equal(parse(ark.slice(1),"mainnet").kind,"ark");
+  assert.equal(parse(ln.replace("lntbs","lnbc"),"mainnet").kind,"lightning");
+  for(const bad of [null,{},true,btc+"p",ln+"p".repeat(1200),"lightning:"+btc,
+      ark+"Q","https://example.org", "javascript:alert(1)", "lnurl1qq", "tark1", "bitcoin:?r=test"]) {
+    assert.equal(parse(bad,"signet"),null);
+  }
+  for(const silent of ["sp1q","TSP1Q","bitcoin:tsp1q","bitcoin:"+btc+"?sp=tsp1q",
+                        "bitcoin:"+btc+"?amount=1&req-sp=tsp1q"]) {
+    assert.throws(()=>parse(silent,"signet"),/Silent Payments/);
+  }
+  assert.throws(()=>parse("bitcoin:"+btc+"?pay=other","signet"),/Private payment/);
 });

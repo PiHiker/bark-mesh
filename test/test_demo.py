@@ -20,6 +20,37 @@ class DemoTest(unittest.TestCase):
         self.e.radio.ready.return_value = True
         self.e.wallet.balance.return_value = 500
 
+    def test_inbox_requires_operator_opt_in_and_is_private(self):
+        import mailwatch
+        args = dict(action="inbox-mode",value="persistent",nonce="1"*32)
+        with self.assertRaises(ValueError):
+            demo_command(self.e,args)
+        self.e.radio.current.protocol = 3
+        for n, (flag, route, mode) in enumerate([("1","tor","window"),("persistent","direct","scheduled"),
+                                                  ("0","tor","scheduled")],2):
+            with patch.dict("os.environ",BM_MAILBOX_WATCH=flag,BM_EGRESS=route):
+                self.e.inbox = mailwatch.Inbox(self.e.db)
+                self.assertEqual(self.e.inbox.mode,mode)
+                with self.assertRaisesRegex(ValueError,"unavailable"):
+                    demo_command(self.e,dict(args,nonce=str(n)*32))
+        with patch("station.REPORT",self.root/"status.json"), patch.dict("os.environ",SIDE="a"):
+            export(self.e,500)
+        self.assertNotIn("inbox",json.loads((self.root/"status.json").read_text()))
+        self.assertEqual(json.loads((self.root/"demo.json").read_text())["inbox"]["mode"],"scheduled")
+
+    @patch.dict("os.environ",PREVIEW_GATEWAY="1",PREVIEW_PROGRESS="")
+    def test_preview_inbox_selection_only_changes_a(self):
+        from preview import fixture
+        folder = self.root/"gateway"
+        update, action = fixture(folder,self.addCleanup)
+        update()
+        for n, mode in enumerate(("window","scheduled","persistent")):
+            args = dict(action="inbox-mode", value=mode, nonce=f"{n:032x}")
+            self.assertEqual(action("a",args)["result"]["mode"],mode)
+            self.assertEqual(json.loads((folder/"a"/"demo.json").read_text())["inbox"]["mode"],mode)
+            with self.assertRaises(ValueError):
+                action("b",args)
+
     def test_preview_send_gift_and_request_settle_on_both_sides(self):
         from preview import fixture
         for chain in ("signet", "mainnet"):
@@ -40,6 +71,95 @@ class DemoTest(unittest.TestCase):
                     self.assertEqual(report["balance"], balance)
                     self.assertEqual(report["pending_debits"], 0)
                     self.assertCountEqual([p["state"] for p in report["payments"]], states)
+
+    def test_external_preview_only_debits_the_sender(self):
+        from preview import Wallet
+        ledger = []
+        a, b = Wallet("a", ledger), Wallet("c", ledger)
+        address = "tark1"+"q"*126
+        a.send(address, 21)
+        self.assertEqual((a.balance(), b.balance()), (979, 1000))
+        self.assertEqual(b.external_history(address, False), {})
+        self.assertIsNone(b.movement(address, 21, False))
+
+    @patch.dict("os.environ", PREVIEW_GATEWAY="1", PREVIEW_GATEWAY_FEE="1", PREVIEW_PROGRESS="")
+    def test_optional_fee_has_separate_consent_and_single_debit(self):
+        from preview import fixture
+        for chain in ("signet", "mainnet"):
+            with self.subTest(chain=chain), patch.dict("os.environ", BM_NETWORK=chain):
+                root = self.root / chain
+                _, action = fixture(root, self.addCleanup)
+                ids = iter(range(32))
+                def submit(op, value, confirm=None):
+                    return action("a", dict(action=op, value=value, nonce=f"{next(ids):032x}",
+                                            network=chain, confirm=confirm))["result"]
+                def report(side):
+                    return json.loads((root/side/"status.json").read_text())
+                dest = ("ark1" if chain=="mainnet" else "tark1")+"q"*126
+                review = submit("review-send", dict(address=dest, sats=21))
+                self.assertEqual(review["optional_fee_sats"], 1)
+                result = submit("confirm-send", review["ticket"], "MAINNET")
+                self.assertEqual(result["state"], "sent")
+                self.assertEqual(report("a")["balance"], 979)
+                offer = result["gateway_fee"]
+                self.assertEqual((offer["original_sats"], offer["sats"]), (21,1))
+                self.assertNotEqual(offer["ticket"], review["ticket"])
+                if chain == "mainnet":
+                    with self.assertRaisesRegex(ValueError,"Confirm"):
+                        submit("confirm-gateway-fee", offer["ticket"])
+                self.assertEqual(submit("confirm-gateway-fee", offer["ticket"], "MAINNET"), {"state":"sent"})
+                with self.assertRaises(ValueError):
+                    submit("confirm-gateway-fee", offer["ticket"], "MAINNET")
+                self.assertEqual(report("a")["balance"], 978)
+                self.assertEqual(report("b")["balance"], 1001)
+                self.assertNotIn(offer["address"], json.dumps(report("a")))
+                self.assertNotIn(offer["ticket"], json.dumps(report("a")))
+                self.assertTrue(report("a")["external"][0]["gateway_fee"])
+                if chain == "mainnet":
+                    self.assertNotIn("optional_fee_sats", submit("review-send",dict(address=dest+"q", sats=21)))
+
+    @patch.dict("os.environ", BM_NETWORK="mainnet", PREVIEW_GATEWAY="1", PREVIEW_PROGRESS="")
+    def test_mainnet_external_twenty_one_sats_both_ways_requires_approval(self):
+        from preview import fixture
+        root = self.root / "main"
+        _, action = fixture(root, self.addCleanup)
+        def submit(side, op, value=None, confirm=None):
+            return action(side, dict(action=op, value=value, nonce=f"{next(ids):032x}",
+                                     network="mainnet", confirm=confirm))["result"]
+        ids = iter(range(32))
+        for sender, recipient in (("b","a"),("a","b")):
+            addr = submit(recipient, "receive-address")["address"]
+            self.assertTrue(addr.startswith("ark1"))
+            review = submit(sender, "review-send", dict(address=addr,sats=21))
+            for bad in (None, True, "signet"):
+                with self.assertRaisesRegex(ValueError,"real bitcoin"):
+                    submit(sender, "confirm-send", review["ticket"], bad)
+            self.assertEqual(submit(sender, "confirm-send", review["ticket"], "MAINNET"), {"state":"sent"})
+            result = submit(recipient, "check-external")
+            self.assertTrue(any(r["state"]=="received" and r["sats"]==21 for r in result))
+            self.assertNotIn(addr, (root / recipient / "status.json").read_text())
+        for side in "ab":
+            report = json.loads((root / side / "status.json").read_text())
+            self.assertEqual((report["balance"], report["pending_debits"]), (1000,0))
+
+    @patch.dict("os.environ", BM_LIGHTNING="1", BM_EGRESS="tor", PREVIEW_GATEWAY="1", PREVIEW_PROGRESS="")
+    def test_two_offline_lightning_endpoints(self):
+        from preview import fixture
+        for chain in ("signet","mainnet"):
+            root = self.root / chain
+            with patch.dict("os.environ",BM_NETWORK=chain):
+                _, action = fixture(root,self.addCleanup)
+                def submit(side,op,value,n):
+                    return action(side,dict(network=chain,action=op,value=value,
+                                            nonce=f"{n:032x}",confirm="MAINNET"))["result"]
+                invoice = submit("a","ln-invoice",21,1)["invoice"]
+                review = submit("b","ln-review",invoice,2)
+                self.assertEqual(submit("b","ln-pay",review["ticket"],3)["state"],"paid")
+                self.assertEqual(submit("a","ln-sync",None,4)[0]["state"],"settled")
+                for side, expected in (("a",1020),("b",978)):
+                    report = (root / side / "status.json").read_text()
+                    self.assertNotIn(invoice,report)
+                    self.assertEqual(json.loads(report)["balance"],expected)
 
     def test_utf8_chat_limits_and_canonical_form(self):
         for body in ["Hello 👋", "é"*54, "x"*108]:

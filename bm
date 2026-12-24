@@ -1,17 +1,38 @@
 #!/bin/sh
 set -eu
 cd "$(dirname "$0")"
-if [ "${1:-}" = test ]; then
+if [ "${1:-}" = test ] || [ "${1:-}" = test-frames ]; then
     # Run the fixtures with their own temporary state, independent of the host profile.
     export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="app:output/relay-libs:test"
     export MESH_TLS="${MESH_TLS:-$PWD/output/mesh-tls}" BM_NETWORK=signet BM_EGRESS=tor BM_FRAME_BYTES=200
-    unset SIGNET_PUBLIC_PROBE TOR_SOCKS PREVIEW_PROGRESS LINK_MODE
+    unset BM_TOR_ISOLATE SIGNET_PUBLIC_PROBE TOR_SOCKS PREVIEW_PROGRESS LINK_MODE
     if [ ! -x "$MESH_TLS" ]; then
-        echo "Build output/mesh-tls first. See the README test instructions." >&2
+        echo "Build output/mesh-tls first. See docs/testing.md." >&2
         exit 1
     fi
     python3 -c 'import grpc, google.protobuf'
+    if [ "$1" = test-frames ]; then
+        shift
+        if [ "$#" -eq 0 ]; then set -- 200 208 216 217 218 219; fi
+        python3 -c 'import sys, radio
+for size in sys.argv[1:]:
+    radio.frame_bytes(size)' "$@"
+        for size do
+            echo "Offline Python suite at $size bytes"
+            BM_FRAME_BYTES="$size" python3 -m unittest discover -s test
+        done
+        exit
+    fi
     python3 -m unittest discover -s test
+    if command -v gcc >/dev/null 2>&1; then
+        mkdir -p output
+        gcc -O3 -std=c11 -fPIC -shared -Wall -Wextra -Werror -Wl,-z,relro,-z,now \
+            gateway/native/match.c -o "output/match.so.$$"
+        mv "output/match.so.$$" output/match.so
+        BM_LARGE_RPC=1 BM_FRAME_BYTES=219 python3 test/native/equivalence.py
+    else
+        echo "Skipping native proof equivalence (GCC unavailable)"
+    fi
     node --test test/network.test.js
     python3 test/measure.py
     python3 docs/results/charts.py --check
@@ -65,7 +86,7 @@ case "${1:-}" in
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | doctor | status | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|check-external|external [args...]" >&2
+    *) echo "Usage: $0 network | doctor | status | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|confirm-gateway-fee|check-external|ln-invoice|ln-review|ln-pay|ln-status|ln-sync|btc-address|btc-status|btc-scan|btc-sync|btc-review|btc-pay|external [args...]" >&2
        exit 2 ;;
 esac
 shift

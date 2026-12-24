@@ -9,6 +9,22 @@ from station import bind_pair, demo_command, command
 
 
 class Networks(unittest.TestCase):
+    @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a", BM_NETWORK="mainnet")
+    def test_new_gateway_wallet_uses_only_local_adapters(self):
+        wallet = Bark()
+        wallet.call = Mock(side_effect=[{}, {}, {"network":"bitcoin"}])
+        with patch("bark.require_loopback") as isolated, patch("bark.checked_host") as upstream:
+            wallet.create()
+            isolated.assert_called_once()
+            upstream.assert_not_called()
+        self.assertEqual(wallet.call.call_args_list[1].args, ("wallet/create", {
+            "network":"mainnet", "ark_server":"http://127.0.0.1:7351",
+            "chain_source":{"esplora":{"url":"http://127.0.0.1:7352"}}}))
+        wallet.call = Mock(return_value={"fingerprint":"existing"})
+        with self.assertRaisesRegex(RuntimeError, "already"):
+            wallet.create()
+        wallet.call.assert_called_once_with("wallet")
+
     @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a")
     @patch("bark.time.monotonic",return_value=10)
     def test_startup_does_not_wait_five_minutes_for_local_wallet(self, clock):
@@ -124,3 +140,36 @@ class Networks(unittest.TestCase):
             with patch.dict(os.environ, {"BM_NETWORK":"mainnet"}):
                 with self.assertRaises(RuntimeError):
                     bind_pair(e)
+
+    def test_verified_radio_renumber_migrates_pairing_once(self):
+        old = {"BM_NETWORK":"signet", "OWN":"11111111", "PEER":"22222222", "PIN":"a"*64}
+        radio = Mock()
+        radio.radio.identity_pin = "b"*64
+        radio.radio.own = int("33333333", 16)
+        radio.radio.peer = int("44444444", 16)
+        radio.radio.ready.return_value = True
+        with patch.dict(os.environ, old):
+            e = Engine(":memory:", Mock(), radio)
+            self.addCleanup(e.db.close)
+            bind_pair(e)
+            with patch.dict(os.environ, {"OWN":"33333333", "PEER":"44444444",
+                                       "BM_PAIR_MIGRATE_FROM":"11111111:22222222",
+                                       "BM_PAIR_MIGRATE_OWN_PIN":"c"*64}):
+                with self.assertRaisesRegex(RuntimeError, "different pairing"):
+                    bind_pair(e)
+                self.assertEqual(e.db.execute("SELECT * FROM pairing").fetchone()[:],
+                                 ("11111111", "22222222", "a"*64))
+                os.environ["BM_PAIR_MIGRATE_OWN_PIN"] = "b"*64
+                os.environ["PIN"] = "c"*64
+                with self.assertRaisesRegex(RuntimeError, "different pairing"):
+                    bind_pair(e)
+                os.environ["PIN"] = "a"*64
+                radio.radio.ready.return_value = False
+                with self.assertRaisesRegex(RuntimeError, "different pairing"):
+                    bind_pair(e)
+                radio.radio.ready.return_value = True
+                bind_pair(e)
+                self.assertEqual(e.db.execute("SELECT * FROM pairing").fetchone()[:],
+                                 ("33333333", "44444444", "a"*64))
+                os.environ["BM_PAIR_MIGRATE_OWN_PIN"] = ""
+                bind_pair(e)  # A completed migration needs no override.

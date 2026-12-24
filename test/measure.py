@@ -4,7 +4,7 @@ from random import Random
 from unittest.mock import Mock, patch
 import arkrelay as rpc
 import protocol
-from test_packing import PackingTests, funding_fixture, header_fixture
+from test_packing import PackingTests, funding_fixture, header_fixture, blocks_fixture
 
 
 def examples():
@@ -131,6 +131,27 @@ def examples():
         wire = rpc.bundle_confirmation(plain, confirmed, prior, 101, block)
         assert rpc.unpack_chain(path, *wire, prior) == confirmed
         yield name, len(confirmed), len(wire[1])
+
+
+def blocks_sweep():
+    from types import SimpleNamespace
+    a,b = SimpleNamespace(protocol=3), SimpleNamespace(protocol=3)
+    lengths = []
+    def send(query):
+        op, wire = rpc.relay_chain(b, query[1:])
+        lengths[:] = [len(query),len(wire)]
+        return op, wire
+    a.call = send
+    print("Recent blocks | request + reply bytes before / after | minimum data fragments")
+    with patch.object(rpc,"onchain_enabled",return_value=True), patch.object(rpc,"chain_get") as get:
+        for label,height,fork in (("cold",200,0),("repeat",200,0),("one new block",201,0),
+                                  ("replace tip",201,123),("roll back",200,0),("ten new blocks",210,0)):
+            get.return_value = rpc.HTTP_OK+blocks_fixture(height,fork)
+            base = [8,len(rpc.pack_chain(rpc.BLOCKS,get.return_value)[1])]
+            assert rpc.read_blocks(a)==get.return_value
+            print(label, f"{sum(base)} / {sum(lengths)}",
+                  " → ".join(str(sum(map(rpc.fragments,pair))) for pair in (base,lengths)),sep=" | ")
+        assert get.call_count == 6
 
 
 def tip_exchange():
@@ -279,8 +300,32 @@ def mailbox_sweep():
             print(count,len(raw),*sizes," → ".join(str(rpc.fragments(n)) for n in sizes),sep=" | ")
 
 
+def dictionary_sweep():
+    """Compare raw LZMA2 on synthetic large proofs and a long-distance repeat."""
+    import lzma
+    noise = Random(712).randbytes(140000)
+    print("Fixture | 128 / 256 / 512 KiB dictionary: bytes (219-byte slim fragments)")
+    for label, raw in (("registration", (noise[:34684]*4)[:106054]),
+                       ("mailbox", (noise[:39525]*4)[:138356]),
+                       ("distant repeat control", noise[:80000]+bytes(53000)+noise[:5356])):
+        row = []
+        for kib in (128, 256, 512):
+            filters = [dict(rpc.LONG_FILTER[0], dict_size=kib*1024)]
+            body = lzma.compress(raw, format=lzma.FORMAT_RAW, filters=filters)
+            assert lzma.decompress(body, format=lzma.FORMAT_RAW, filters=filters) == raw
+            size = len(body)+33
+            row.append(f"{size} ({(size+31+210)//211})")
+        print(label, *row, sep=" | ")
+
+
 if __name__ == "__main__":
     import sys
+    if sys.argv[1:] == ["--blocks-sweep"]:
+        blocks_sweep()
+        raise SystemExit
+    if sys.argv[1:] == ["--dictionary-sweep"]:
+        dictionary_sweep()
+        raise SystemExit
     if sys.argv[1:] == ["--mailbox-sweep"]:
         mailbox_sweep()
         raise SystemExit

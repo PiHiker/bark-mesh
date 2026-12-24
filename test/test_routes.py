@@ -37,6 +37,65 @@ class RouteTest(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises((OSError, asyncio.IncompleteReadError)):
                 await exercise(bad)
 
+    async def test_isolated_socks_labels_and_remote_dns(self):
+        with patch.dict(os.environ,BM_TOR_ISOLATE="1",BM_EGRESS="tor"):
+            self.assertIn(("inbox","ark",7443),list(routes.listeners_for_network()))
+            labels = {}
+            for service in ("inbox","ark","chain","inbox"):
+                reader, writer = asyncio.StreamReader(), Mock(drain=AsyncMock())
+                reader.feed_data(b"\x05\x02\x01\x00\x05\x00\x00\x01"+bytes(6))
+                await routes.socks(reader,writer,service)
+                hello, auth, connect = [c.args[0] for c in writer.write.call_args_list]
+                self.assertEqual(hello,b"\x05\x01\x02")
+                self.assertEqual(auth[:12],b"\x01\x09<torS0X>0\x20")
+                self.assertEqual(len(auth),44)
+                self.assertEqual(labels.setdefault(service,auth),auth)
+                host = routes.hostname("ark" if service=="inbox" else service).encode()
+                self.assertEqual(connect,b"\x05\x01\x00\x03"+bytes([len(host)])+host+b"\x01\xbb")
+            self.assertEqual(len(set(labels.values())),3)
+            isolated = routes.path("ark")
+            os.environ["BM_TOR_ISOLATE"]="0"
+            self.assertNotEqual(isolated,routes.path("ark"))
+            with self.assertRaises(ValueError):
+                routes.proxy_hostname("inbox")
+
+    async def test_isolation_never_falls_back_to_untagged(self):
+        with patch.dict(os.environ,BM_TOR_ISOLATE="1",BM_EGRESS="tor"):
+            for reply in (b"\x05\x00", b"\x05\x02\x01\x01", b"\x05\x02"):
+                reader, writer = asyncio.StreamReader(), Mock(drain=AsyncMock())
+                reader.feed_data(reply)
+                reader.feed_eof()
+                with patch.object(asyncio,"open_connection",return_value=(reader,writer)) as dial:
+                    with self.assertRaises(ConnectionError):
+                        await routes.through_tor("inbox",[("fixture",9050)])
+                    self.assertEqual(dial.call_count,1)
+                    writer.close.assert_called_once()
+                    self.assertLessEqual(writer.write.call_count,2)
+            os.environ["BM_EGRESS"]="direct"
+            with self.assertRaises(ValueError):
+                routes.path("ark")
+            os.environ["BM_TOR_ISOLATE"]="bad"
+            with self.assertRaises(ValueError):
+                routes.isolate()
+
+    async def test_isolated_backup_repeats_only_proxy_negotiation(self):
+        peers = []
+        for reply in (b"\x05\x00", b"\x05\x02\x01\x01",
+                      b"\x05\x02\x01\x00\x05\x00\x00\x01"+bytes(6)):
+            reader = asyncio.StreamReader()
+            reader.feed_data(reply)
+            reader.feed_eof()
+            peers.append((reader,Mock(drain=AsyncMock())))
+        with patch.dict(os.environ,BM_TOR_ISOLATE="1",BM_EGRESS="tor"), \
+             patch.object(asyncio,"open_connection",side_effect=peers):
+            servers = [(name,9050) for name in ("untagged","rejected","accepted")]
+            self.assertEqual(await routes.through_tor("inbox",servers),peers[-1])
+        self.assertEqual([w.write.call_count for _,w in peers],[1,2,3])
+        for _,w in peers[:2]:
+            w.close.assert_called_once()
+        for _,w in peers[1:]:
+            self.assertEqual(w.write.call_args_list[1].args[0],routes.isolation_request("inbox"))
+
     async def test_no_direct_fallback(self):
         servers = [("test-a", 9050), ("test-b", 9050)]
         with patch.object(asyncio, "open_connection", side_effect=OSError) as connect:

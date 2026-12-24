@@ -62,6 +62,20 @@ class RecoveryTests(unittest.TestCase):
     def tearDown(self):
         self.wallet.send.assert_not_called()
 
+    @patch.dict(os.environ, {"SIDE":"b"})
+    def test_wallet_free_gateway_reports_relay_and_rejects_wallet_actions(self):
+        self.e.relay_only = True
+        self.wallet.call.reset_mock()
+        report = command(self.e,["status"])
+        self.assertTrue(report["relay_only"])
+        self.assertIsNone(report["balance"])
+        with self.assertRaisesRegex(ValueError,"gateway has no wallet"):
+            command(self.e,["sync"])
+        with self.assertRaisesRegex(ValueError,"gateway has no wallet"):
+            demo_command(self.e,{"network":"signet","action":"receive-address",
+                                 "value":None,"nonce":"a"*32})
+        self.wallet.call.assert_not_called()
+
     @patch.dict(os.environ, {"SIDE":"a"})
     def test_crash_resume_lost_response_and_late_duplicate(self):
         self.e.change(REF, "sending")
@@ -278,6 +292,234 @@ class RecoveryTests(unittest.TestCase):
         self.assertEqual(self.e.get(REF)["state"], "sent")
         self.radio.send.assert_not_called()  # expired
         self.assertEqual(self.sync.call_count, 3)
+
+    def watch_external(self, *addresses):
+        self.history = []
+        self.wallet.address = Mock(side_effect=addresses)
+        for _ in addresses:
+            self.e.receive_address()
+
+    def test_external_watch_shared_read_stops_after_verified_credit(self):
+        self.e.db.execute("DELETE FROM payments")
+        self.watch_external(ADDR, ADDR+"p")
+        self.now += 299
+        self.assertFalse(self.recovery.run())
+        self.now += 1
+        self.reopen()
+        self.radio.ready.return_value = False
+        self.assertFalse(self.recovery.run())
+        self.radio.ready.return_value = True
+        self.sync.assert_not_called()
+        self.assertTrue(self.recovery.run())
+        self.assertEqual([r["state"] for r in self.e.external_activity()], ["waiting"]*2)
+        self.history = [movement(id=i+1, status="successful", sent_to=[],
+            received_on=[{"destination":{"type":"ark","value":address},"amount_sat":17}])
+            for i,address in enumerate((ADDR,ADDR+"p"))]
+        self.now += 300
+        self.assertTrue(self.recovery.run())
+        self.assertEqual([r["state"] for r in self.e.external_activity()], ["received"]*2)
+        self.now += 600
+        self.assertFalse(self.recovery.run())
+        self.assertEqual(self.sync.call_count,2)
+        self.wallet.send.assert_not_called()
+        self.radio.send.assert_not_called()
+
+    def test_unused_external_address_stops_auto_polling_after_two_hours(self):
+        self.e.db.execute("DELETE FROM payments")
+        self.watch_external(ADDR)
+        self.now += 7201
+        self.reopen()
+        self.assertFalse(self.recovery.run())
+        self.e.check_external(sync=True)
+        self.sync.assert_called_once_with("wallet/sync/mailbox")
+
+    def test_stream_hint_interrupts_backoff_but_does_not_grant_credit(self):
+        import mailwatch
+        self.e.db.execute("DELETE FROM payments")
+        watch = self.radio.current.mailwatch = mailwatch.Receiver()
+        self.wallet.address = Mock(return_value=ADDR)
+        self.wallet.external_history = Mock(return_value={})
+        self.assertEqual(command(self.e,["receive-address"]),{"address":ADDR})
+        self.sync.side_effect = lambda _: watch.wrap(b"read", 144)
+        self.assertTrue(self.recovery.run())
+        watch.notice(watch.token, mailwatch.ACTIVE)
+        self.now += 310
+        self.assertFalse(self.recovery.run())
+        watch.notice(watch.token+1, mailwatch.READY)
+        self.assertFalse(self.recovery.run())
+        watch.notice(watch.token, mailwatch.READY)
+        self.assertTrue(self.recovery.run())
+        self.assertEqual(self.e.external_activity()[0]["state"],"waiting")
+        watch.notice(watch.token, mailwatch.READY)
+        self.assertFalse(self.recovery.run())
+        self.assertEqual(self.sync.call_count,2)
+
+    @patch.dict(os.environ, BM_MAILBOX_WATCH="persistent", BM_EGRESS="tor")
+    def test_inbox_preference_stops_stream_and_survives_reconnect_and_restart(self):
+        import mailwatch
+        from meshlink import RESULT
+        self.e.db.execute("DELETE FROM payments")
+        self.e.inbox = mailwatch.Inbox(self.e.db)
+        link = self.radio.current
+        link.protocol = 3
+        link.call.return_value = (RESULT, b"")
+        watch = link.mailwatch = mailwatch.Receiver()
+        self.sync.side_effect = lambda _: watch.wrap(b"read", 144)
+        self.assertTrue(self.recovery.run())
+        old = watch.token
+        watch.notice(old, mailwatch.ACTIVE)
+        args = dict(action="inbox-mode", value="scheduled", nonce=REF)
+        self.assertEqual(demo_command(self.e,args)["mode"],"scheduled")
+        link.call.assert_called_once_with(mailwatch.STOP, timeout=30, stage="mailbox")
+        watch.notice(old, mailwatch.READY)
+        self.assertEqual(watch.status(),"idle")
+        with self.assertRaisesRegex(ValueError,"Already submitted"):
+            demo_command(self.e,args)
+        self.reopen()
+        self.e.inbox = mailwatch.Inbox(self.e.db)
+        link.mailwatch = mailwatch.Receiver()
+        self.now += 300
+        self.assertFalse(self.recovery.run())
+        self.wallet.address = Mock(return_value=ADDR)
+        self.wallet.external_history = Mock(return_value={})
+        command(self.e,["receive-address"])
+        self.assertEqual(link.mailwatch.status(),"idle")
+        self.now += 301
+        self.assertTrue(self.recovery.run())
+        self.assertEqual(self.sync.call_count,2)
+        command(self.e,["inbox-mode","window"])
+        self.now += 30
+        self.assertFalse(self.recovery.run())
+        self.assertFalse(link.mailwatch.persistent)
+        self.wallet.address.return_value = ADDR+"p"
+        command(self.e,["receive-address"])
+        self.assertEqual(link.mailwatch.status(),"queued")
+        link.call.side_effect = TimeoutError()
+        with self.assertRaisesRegex(ValueError,"Stop unconfirmed"):
+            command(self.e,["inbox-mode","scheduled"])
+        self.assertEqual(mailwatch.Inbox(self.e.db).mode,"scheduled")
+        self.assertTrue(self.e.inbox.report()["stop_pending"])
+        link.call.side_effect = None
+        retry = dict(action="inbox-mode", value="retry-stop", nonce="b"*32)
+        result = demo_command(self.e,retry)
+        self.assertEqual(result["mode"],"scheduled")
+        self.assertFalse(result["stop_pending"])
+        self.assertEqual(link.call.call_count,3)
+        with self.assertRaisesRegex(ValueError,"No pending"):
+            demo_command(self.e,dict(retry,nonce="c"*32))
+        self.assertEqual(link.call.call_count,3)
+        self.assertEqual(self.sync.call_count,2)
+        self.wallet.send.assert_not_called()
+
+    @patch.dict(os.environ, BM_MAILBOX_WATCH="persistent", BM_EGRESS="tor")
+    def test_persistent_watch_without_request_rearms_and_bounds_reconnects(self):
+        import mailwatch
+        self.e.db.execute("DELETE FROM payments")
+        watch = self.radio.current.mailwatch = mailwatch.Receiver()
+        self.sync.side_effect = lambda _: self.radio.current.mailwatch.wrap(b"read", 144)
+        self.assertTrue(self.recovery.run())
+        first = watch.token
+        watch.notice(first, mailwatch.ACTIVE)
+        self.now += 60
+        self.assertFalse(self.recovery.run())
+        watch.notice(first, mailwatch.READY)
+        self.assertTrue(self.recovery.run())
+        self.assertFalse(self.recovery.run())
+        self.now += 5
+        self.assertTrue(self.recovery.run())
+        watch.notice(first, mailwatch.READY)
+        self.assertEqual(watch.status(), "sent")
+        self.radio.current.mailwatch = mailwatch.Receiver()
+        self.assertFalse(self.recovery.run())
+        self.now += 30
+        self.assertTrue(self.recovery.run())
+        self.assertEqual(self.sync.call_count, 4)
+        self.assertEqual(self.e.external_activity(), [])
+
+    def test_timing_requires_new_credit_even_on_a_reused_address(self):
+        import mailwatch
+        self.e.db.execute("DELETE FROM payments")
+        watch = self.radio.current.mailwatch = mailwatch.Receiver()
+        watch.persistent = True
+        credit = movement(status="successful", sent_to=[], received_on=movement()["sent_to"])
+        self.history = [credit]
+        def wake():
+            watch.request()
+            watch.take()
+            watch.wrap(b"read", 9)
+            watch.notice(watch.token, mailwatch.READY)
+            watch.notice(watch.token, mailwatch.READY)
+            self.assertTrue(self.recovery.run())
+        wake()
+        self.assertIsNone(watch.metrics()["last_credit_ms"])
+        self.sync.side_effect = lambda _: self.history.append(dict(credit, id=43))
+        with patch.object(mailwatch.time, "monotonic_ns", side_effect=[10**9, 1_000_124_000, 6_012_000_000]):
+            wake()
+        self.assertEqual(watch.metrics(), dict(wakeups=2, credited_wakes=1, last_dispatch_us=124, last_credit_ms=5012))
+        self.history = None
+        self.sync.side_effect = None
+        wake()
+        self.assertEqual(self.sync.call_count, 3)
+        self.assertEqual(watch.metrics()["credited_wakes"], 1)
+
+    def test_stream_end_restores_scheduled_polling(self):
+        import mailwatch
+        self.e.db.execute("DELETE FROM payments")
+        watch = self.radio.current.mailwatch = mailwatch.Receiver()
+        self.watch_external(ADDR)
+        watch.request()
+        self.sync.side_effect = lambda _: watch.wrap(b"read", 144)
+        self.assertTrue(self.recovery.run())
+        watch.notice(watch.token,mailwatch.ACTIVE)
+        self.now += 310
+        self.assertFalse(self.recovery.run())
+        watch.notice(watch.token,mailwatch.END)
+        self.now += 31
+        self.assertTrue(self.recovery.run())
+        self.assertEqual(self.sync.call_count,2)
+
+    def test_new_receive_address_still_polls_with_old_unused_address(self):
+        self.e.db.execute("DELETE FROM payments")
+        self.watch_external(ADDR)
+        self.now += 7201
+        self.reopen()
+        self.watch_external(ADDR+"p")
+        self.assertFalse(self.e.inbox_due())
+        self.now += 300
+        self.assertTrue(self.e.inbox_due())
+        self.assertTrue(self.recovery.run())
+        self.sync.assert_called_once_with("wallet/sync/mailbox")
+        self.assertFalse(self.e.inbox_due())
+
+    def test_external_timeout_and_manual_check_backoff_survive_restart(self):
+        self.e.db.execute("DELETE FROM payments")
+        self.watch_external(ADDR)
+        self.now += 300
+        self.sync.side_effect = TimeoutError
+        with self.assertRaises(TimeoutError):
+            self.recovery.run()
+        self.now += 299
+        self.reopen()
+        self.assertFalse(self.recovery.run())
+        self.sync.side_effect = None
+        self.e.check_external(sync=True)
+        self.now += 299
+        self.reopen()
+        self.assertFalse(self.recovery.run())
+        self.sync.assert_called_with("wallet/sync/mailbox")
+        self.assertEqual(self.sync.call_count,2)
+        self.wallet.send.assert_not_called()
+
+    @patch.dict(os.environ, BM_NETWORK="mainnet")
+    def test_mainnet_external_watch_only_reads_and_reuses_peer_poll(self):
+        self.wallet.check_network = Mock()
+        self.e.db.execute("UPDATE payments SET role='receive',state='waiting'")
+        self.watch_external(ADDR[1:])
+        self.now += 300
+        self.assertTrue(self.recovery.run())
+        self.assertFalse(self.e.inbox_due())
+        self.sync.assert_called_once_with("wallet/sync/mailbox")
+        self.wallet.send.assert_not_called()
 
     def test_missing_notice_and_duplicate_after_receipt(self):
         self.e.db.execute("UPDATE payments SET role='receive', state='waiting'")

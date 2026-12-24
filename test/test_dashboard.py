@@ -58,7 +58,20 @@ class DashboardTest(unittest.TestCase):
         finally:
             c.close()
 
+    def test_large_rpc_action_budget_covers_station_timeout(self):
+        import dashboard, os
+        for flag,seconds in (("0",610),("1",2140)):
+            with patch.dict(os.environ,BM_LARGE_RPC=flag):
+                for path in ("/api/status","/api/demo"):
+                    self.assertEqual(json.loads(self.request(path)[1])["large_rpc"],flag=="1")
+                with patch("dashboard.socket.socket") as sock:
+                    conn=sock.return_value.__enter__.return_value
+                    conn.makefile.return_value.readline.return_value=b"{}"
+                    dashboard.station_action("a",{})
+                    conn.settimeout.assert_called_once_with(seconds)
+
     def test_static_assets(self):
+        self.assertTrue({"/decoder.js", "/scan.js", "/scan.css"} <= ASSETS.keys())
         for url in ASSETS:
             code, body, headers = self.request(url)
             self.assertEqual(code, 200)
@@ -66,6 +79,7 @@ class DashboardTest(unittest.TestCase):
             if url in ("/", "/monitor"):
                 ids = re.findall(rb'\bid="([^"]+)"', body)
                 self.assertEqual(len(ids), len(set(ids)), "Duplicate HTML id")
+            self.assertEqual(headers["Permissions-Policy"], "camera=(self), microphone=(), geolocation=()")
             self.assertIn("frame-ancestors 'none'", headers["Content-Security-Policy"])
 
     def test_monitor_and_actions_require_one_loopback_host(self):
@@ -101,7 +115,7 @@ class DashboardTest(unittest.TestCase):
 
     def test_both_views_include_profile_and_radio_role_while_locked(self):
         def station(side):
-            return {"side":side, "profile":"hybrid", "transport":{
+            return {"side":side, "profile":"hybrid", "relay_only":side=="b", "transport":{
                 "role":"offline" if side == "a" else "gateway", "at":100, "status":"hybrid"}}
         with patch("dashboard.read_side", side_effect=station):
             for path in ("/api/demo", "/api/status"):
@@ -110,6 +124,7 @@ class DashboardTest(unittest.TestCase):
                 view = json.loads(raw)
                 for side in "ab":
                     self.assertEqual(view[side]["profile"], "hybrid")
+                    self.assertEqual(view[side]["relay_only"],side=="b")
                     self.assertEqual(view[side]["transport"], station(side)["transport"])
 
     def test_read_only_and_allowlist(self):

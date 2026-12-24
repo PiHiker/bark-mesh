@@ -8,7 +8,8 @@ import tempfile
 import time
 import unittest
 
-from meshlink import (CALL, CHAT, ACK_REQUEST, HEADER, WINDOW_ACK, WINDOW_DATA, CHUNK, FRAME_BYTES,
+from meshlink import (CALL, CHAT, RESULT, ACK_REQUEST, HEADER, WINDOW_ACK, WINDOW_DATA, WIDE_ACK,
+                      WIDE_REQUEST, CHUNK, FRAME_BYTES,
                       MeshLink, ReconnectingLink, ack_window)
 from protocol import chat_frame, frame
 
@@ -104,6 +105,28 @@ class RelayTest(unittest.TestCase):
         self.a = MeshLink(first, "a", self.root / "a", BINARY, .08, relay=relay, window=window,
                           piggyback="a" in piggyback)
         self.addCleanup(self.a.close)
+
+    def test_closing_link_releases_watches_before_relay_returns(self):
+        from unittest.mock import Mock, patch
+        from concurrent.futures import Future
+        import lnwatch
+        with patch.dict(os.environ,BM_MAILBOX_WATCH="1",BM_EGRESS="tor",BM_LIGHTNING_AUTO="1",BM_LIGHTNING="1"):
+            self.pair()
+            self.assertTrue(self.b.connected.wait(5))
+            watch = self.b.subscription
+            stream = watch.stream = Mock()
+            channel = Mock()
+            prefetch = channel.unary_unary.return_value.future.return_value = Future()
+            watch.prefetch(stream,channel,b"read",[])
+            waits = self.b.ln_waits = lnwatch.Waits(self.b)
+            pending = waits.pending[4] = Future()
+            self.b.close()
+            self.b.close()
+            stream.cancel.assert_called_once()
+            self.assertTrue(prefetch.cancelled())
+            self.assertTrue(pending.cancelled())
+            waits.start(channel,lnwatch.START,b"\x0a\x20"+bytes(32),[],b"")
+            self.assertEqual(waits.metrics()["started"],0)
 
     def receipt_pair(self, sides="ab"):
         self.pair(window=4, piggyback=sides)
@@ -378,6 +401,38 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(set(final), {"acked", "total", "retries", "at"})
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_large_mailbox_spans_tls_records_and_echoes_a_short_reference(self):
+        from random import Random
+        from unittest.mock import patch
+        import arkrelay as r
+        import grpc
+        from test_packing import PackingTests
+        raw, registration = PackingTests.mailbox(Random(21).randbytes(96450))
+        opts = (("grpc.max_receive_message_length",131072),("grpc.max_send_message_length",131072))
+        seen = []
+        def rpc(method):
+            def invoke(payload, **kwargs):
+                seen.append((method,payload))
+                return raw if method==r.READ else b""
+            return invoke
+        with patch("meshlink.RPC_LIMIT",131072), patch.object(r,"RPC_LIMIT",131072), \
+                patch.object(r,"LOCAL_OPTIONS",opts), patch.object(grpc,"secure_channel") as upstream, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            upstream.return_value.__enter__.return_value.unary_unary.side_effect = rpc
+            a, _, _ = self.managed_pair(r.attach,window=4)
+            server, chain = r.start(a,0,0)
+            self.addCleanup(server.stop,0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            meta = (("x-user-agent","barkd/0.9.3"),("pver","6"))
+            with grpc.insecure_channel(f"127.0.0.1:{chain.rpc_port}") as c:
+                self.assertEqual(c.unary_unary(r.READ)(b"request",metadata=meta,timeout=15),raw)
+                before = a.current.next_tx
+                c.unary_unary(r.REGISTRATIONS[0])(registration,metadata=meta,timeout=10)
+                self.assertEqual(a.current.next_tx-before,1)
+            self.assertEqual(seen,[(r.READ,b"request"),(r.REGISTRATIONS[0],registration)])
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_registration_and_mailbox_reconstruct_originals(self):
         from unittest.mock import patch
         import arkrelay
@@ -498,6 +553,10 @@ class RelayTest(unittest.TestCase):
                 self.drain_acks()
                 self.assertEqual((self.a.next_tx-start[0], self.b.next_tx-start[1]), (1, count))
                 handler.recent.remember(new)  # Only one side has it. Fall back.
+            stats = self.a.report()["mailbox_compression"]
+            self.assertEqual(sum(stats["methods"].values()), 2)
+            self.assertEqual(stats["raw_bytes"], len(reply))
+            self.assertIn(stats["last"], ("raw", "deflate", "lzma2"))
             self.assertEqual([c.args[0] for c in rpc.call_args_list], [old, query, query])
             self.assertEqual(dict(rpc.call_args.kwargs["metadata"]), meta)
             context.abort.assert_not_called()
@@ -951,7 +1010,7 @@ class RelayTest(unittest.TestCase):
             self.assertTrue(link.connected.wait(5))
             self.assertEqual(link.report()["ack_window"], width)
             ops = [p[15] for p in link.radio.frames]
-            if FRAME_BYTES == 208 and width > 1:
+            if FRAME_BYTES >= 208 and width > 1:
                 # Each direction can finish a flight with a smaller group.
                 data = {WINDOW_DATA | ((n-1)<<2) | i | flag for n in range(2,width+1)
                         for i in range(n) for flag in (0, ACK_REQUEST)}
@@ -962,6 +1021,754 @@ class RelayTest(unittest.TestCase):
             else:
                 self.assertTrue(all(op in (0, 1) for op in ops))
         self.drain_acks()
+
+    def test_wide_window_selective_retry_and_exact_delivery(self):
+        self.pair(window=16)
+        for link in (self.a, self.b):
+            self.assertTrue(link.connected.wait(5))
+            self.assertTrue(link.wide)
+            self.assertEqual(link.report()["ack_window"], 16)
+        self.drain_acks()
+        start = self.a.next_tx
+        retries = self.a.retries
+        send = self.a.radio.send
+        dropped = []
+
+        def lose_one(packet):
+            _, _, seq, op = HEADER.unpack_from(packet)
+            if 4 <= (op & ~WIDE_REQUEST) <= 15 and seq == start+2 and not dropped:
+                dropped.append(packet)
+                return
+            send(packet)
+
+        self.a.radio.send = lose_one
+        request = b"w"*2900
+        self.a.write(CALL, 11, request)
+        self.assertEqual(self.b.calls.get(timeout=4), (11, request))
+        self.drain_acks()
+        self.assertGreaterEqual(self.a.next_tx-start, 5)
+        self.assertEqual(len(dropped), 1)
+        self.assertEqual(self.a.retries-retries, 1)
+        self.assertTrue(any(p[15] == WIDE_ACK and len(p) == HEADER.size+2
+                            for p in self.b.radio.frames))
+
+    def stage_wide_burst(self):
+        # Go can emit this message as multiple TLS records. The local socket
+        # sometimes drains after just seven packets. These two tests require
+        # one 16-packet flight to exercise a specific ACK bitmap and deadline.
+        from unittest.mock import patch
+        emit = MeshLink._record
+        buffered = bytearray()
+        armed = False
+
+        def collect(link, record):
+            nonlocal armed
+            if not armed or link is not self.a:
+                return emit(link, record)
+            buffered.extend(record)
+            if len(buffered) > 15*CHUNK:
+                armed = False
+                emit(link, bytes(buffered))
+
+        self.enterContext(patch.object(MeshLink, "_record", collect))
+        self.pair(window=16)
+        for link in (self.a,self.b):
+            self.assertTrue(link.connected.wait(5) and link.wide)
+        self.drain_acks()
+        armed = True
+
+    def test_long_fast_wide_burst_allows_queue_drain(self):
+        import threading
+        self.stage_wide_burst()
+        send = self.b.radio.send
+        self.a.ack_seconds = .1
+        self.a.preset = 0
+        delayed = []
+
+        def slow_ack(packet):
+            if HEADER.unpack_from(packet)[3] == WIDE_ACK and not delayed:
+                timer = threading.Timer(.26, send, args=(packet,))
+                delayed.append(timer)
+                self.addCleanup(timer.cancel)
+                timer.start()
+            else:
+                send(packet)
+
+        self.b.radio.send = slow_ack
+        retries = self.a.retries
+        request = b"q"*(15*CHUNK)
+        self.a.write(CALL, 7, request)
+        self.assertEqual(self.b.calls.get(timeout=2), (7,request))
+        self.drain_acks()
+        self.assertTrue(delayed)
+        self.assertEqual(self.a.retries, retries)
+
+    def test_wide_probe_after_lost_gap_repair_ack(self):
+        self.stage_wide_burst()
+        start = self.a.next_tx
+        data, receipts = [], []
+        send_data, send_ack = self.a.radio.send, self.b.radio.send
+
+        def lose_third(packet):
+            seq = HEADER.unpack_from(packet)[2]
+            data.append(seq-start)
+            if seq != start+2 or data.count(2) > 1:
+                send_data(packet)
+
+        def lose_completion(packet):
+            if HEADER.unpack_from(packet)[3] == WIDE_ACK:
+                receipts.append(int.from_bytes(packet[HEADER.size:], "big"))
+                if len(receipts) == 2:
+                    return
+            send_ack(packet)
+
+        self.a.radio.send, self.b.radio.send = lose_third, lose_completion
+        request = b"q"*(15*CHUNK)
+        self.a.write(CALL, 7, request)
+        self.assertEqual(self.b.calls.get(timeout=2), (7, request))
+        self.wait_sent(self.a, start+16)
+        self.assertEqual(data, list(range(16))+[2, 2])
+        self.assertEqual(receipts, [0xfffb, 0xffff, 0xffff])
+        self.assertTrue(self.b.calls.empty() and self.a.ready() and self.b.ready())
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_restart_proof_inventory_and_one_sided_loss(self):
+        from unittest.mock import Mock, patch
+        from random import Random
+        import arkrelay as r
+        import grpc
+        from test_packing import PackingTests
+        rng = Random(736)
+        data = rng.randbytes(5100)
+        _, registration = PackingTests.mailbox(data)
+        seen = []
+        def upstream(method):
+            def invoke(payload, **kwargs):
+                seen.append((method, payload))
+                return b""
+            return invoke
+        with patch.dict(os.environ, BM_PROOF_CACHE="1", BM_SLIM_HEADER="1"), \
+                patch("proofstore.ROOT", self.root), patch.object(grpc,"secure_channel") as server, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            server.return_value.__enter__.return_value.unary_unary.side_effect = upstream
+            for mode in ("cold", "hit", "lost", "missing-a"):
+                if mode == "lost":
+                    (self.root/"proofs-v1-signet-b.bin").unlink()
+                if mode == "missing-a":
+                    (self.root/"proofs-v1-signet-a.bin").unlink()
+                self.pair(window=16)
+                for link in (self.a,self.b):
+                    self.assertTrue(link.connected.wait(5))
+                    link.ack_seconds = .5
+                self.drain_acks()
+                r.attach(self.b)
+                handler = r.LocalArk(self.a)
+                ctx = Mock()
+                ctx.invocation_metadata.return_value = (("x-user-agent","barkd/0.9.3"),("pver","6"))
+                rpc = handler.service(Mock(method=r.REGISTRATIONS[0])).unary_unary
+                before = self.a.next_tx
+                with patch.object(self.a, "call", wraps=self.a.call) as calls:
+                    self.assertEqual(rpc(registration,ctx),b"")
+                self.drain_acks()
+                requests = [call.args[0] for call in calls.call_args_list]
+                self.assertEqual(len(requests),1+int(mode in ("hit","lost")))
+                if mode == "hit":
+                    self.assertEqual(self.a.next_tx-before,2)  # inventory plus registration
+                    self.assertEqual(len(requests[-1]),35)
+                elif mode == "cold":
+                    cold = requests[-1]
+                    self.assertGreater(self.a.next_tx-before,20)
+                else:
+                    # TLS record splits can change the number of cold frames.
+                    self.assertEqual(requests[-1],cold)
+                self.a.close()
+                self.b.close()
+        self.assertEqual(seen,[(r.REGISTRATIONS[0],registration)]*4)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_signet_lightning_long_poll_wakes_over_link(self):
+        import grpc, arkrelay as r, lnwatch
+        from concurrent.futures import Future
+        from unittest.mock import Mock, patch
+        ctx = Mock()
+        meta = [("x-user-agent","barkd/0.9.3"),("pver","6")]
+        ctx.invocation_metadata.return_value = tuple(meta)
+        with patch.dict(os.environ,BM_NETWORK="signet",BM_LIGHTNING="1",BM_EGRESS="tor",BM_LIGHTNING_AUTO="1"), patch.object(
+                grpc,"secure_channel") as server, patch.object(r,"checked_host",return_value="fixture.invalid"):
+            self.pair(window=4)
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+            channel = server.return_value.__enter__.return_value
+            r.attach(self.b)
+            handler = r.LocalArk(self.a)
+            for i,method in enumerate((lnwatch.START,lnwatch.CHECK)):
+                key = bytes([i])*32
+                request = b"\x0a\x20"+key
+                wait = Future()
+                rpc = channel.unary_unary.return_value
+                rpc.return_value = b"invoice" if not i else b"\x0a\x00"
+                rpc.future.return_value = wait
+                fn = handler.service(Mock(method=method)).unary_unary
+                self.assertEqual(fn(request,ctx),rpc.return_value)
+                channel.unary_unary.assert_called_with(lnwatch.RECEIVE if not i else method)
+                rpc.future.assert_called_with(request+b"\x10\x01",metadata=meta,timeout=900)
+                self.assertTrue(self.a.ln_ready.empty())
+                wait.set_result(b"private")
+                self.assertEqual(self.a.ln_ready.get(timeout=4),lnwatch.token(key))
+                self.assertEqual(self.a.report()["lightning_notices"],i+1)
+                counts = self.b.report()["lightning_waits"]
+                self.assertEqual((counts["started"],counts["completed"],counts["active"]),(i+1,i+1,0))
+
+    def test_lightning_unary_calls_are_opt_in_and_uncached(self):
+        import grpc
+        import arkrelay as r
+        from unittest.mock import Mock, patch
+        ctx = Mock()
+        meta = {"x-user-agent":"barkd/0.9.3","pver":"6"}
+        ctx.invocation_metadata.return_value = tuple(meta.items())
+        method = r.LIGHTNING[0]
+        with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor"), \
+                patch.object(grpc,"secure_channel") as server, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            self.pair(window=4)
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+            channel = server.return_value.__enter__.return_value
+            channel.unary_unary.return_value.return_value = b"answer"
+            r.attach(self.b)
+            handler = r.LocalArk(self.a)
+            for name in (*r.LIGHTNING,method):
+                fn = handler.service(Mock(method=name)).unary_unary
+                self.assertEqual(fn(b"fixture",ctx),b"answer")
+                channel.unary_unary.assert_called_with(name)
+                channel.unary_unary.return_value.assert_called_with(b"fixture",metadata=list(meta.items()),timeout=30)
+            self.assertEqual(channel.unary_unary.call_count,len(r.LIGHTNING)+1)
+            self.assertFalse(handler.recent.entries)
+            wire = r.encode(method,b"fixture",meta,protocol=3)
+            for bad in (wire[:-8], wire[:-8]+b"\xff",bytes([wire[0]|r.PACKED])+wire[1:]):
+                with self.assertRaises(ValueError):
+                    r.decode(bad,protocol=3)
+            with self.assertRaises(ValueError):
+                r.decode(wire,protocol=2)
+            for option, route in (("0","tor"),("1","direct")):
+                with patch.dict(os.environ,BM_LIGHTNING=option,BM_EGRESS=route):
+                    self.assertIsNone(handler.service(Mock(method=method)))
+                    with self.assertRaises(ValueError):
+                        r.decode(wire,protocol=3)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_isolated_inbox_channel_keeps_payments_on_ark(self):
+        import grpc
+        import arkrelay as r
+        from contextlib import nullcontext
+        from unittest.mock import MagicMock, Mock, patch
+        # Prepare the exact channel objects before the relay thread enters them.
+        ark, inbox = Mock(), Mock()
+        inbox.unary_unary.return_value.return_value = b""
+        inbox.unary_stream.return_value.return_value = MagicMock()
+        ark.unary_unary.return_value.return_value = b""
+        with patch.dict(os.environ,BM_TOR_ISOLATE="1",BM_EGRESS="tor",BM_MAILBOX_WATCH="1"), \
+                patch.object(grpc,"secure_channel",side_effect=[nullcontext(ark),nullcontext(inbox)]) as channels, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            self.pair(window=12)
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+                link.ack_seconds = .5
+            self.drain_acks()
+            r.attach(self.b)
+            ctx = Mock()
+            ctx.invocation_metadata.return_value = (("x-user-agent","barkd/0.9.3"),("pver","6"))
+            client = r.LocalArk(self.a)
+            self.a.mailwatch.request()
+            self.assertEqual(self.a.mailwatch.take(),"open")
+            for method in (r.READ,r.ARK+"GetArkInfo"):
+                self.assertEqual(client.service(Mock(method=method)).unary_unary(b"",ctx),b"")
+            inbox.unary_unary.assert_called_once_with(r.READ)
+            inbox.unary_stream.assert_called_once_with(r.mailwatch.SUBSCRIBE)
+            ark.unary_unary.assert_called_once_with(r.ARK+"GetArkInfo")
+            ark.unary_stream.assert_not_called()
+            self.assertEqual([c.args[0] for c in channels.call_args_list],
+                             ["fixture.invalid:443","fixture.invalid:7443"])
+            self.assertEqual(dict(channels.call_args.kwargs["options"])["grpc.default_authority"],"fixture.invalid")
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_stream_wakes_once_over_one_hybrid_radio_fragment(self):
+        import grpc
+        import arkrelay as r
+        import mailwatch
+        from unittest.mock import Mock,patch
+        from threading import Event
+        event = Event()
+        class Stream:
+            def initial_metadata(self):
+                return ()
+            def is_active(self):
+                return True
+            def cancel(self):
+                event.set()
+            def __iter__(self):
+                if event.wait(4):
+                    yield b"synthetic"*5000
+                    yield b"duplicate"
+        with patch.dict(os.environ,BM_MAILBOX_WATCH="1",BM_MAILBOX_PREFETCH="1",BM_EGRESS="tor",BM_SLIM_HEADER="1"), \
+                patch.object(grpc,"secure_channel") as server, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            channel = server.return_value.__enter__.return_value
+            channel.unary_unary.return_value.return_value = b""
+            channel.unary_stream.return_value.return_value = Stream()
+            self.pair(window=16)
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+                link.ack_seconds = .5
+            self.drain_acks()
+            r.attach(self.b)
+            watch = self.a.mailwatch
+            watch.request()
+            self.assertEqual(watch.take(),"open")
+            ctx = Mock()
+            ctx.invocation_metadata.return_value = (("x-user-agent","barkd/0.9.3"),("pver","6"))
+            read = r.LocalArk(self.a).service(Mock(method=r.READ)).unary_unary
+            self.assertEqual(read(b"synthetic-read",ctx),b"")
+            deadline = time.monotonic()+3
+            while watch.status() != "active" and time.monotonic()<deadline:
+                time.sleep(.01)
+            self.assertEqual(watch.status(),"active")
+            self.assertEqual(self.b.report()["mailbox_watch"],"active")
+            channel.unary_stream.assert_called_once_with(mailwatch.SUBSCRIBE)
+            call = channel.unary_stream.return_value.call_args
+            self.assertEqual(call.args,(b"synthetic-read",))
+            self.assertEqual(call.kwargs["timeout"],900)
+            self.drain_acks()
+            before = self.b.next_tx
+            time.sleep(.1)
+            self.assertEqual(self.b.next_tx,before)
+            event.set()
+            deadline = time.monotonic()+3
+            while watch.status() != "ready" and time.monotonic()<deadline:
+                time.sleep(.01)
+            self.assertEqual(watch.take(),"sync")
+            self.assertIsNone(watch.take())
+            self.drain_acks()
+            self.assertEqual(self.b.next_tx-before,1)
+            self.assertEqual(self.b.report()["mailbox_watch"],"idle")
+            self.assertEqual(mailwatch.READ, r.READ)
+            rpc = channel.unary_unary.return_value
+            rpc.future.assert_called_once_with(b"synthetic-read", metadata=list(ctx.invocation_metadata()), timeout=15)
+            rpc.future.return_value.result.return_value = b"fixture"
+            self.assertEqual(read(b"synthetic-read",ctx),b"fixture")
+            rpc.future.return_value.result.assert_called_once()
+            self.assertEqual(self.b.report()["prefetch"]["hits"], 1)
+            self.assertEqual(self.a.report()["mailbox_timing"]["wakeups"], 1)
+            self.assertEqual(self.a.report()["mailbox_compression"]["methods"], {"raw":1})
+            self.assertEqual(rpc.call_count,1)
+            self.assertEqual(read(b"synthetic-read",ctx),b"")
+            self.assertEqual(rpc.call_count,2)
+            watch.request()
+            self.assertEqual(watch.take(),"open")
+            rpc.return_value = b"already waiting"
+            self.assertEqual(read(b"next",ctx),b"already waiting")
+            self.assertEqual(watch.status(),"idle")
+            self.assertEqual(channel.unary_stream.call_count,1)
+            rpc.return_value = b""
+            # An explicit downgrade cancels B locally without any Ark RPC.
+            event.clear()
+            watch.request()
+            self.assertEqual(watch.take(), "open")
+            self.assertEqual(read(b"synthetic-read",ctx), b"")
+            calls = rpc.call_count
+            self.assertEqual(self.a.call(mailwatch.STOP, timeout=3), (r.RESULT,b""))
+            self.assertTrue(event.wait(1))
+            self.assertEqual(self.b.report()["mailbox_watch"], "idle")
+            self.assertEqual(rpc.call_count,calls)
+
+    def test_proof_cache_pair_scope_survives_reconnect(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, BM_PROOF_CACHE="1", BM_SLIM_HEADER="1"):
+            scopes = []
+            for _ in range(2):
+                self.pair(window=16)
+                for link in (self.a, self.b):
+                    self.assertTrue(link.connected.wait(5) and link.session_proofs and link.slim)
+                    self.assertEqual(len(link.cache_pair), 32)
+                scopes.append((self.a.cache_pair, self.b.cache_pair))
+                self.a.close()
+                self.b.close()
+            self.assertEqual(scopes[0], scopes[1])
+            self.assertNotEqual(*scopes[0])
+
+    def test_proof_cache_requires_both_stations(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        def legacy(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_PROOF_CACHE")
+            return launch(args, **kwargs)
+        with patch.dict(os.environ, BM_PROOF_CACHE="1"), patch.object(subprocess, "Popen", side_effect=legacy):
+            self.pair(window=16)
+            for link in (self.a, self.b):
+                self.assertTrue(link.connected.wait(5) and link.session_proofs)
+                self.assertIsNone(link.cache_pair)
+
+    def test_session_proofs_need_both_helpers(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+
+        def helper(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_SESSION_PROOFS")
+            return launch(args, **kwargs)
+
+        with patch.object(subprocess, "Popen", side_effect=helper):
+            self.pair(window=16)
+            for link in (self.a, self.b):
+                self.assertTrue(link.connected.wait(5) and link.wide)
+                self.assertFalse(link.session_proofs)
+
+    def test_wide_window_falls_back_when_other_helper_is_old(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+
+        def helper(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_WIDE_WINDOW")
+            return launch(args, **kwargs)
+
+        with patch.object(subprocess, "Popen", side_effect=helper):
+            self.pair(window=16)
+            for link in (self.a, self.b):
+                self.assertTrue(link.connected.wait(5))
+                self.assertFalse(link.wide)
+                self.assertEqual(link.report()["ack_window"], 4)
+            self.a.write(CALL, 12, b"f"*900)
+            self.assertEqual(self.b.calls.get(timeout=3), (12, b"f"*900))
+
+    def slim_pair(self, sides="ab"):
+        from unittest.mock import patch
+        with patch.dict(os.environ, BM_SLIM_HEADER="1", BM_PROOF_CACHE="1"):
+            self.pair(window=16, piggyback=sides)
+        for link in (self.a,self.b):
+            self.assertTrue(link.connected.wait(5))
+            self.assertTrue(link.slim and link.wide and link.session_proofs)
+            self.assertIsNotNone(link.cache_pair)
+            self.assertEqual(link.piggyback, sides == "ab")
+            link.ack_seconds = .5
+        self.drain_acks()
+
+    def test_first_slim_exchange_uses_one_record_per_message(self):
+        from random import Random
+        self.slim_pair()
+        # Fill exactly eight and twelve fragments, including the message
+        # header and one TLS record. Extra record overhead spills a packet.
+        capacity = FRAME_BYTES - 8
+        request = Random(37).randbytes(8*capacity-31)
+        reply = Random(38).randbytes(12*capacity-31)
+        start = self.a.next_tx, self.b.next_tx
+        self.a.waiters[3] = queue.Queue(1)
+        self.a.write(CALL, 3, request)
+        self.assertEqual(self.b.calls.get(timeout=2), (3, request))
+        self.b.write(RESULT, 3, reply)
+        self.assertEqual(self.a.waiters[3].get(timeout=2), (RESULT, reply))
+        self.drain_acks()
+        self.assertEqual((self.a.next_tx-start[0], self.b.next_tx-start[1]), (8, 12))
+
+    def test_short_turbo_final_ack_loss_does_not_repeat_delivery(self):
+        self.slim_pair()
+        self.a.preset = 8
+        self.a.ack_seconds = .1
+        first = len(self.a.radio.frames)
+        send = self.b.radio.send
+        receipts = []
+
+        def lose_five(packet):
+            receipts.append(packet)
+            if len(receipts) > 5:
+                send(packet)
+
+        self.b.radio.send = lose_five
+        self.a.write(CALL, 7, b"once")
+        self.assertEqual(self.b.calls.get(timeout=2), (7, b"once"))
+        self.drain_acks()
+        data = self.a.radio.frames[first:]
+        self.assertEqual(data, [data[0]] * 6)
+        self.assertEqual(receipts, [receipts[0]] * 6)
+        self.assertTrue(self.b.calls.empty() and self.a.ready())
+
+    def test_short_turbo_final_repair_fills_one_wide_gap(self):
+        self.slim_pair()
+        self.a.preset = 8
+        self.a.ack_seconds = .1
+        send = self.a.radio.send
+        missing = self.a.next_tx + 2
+        attempts = []
+
+        def lose_gap(packet):
+            if int.from_bytes(packet[4:7], "big") == missing:
+                attempts.append(packet)
+                if len(attempts) <= 5:
+                    return
+            send(packet)
+
+        self.a.radio.send = lose_gap
+        request = bytes(1250)
+        self.a.write(CALL, 8, request)
+        self.assertEqual(self.b.calls.get(timeout=2), (8, request))
+        self.drain_acks()
+        self.assertEqual(len(attempts), 6)
+        self.assertEqual(attempts[1:], [attempts[1]] * 5)
+        self.assertEqual(attempts[0][8:], attempts[1][8:])
+        self.assertTrue(self.b.calls.empty() and self.a.ready())
+
+    def test_short_turbo_never_sends_a_sixth_burst(self):
+        self.slim_pair()
+        self.a.preset = 8
+        send = self.a.radio.send
+        bursts = []
+        sent = []
+
+        def only_deliver_trigger(packet):
+            sent.append(packet)
+            if packet[7] & WIDE_REQUEST:
+                bursts.append(len(sent))
+                sent.clear()
+                send(packet)
+
+        self.a.radio.send = only_deliver_trigger
+        self.a.write(CALL, 9, bytes(1250))
+        self.assertTrue(self.a.stopped.wait(3))
+        self.assertEqual(bursts, [7, 6, 5, 4, 3])
+        self.assertTrue(self.b.calls.empty())
+
+    def test_extra_attempt_is_limited_to_paired_short_turbo(self):
+        self.slim_pair()
+        for preset in (0, 4, 6, 7, 8, 9):
+            self.a.preset = preset
+            self.assertEqual(len(self.a._attempts(False)), 5)
+            self.assertEqual(len(self.a._attempts(True)), 6 if preset == 8 else 5)
+
+    def test_slim_ack_can_chain_short_turbo_exchanges(self):
+        from unittest.mock import patch
+        from meshlink import PIGGYBACK
+        # Give the helper processes scheduling slack in CI. The real delay
+        # is checked separately without relying on a thread deadline.
+        self.slim_pair()
+        self.a.preset = self.b.preset = 8
+        a, b = len(self.a.radio.frames), len(self.b.radio.frames)
+        with patch.multiple("meshlink", SLIM_ACK_DELAY=.08, CHAIN_ACK_DELAY=.08):
+            for tag in range(1, 5):
+                self.a.waiters[tag] = queue.Queue(1)
+                self.a.write(CALL, tag, b"read")
+                self.assertEqual(self.b.calls.get(timeout=2), (tag, b"read"))
+                self.b.write(RESULT, tag, b"reply")
+                self.assertEqual(self.a.waiters[tag].get(timeout=2), (RESULT, b"reply"))
+            self.drain_acks()
+        self.assertEqual([p[7] for p in self.a.radio.frames[a:]], [0]+[PIGGYBACK]*3+[1])
+        self.assertEqual([p[7] for p in self.b.radio.frames[b:]], [PIGGYBACK]*4)
+        self.assertEqual((self.a.bundled_acks, self.b.bundled_acks), (3, 4))
+        self.assertTrue(self.b.calls.empty())
+
+    def test_lost_chained_request_retries_the_same_receipt(self):
+        from unittest.mock import patch
+        from meshlink import PIGGYBACK
+        self.slim_pair()
+        self.a.preset = self.b.preset = 8
+        self.b.ack_seconds = 1.5
+        sent = []
+        send = self.a.radio.send
+
+        def drop_next_call(packet):
+            if packet[7] == PIGGYBACK:
+                sent.append(packet)
+                if len(sent) == 1:
+                    return
+            send(packet)
+
+        self.a.radio.send = drop_next_call
+        with patch.multiple("meshlink", SLIM_ACK_DELAY=.08, CHAIN_ACK_DELAY=.08):
+            for tag in (1, 2):
+                self.a.waiters[tag] = queue.Queue(1)
+                self.a.write(CALL, tag, bytes([tag]))
+                self.assertEqual(self.b.calls.get(timeout=2), (tag, bytes([tag])))
+                self.b.write(RESULT, tag, b"done")
+                self.assertEqual(self.a.waiters[tag].get(timeout=2), (RESULT, b"done"))
+            self.drain_acks()
+        self.assertEqual(len(sent), 2)
+        self.assertEqual(sent[0], sent[1])
+        self.assertTrue(self.b.calls.empty())
+
+    def test_only_short_turbo_defers_an_already_bundled_receipt(self):
+        import threading
+        from unittest.mock import Mock, patch
+        import meshlink
+        link = Mock(piggyback=True, slim=True, preset=8, ack_seconds=10, pending_ack=None,
+                    side="a", last_data_bundled=False)
+        link.tx_lock = threading.Lock()
+        with patch.object(meshlink.time, "monotonic", return_value=1):
+            MeshLink._deliver(link, b"x", 5, 1, 5, 1, compact=True, bundled=True)
+            self.assertEqual(link.pending_ack, (5, 1, 5, 1.004))
+            link._emit.assert_not_called()
+            link.side = "b"
+            for preset, size, prior in ((0, 1, True), (7, 1, True),
+                                        (8, FRAME_BYTES-8, True), (8, 1, False)):
+                link.last_data_bundled = prior
+                link.pending_ack = None
+                link.preset = preset
+                MeshLink._deliver(link, b"x"*size, 6, 1, 6, size, compact=True, bundled=True)
+                self.assertIsNone(link.pending_ack)
+                link._emit.assert_called_once_with(6, 1, compact=True)
+                link._emit.reset_mock()
+
+    def test_slim_ack_full_sequences_and_three_packets(self):
+        from meshlink import PIGGYBACK
+        self.slim_pair()
+        self.a.next_tx = self.b.next_rx = 0xabcdef
+        self.b.next_tx = self.a.next_rx = 0x123456
+        a,b = len(self.a.radio.frames),len(self.b.radio.frames)
+        self.a.waiters[1] = queue.Queue(1)
+        self.a.write(CALL,1,b"read")
+        self.assertEqual(self.b.calls.get(timeout=2),(1,b"read"))
+        self.b.write(RESULT,1,b"reply")
+        self.assertEqual(self.a.waiters[1].get(timeout=2),(RESULT,b"reply"))
+        self.drain_acks()
+        self.assertEqual(len(self.a.radio.frames)-a,2)
+        self.assertEqual(len(self.b.radio.frames)-b,1)
+        self.assertEqual(self.b.radio.frames[b][4:11],
+                         bytes.fromhex("123456")+bytes([PIGGYBACK])+bytes.fromhex("abcdef"))
+        self.assertEqual(self.b.bundled_acks,1)
+
+    def test_slim_ack_requires_both_and_preserves_proof_cache(self):
+        self.slim_pair("a")
+        self.a.write(CALL,2,b"read")
+        self.assertEqual(self.b.calls.get(timeout=2),(2,b"read"))
+        self.drain_acks()
+        self.assertEqual(len(self.b.radio.frames[-1]),8)
+
+    def test_slim_ack_old_helper_falls_back_to_original_slim_profile(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        def previous_helper(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_SLIM_ACK")
+            return launch(args, **kwargs)
+        with patch.dict(os.environ, BM_SLIM_HEADER="1"), \
+                patch("meshlink.subprocess.Popen", side_effect=previous_helper):
+            self.pair(window=12, piggyback="ab")
+        for link in (self.a,self.b):
+            self.assertTrue(link.connected.wait(5))
+            self.assertTrue(link.slim and link.wide and link.session_proofs)
+            self.assertFalse(link.piggyback)
+        self.drain_acks()
+
+    def test_slim_ack_ignores_incomplete_and_wrong_kind_before_delivery(self):
+        from meshlink import PIGGYBACK, SLIM_HEADER
+        self.slim_pair()
+        for op,body in ((0,bytes(3)),(1,bytes(4)),(WIDE_ACK,bytes(5)),
+                        (WINDOW_DATA,bytes(4))):
+            packet = SLIM_HEADER.pack(self.b.tag,self.b.next_rx.to_bytes(3,"big"),
+                                      PIGGYBACK | op) + body
+            self.b.inbox.put((packet,-12,7,int(time.time())))
+        self.a.write(CALL,6,b"intact")
+        self.assertEqual(self.b.calls.get(timeout=2),(6,b"intact"))
+        self.drain_acks()
+
+    def test_slim_ack_idle_full_reply_and_wide_window(self):
+        self.slim_pair()
+        self.a.write(CALL,3,b"idle")
+        self.assertEqual(self.b.calls.get(timeout=2),(3,b"idle"))
+        self.drain_acks()
+        self.assertEqual(len(self.b.radio.frames[-1]),8)
+        for size in (FRAME_BYTES-8-31, 4500):
+            self.a.waiters[4] = queue.Queue(1)
+            self.a.write(CALL,4,b"read")
+            self.assertEqual(self.b.calls.get(timeout=2),(4,b"read"))
+            self.b.write(RESULT,4,b"x"*size)
+            self.assertEqual(self.a.waiters[4].get(timeout=2),(RESULT,b"x"*size))
+            self.drain_acks()
+        self.assertEqual(max(map(len,self.b.radio.frames)),FRAME_BYTES)
+        self.assertEqual(self.b.bundled_acks,0)
+
+    def test_slim_ack_lost_reply_retries_identical_frame_once(self):
+        from meshlink import PIGGYBACK
+        self.slim_pair()
+        self.a.ack_seconds = 1.5
+        frames = []
+        send = self.b.radio.send
+        def lose_first(packet):
+            frames.append(packet)
+            if len(frames) > 1:
+                send(packet)
+        self.b.radio.send = lose_first
+        self.a.waiters[5] = queue.Queue(1)
+        self.a.write(CALL,5,b"once")
+        self.assertEqual(self.b.calls.get(timeout=2),(5,b"once"))
+        self.b.write(RESULT,5,b"done")
+        self.assertEqual(self.a.waiters[5].get(timeout=2),(RESULT,b"done"))
+        self.drain_acks()
+        self.assertEqual(frames[0][7],PIGGYBACK)
+        self.assertEqual(frames,[frames[0]]*2)
+        self.assertTrue(self.b.calls.empty())
+
+    def test_slim_header_with_wide_window_exact_bytes_and_old_session_rejection(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"BM_SLIM_HEADER": "1"}):
+            self.pair(window=16, piggyback="ab")
+        for link in (self.a, self.b):
+            self.assertTrue(link.connected.wait(5))
+            self.assertTrue(link.slim and link.wide)
+            self.assertTrue(link.piggyback)
+        self.drain_acks()
+        before = len(self.a.radio.frames)
+        request = b"c"*5100
+        self.a.write(CALL, 13, request)
+        self.assertEqual(self.b.calls.get(timeout=3), (13, request))
+        self.drain_acks()
+        frames = self.a.radio.frames[before:]
+        self.assertTrue(frames)
+        self.assertTrue(all(frame[0] >= 0x80 for frame in frames))
+        self.assertTrue(any(len(frame) == FRAME_BYTES for frame in frames))
+        self.assertTrue(any(frame[0] >= 0x80 and len(frame) == 10
+                            for frame in self.b.radio.frames))
+        position = self.b.next_rx
+        stale = bytes([self.a.tag[0] ^ 1]) + self.a.tag[1:] + bytes(4)
+        self.b.inbox.put((stale, -12, 7, int(time.time())))
+        time.sleep(.02)
+        self.assertEqual(self.b.next_rx, position)
+
+    def test_slim_header_waits_for_client_before_server_switches(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"BM_SLIM_HEADER": "1"}):
+            self.pair(window=16)
+        self.assertTrue(self.a.connected.wait(5))
+        self.assertTrue(self.b.connected.wait(5))
+        self.drain_acks()
+        self.assertFalse(self.b.compact_tx_ready)
+        self.assertTrue(all(frame.startswith(b"PQ2") for frame in self.b.radio.frames))
+        self.a.waiters[15] = queue.Queue(1)
+        self.a.write(CALL, 15, b"client ready")
+        self.assertEqual(self.b.calls.get(timeout=3), (15, b"client ready"))
+        self.assertTrue(self.b.compact_tx_ready)
+        before = len(self.b.radio.frames)
+        self.b.write(RESULT, 15, b"server ready")
+        self.assertEqual(self.a.waiters[15].get(timeout=3), (RESULT, b"server ready"))
+        self.assertTrue(any(frame[0] >= 0x80 for frame in self.b.radio.frames[before:]))
+
+    def test_slim_header_falls_back_when_peer_does_not_offer_it(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+
+        def helper(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_SLIM_HEADER")
+            return launch(args, **kwargs)
+
+        with patch.dict(os.environ, {"BM_SLIM_HEADER": "1"}), \
+                patch.object(subprocess, "Popen", side_effect=helper):
+            self.pair(window=16)
+            for link in (self.a, self.b):
+                self.assertTrue(link.connected.wait(5))
+                self.assertFalse(link.slim)
+                self.assertTrue(link.wide)
+            self.a.write(CALL, 14, b"g"*900)
+            self.assertEqual(self.b.calls.get(timeout=3), (14, b"g"*900))
 
     def drain_acks(self):
         # The helper can deliver to the app before the last ACK arrives.
@@ -994,8 +1801,9 @@ class RelayTest(unittest.TestCase):
                 new.remember(payload)
             self.a.waiters[3] = queue.Queue(1)
             counts = []
-            # Warm the helper's record sizing with the first two batches.
-            for compact in (False,False,False,True):
+            # Older helpers can still split the third batch into two
+            # records. Start the warm comparison after three full batches.
+            for compact in (False,False,False,False,True):
                 start = self.b.next_tx
                 op, body = r.encode_reply(r.READ,raw,old,protocol=3,mailbox_sources=old.mailbox_sources(),
                                           compact=compact and self.b.mailbox_compact)
@@ -1015,11 +1823,11 @@ class RelayTest(unittest.TestCase):
         data = Random(3).randbytes(2500)
         reply, _ = PackingTests.mailbox(data+data[:512])
         op, body = arkrelay.encode_reply(arkrelay.READ, reply, arkrelay.RecentRegistrations())
-        # The split stream saves a data packet only on the smaller frame.
-        # At 208 bytes both need 14 packets, so the original stream wins.
+        # Include 31 bytes of message and TLS overhead. The split stream
+        # saves one packet at 200 and 216, but loses ties to the original.
         self.assertEqual(len(arkrelay.pack_fresh(reply)), 2570)
-        self.assertEqual(len(body), {200:2526, 208:2570}[FRAME_BYTES])
-        count = 14
+        self.assertEqual(len(body), 2526 if FRAME_BYTES in (200, 216) else 2570)
+        count = 14 if FRAME_BYTES <= 208 else 13
         for width in (1, 2, 3, 4):
             expected = (count+width-1)//width
             self.window_pair(width)
@@ -1126,7 +1934,7 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(self.a.flight["retries"], 1)
 
     def test_invalid_receipts_cannot_advance_a_window(self):
-        for value in (0, 5, -1, True, 2.5, "", "04", "ten"):
+        for value in (0, 17, -1, True, 2.5, "", "04", "ten"):
             with self.assertRaises(ValueError):
                 ack_window(value)
         self.window_pair(3)
@@ -1148,17 +1956,19 @@ class RelayTest(unittest.TestCase):
         self.assertEqual(self.a.flight["retries"], 4)
         self.assertTrue(self.b.calls.empty())
 
-    def managed_pair(self, on_session, window=1):
+    def managed_pair(self, on_session, window=1, wake=None):
         first, second = Serial(), Serial()
         first.peer, second.peer = second, first
         def managed(serial, side):
             link = ReconnectingLink(serial, side, on_session, delay=.035,
                                     directory=self.root/side, binary=BINARY, ack_seconds=.1,
-                                    window=window)
+                                    window=window, wake=wake if side=="a" else None)
             self.addCleanup(link.close)
             return link
 
         b, a = managed(second, "b"), managed(first, "a")
+        self.assertIs(a.radio, first)
+        self.assertIs(b.radio, second)
 
         def paired(n):
             deadline = time.monotonic() + 5
@@ -1170,6 +1980,79 @@ class RelayTest(unittest.TestCase):
 
         paired(0)
         return a, b, paired
+
+    def test_station_wakes_for_valid_hints_and_messages_across_reconnect(self):
+        import selectors, mailwatch, lnwatch
+        from unittest.mock import patch
+        from station import StationWake
+        self.enterContext(patch.dict(os.environ,BM_MAILBOX_WATCH="1",BM_EGRESS="tor",
+                                     BM_NETWORK="signet",BM_LIGHTNING="1",BM_LIGHTNING_AUTO="1"))
+        wake = StationWake()
+        self.addCleanup(wake.reader.close)
+        self.addCleanup(wake.writer.close)
+        selector = self.enterContext(selectors.DefaultSelector())
+        selector.register(wake.reader, selectors.EVENT_READ)
+        a,b,paired = self.managed_pair(lambda link: None,window=12,wake=wake.signal)
+        for generation in range(2):
+            watch = a.current.mailwatch
+            watch.request()
+            self.assertEqual(watch.take(),"open")
+            watch.wrap(b"read",100)
+            token = watch.token
+            b.current.write(mailwatch.NOTICE,token,mailwatch.ACTIVE)
+            b.current.write(mailwatch.NOTICE,token % 0xffffffff+1,mailwatch.READY)
+            b.current.write(mailwatch.NOTICE,token,mailwatch.READY)
+            self.assertTrue(selector.select(2))
+            self.assertEqual(watch.take(),"sync")
+            wake.drain()
+            b.current.write(mailwatch.NOTICE,token,mailwatch.READY)
+            b.current.write(mailwatch.NOTICE,19,lnwatch.READY)
+            self.assertTrue(selector.select(2))
+            self.assertEqual(a.current.ln_ready.get_nowait(),19)
+            wake.drain()
+            b.send("BM1|hello")
+            self.assertTrue(selector.select(2))
+            self.assertEqual(a.events.get_nowait()[0],"BM1|hello")
+            wake.drain()
+            self.assertFalse(selector.select(0))
+            if not generation:
+                a.current.close()
+                paired(1)
+
+    def test_managed_slim_traffic_survives_reconnect(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"BM_SLIM_HEADER": "1"}):
+            a, b, paired = self.managed_pair(lambda link: None, window=16)
+            for generation in range(2):
+                self.a, self.b = a.current, b.current
+                self.drain_acks()
+                self.assertTrue(all(link.slim and link.wide for link in (self.a, self.b)))
+                self.assertTrue(self.a.session_proofs and self.b.session_proofs)
+                self.assertEqual(self.a.tag, self.b.tag)
+                if generation:
+                    self.assertNotEqual(old_tag, self.b.tag)
+                    b.radio.events.put((stale, -12, 7, int(time.time())))
+                old_tag = self.a.tag
+                start = len(a.radio.frames)
+                request = bytes([generation])*2400
+                self.a.write(CALL, 1, request)
+                self.assertEqual(self.b.calls.get(timeout=2), (1, request))
+                self.drain_acks()
+                stale = a.radio.frames[start]
+                self.assertTrue(stale.startswith(old_tag))
+                # B must receive both the short single ACK and the wide bitmap.
+                b.send("BM1|ready")
+                self.assertEqual(a.events.get(timeout=2)[0], "BM1|ready")
+                self.drain_acks()
+                self.a.waiters[1] = queue.Queue(1)
+                self.b.write(RESULT, 1, request)
+                self.assertEqual(self.a.waiters[1].get(timeout=2), (RESULT, request))
+                self.drain_acks()
+                self.assertTrue({8, 10} <= {len(p) for p in a.radio.frames[start:]})
+                self.assertEqual((a.reconnects, b.reconnects), (generation, generation))
+                if not generation:
+                    self.a.close()
+                    paired(1)
 
     def test_fresh_session_after_failure_at_either_end_without_replay(self):
         sessions = []
@@ -1533,6 +2416,98 @@ class RelayTest(unittest.TestCase):
             self.assertEqual(counts,[4,2,2])
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_recent_blocks_use_live_reads_over_tls(self):
+        import grpc, http.client, arkrelay as r
+        from unittest.mock import patch
+        from test_packing import blocks_fixture
+        with patch.dict(os.environ,BM_ONCHAIN="1",BM_EGRESS="tor",BM_NETWORK="signet"), \
+                patch.object(grpc,"secure_channel"), patch.object(r,"checked_host",return_value="fixture.invalid"), \
+                patch.object(r,"chain_get") as upstream:
+            self.pair()
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+            r.start(self.b)
+            server,chain = r.start(self.a,0,0)
+            self.addCleanup(server.stop,0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            def frames():
+                return sum(p[15]==0 for link in (self.a,self.b) for p in link.radio.frames)
+            self.drain_acks()
+            counts=[]
+            for height,fork in ((200,0),(200,0),(201,0),(201,123),(200,0),(201,0),(201,0)):
+                body=blocks_fixture(height,fork)
+                upstream.return_value=r.HTTP_OK+body
+                # A single upstream error, then a fresh full read and an unchanged tip.
+                if len(counts)==5:
+                    upstream.side_effect = [OSError("temporary outage"),upstream.return_value,
+                                            upstream.return_value]
+                start=frames()
+                conn=http.client.HTTPConnection("127.0.0.1",chain.server_port,timeout=5)
+                try:
+                    conn.request("GET","/blocks")
+                    response=conn.getresponse()
+                    self.assertEqual((response.status,response.read()),(200,body))
+                finally:
+                    conn.close()
+                self.drain_acks()
+                counts.append(frames()-start)
+            self.assertEqual([c.args for c in upstream.call_args_list],[(b"/blocks",)]*8)
+            print("Synthetic recent-block TLS data packets",counts)
+            self.assertGreater(counts[0],2)
+            self.assertEqual(counts[1:5],[2,2,2,2])
+            self.assertGreater(counts[5],2)
+            self.assertEqual(counts[6],2)
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_onchain_signet_only_and_binary_broadcast(self):
+        import grpc, http.client, arkrelay as r
+        from unittest.mock import patch
+        meta = {"x-user-agent":"barkd/0.9.3","pver":"6"}
+        raw = bytes.fromhex("02000000")+bytes(116)
+        with patch.dict(os.environ,BM_NETWORK="signet",BM_ONCHAIN="1",BM_EGRESS="tor"), patch.object(
+                grpc,"secure_channel"), patch.object(r,"checked_host",return_value="fixture.invalid"), patch.object(
+                http.client,"HTTPSConnection") as remote:
+            self.pair()
+            for link in self.a,self.b:
+                self.assertTrue(link.connected.wait(5))
+            for method in r.OFFBOARD:
+                wire = r.encode(method,b"test",meta,protocol=3,compact=True)
+                self.assertEqual(r.decode(wire,protocol=3)[:2],(method,b"test"))
+                with self.assertRaises(ValueError):
+                    r.decode(wire,protocol=2)
+            r.start(self.b)
+            server,chain = r.start(self.a,0,0)
+            self.addCleanup(server.stop,0)
+            self.addCleanup(chain.server_close)
+            self.addCleanup(chain.shutdown)
+            def post(path,data):
+                conn = http.client.HTTPConnection("127.0.0.1",chain.server_port,timeout=4)
+                conn.request("POST",path,data)
+                res = conn.getresponse()
+                result = res.status,res.read()
+                conn.close()
+                return result
+            for gate in (dict(BM_NETWORK="mainnet"),dict(BM_ONCHAIN="0"),dict(BM_EGRESS="direct")):
+                with patch.dict(os.environ,**gate):
+                    self.assertEqual(post("/tx",raw.hex())[0],404)
+                    with self.assertRaises(ValueError):
+                        r.decode(wire,protocol=3)
+                    with self.assertRaises(ValueError):
+                        r.broadcast(raw)
+            self.assertEqual(post("/other",raw.hex())[0],404)
+            self.assertEqual(post("/tx","xx"*100)[0],400)
+            remote.assert_not_called()
+            response = remote.return_value.getresponse.return_value
+            response.status=200
+            response.read.return_value=b"a"*64
+            self.assertEqual(post("/tx",raw.hex()),(200,b"a"*64))
+            remote.return_value.request.assert_called_once_with(
+                "POST","/tx",raw.hex().encode(),{"Content-Type":"text/plain"})
+            response.status=400
+            self.assertEqual(post("/tx",raw.hex())[0],503)
+            self.assertEqual(remote.return_value.request.call_count,2)
+
     def test_chain_replies_reach_http_without_changing_a_byte(self):
         import http.client
         import grpc
