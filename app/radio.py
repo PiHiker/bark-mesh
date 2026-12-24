@@ -8,12 +8,19 @@ import time
 
 
 def frame_bytes(value):
-    if value not in ("200", "208"):
-        raise ValueError("BM_FRAME_BYTES must be 200 or 208")
+    if value not in ("200", "208", "216", "217", "218", "219"):
+        raise ValueError("BM_FRAME_BYTES must be 200, 208 or 216 through 219")
+    return int(value)
+
+
+def hop_limit(value):
+    if type(value) is not str or value not in tuple(str(n) for n in range(8)):
+        raise ValueError("BM_HOP_LIMIT must be 0 through 7")
     return int(value)
 
 
 FRAME_BYTES = frame_bytes(os.getenv("BM_FRAME_BYTES", "200"))
+HOP_LIMIT = hop_limit(os.getenv("BM_HOP_LIMIT", "1"))
 
 
 def fingerprint(key):
@@ -52,7 +59,9 @@ class Radio:
         cfg = self.radio.localNode.localConfig.lora
         if self.radio.myInfo.my_node_num != self.own or not cfg.tx_enabled:
             raise RuntimeError("Wrong local node or TX disabled")
-        self.model = self.radio.getMyUser()["hwModel"]
+        owner = self.radio.getMyUser()
+        self.model = owner["hwModel"]
+        self.identity_pin = fingerprint(owner["publicKey"])
         self.firmware = self.radio.metadata.firmware_version
         self.preset = int(cfg.modem_preset)
         pub.subscribe(self.receive, "meshtastic.receive")
@@ -66,10 +75,12 @@ class Radio:
     def send(self, frame):
         if not self.ready():
             raise RuntimeError("Pinned peer unavailable")
-        if not isinstance(frame, bytes) or not frame.startswith(b"PQ2") or not 16 <= len(frame) <= FRAME_BYTES:
+        full = isinstance(frame, bytes) and frame.startswith(b"PQ2") and len(frame) >= 16
+        slim = isinstance(frame, bytes) and frame[:1] >= b"\x80" and len(frame) >= 8
+        if not (full or slim) or len(frame) > FRAME_BYTES:
             raise ValueError("Expected a protected fragment")
         self.radio.sendData(frame, destinationId=self.peer, portNum=self.port,
-                            wantAck=False, hopLimit=1, pkiEncrypted=True)
+                            wantAck=False, hopLimit=HOP_LIMIT, pkiEncrypted=True)
 
     def receive(self, packet, interface):
         if interface is not self.radio:
@@ -81,7 +92,9 @@ class Radio:
             if not self.ready() or not directed(packet, self.own, self.peer, self.pin):
                 return
             raw = d.get("payload")
-            if isinstance(raw, bytes) and raw.startswith(b"PQ2") and len(raw) >= 16:
+            full = isinstance(raw, bytes) and raw.startswith(b"PQ2") and len(raw) >= 16
+            slim = isinstance(raw, bytes) and raw[:1] >= b"\x80" and len(raw) >= 8
+            if full or slim:
                 if len(raw) > FRAME_BYTES:
                     self.oversized_frames += 1
                     return

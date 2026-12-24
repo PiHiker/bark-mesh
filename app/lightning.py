@@ -1,0 +1,284 @@
+"""Fixed-amount BOLT11 through local Barkd. Only Bark signs or settles."""
+from datetime import datetime
+import queue
+import lnwatch
+import re
+import secrets
+
+from onchain import history as movements, history_digest
+
+from routes import lightning_enabled, network
+
+
+def parse_invoice(wallet, text, now, limit):
+    """Restrict input before Bark parses the invoice and checks its network."""
+    if (not isinstance(text,str) or len(text)>1200 or not text.isascii()
+            or (text.lower()!=text and text.upper()!=text)):
+        raise ValueError("Use a single BOLT11 invoice up to 1200 characters")
+    prefix = "lnbc" if network()=="mainnet" else "lntbs"
+    match = re.fullmatch(prefix+r"([1-9][0-9]{0,12})([munp]?)1[023456789acdefghjklmnpqrstuvwxyz]{117,}",text.lower())
+    if not match:
+        raise ValueError("Use a fixed-amount BOLT11 invoice for this network")
+    pico = int(match[1])*{"":10**12,"m":10**9,"u":10**6,"n":1000,"p":1}[match[2]]
+    sats, fraction = divmod(pico,10000)
+    if fraction or not 1<=sats<=limit:
+        raise ValueError(f"Use 1–{limit} whole sats")
+    parsed = wallet.call("wallet/parse-destination",{"destination":text})
+    options = parsed["options"]
+    if (len(options)!=1 or options[0].get("kind")!="lightning" or options[0].get("errors")!=[]
+            or options[0].get("requires_amount") is not False or parsed.get("amount_sat") not in (None,sats)):
+        raise ValueError("Incompatible Lightning invoice")
+    key = options[0].get("payment_hash")
+    try:
+        expiry = datetime.fromisoformat(options[0]["expires_at"])
+    except (TypeError, KeyError, ValueError):
+        raise ValueError("Invalid invoice expiry") from None
+    if (not isinstance(key,str) or not re.fullmatch("[0-9a-f]{64}",key)
+            or expiry.tzinfo is None or int(expiry.timestamp())<=now):
+        raise ValueError("Missing payment hash or expired invoice")
+    return sats,key,int(expiry.timestamp())
+
+
+class Lightning:
+    def __init__(self, engine):
+        self.e = engine
+        self.receive_cursor = 0
+        self.auto_due = 0
+        self.auto_scan = 0
+        self.auto_seen = {}
+        self.auto_checks = self.auto_wakes = 0
+        self.checking = False
+        self.review = None
+        engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning (
+            hash TEXT PRIMARY KEY, role TEXT NOT NULL, sats INTEGER NOT NULL,
+            state TEXT NOT NULL, updated INTEGER NOT NULL)""")
+        engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning_watch (
+            hash TEXT PRIMARY KEY, deadline INTEGER NOT NULL)""")
+        engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning_attempt (
+            hash TEXT PRIMARY KEY, prior_id INTEGER NOT NULL)""")
+        columns = {col[1] for col in engine.db.execute("PRAGMA table_info(lightning_attempt)")}
+        for name, kind in (("prior_history", "BLOB"), ("expires", "INTEGER"),
+                           ("chain", "TEXT"), ("observed", "INTEGER")):
+            if name not in columns:
+                engine.db.execute(f"ALTER TABLE lightning_attempt ADD COLUMN {name} {kind}")
+        engine.db.execute("UPDATE lightning SET state='uncertain' WHERE state='sending'")
+
+    def require(self):
+        if not lightning_enabled() or getattr(self.e,"relay_only",False):
+            raise ValueError("Lightning requires an enabled wallet station over Tor")
+        self.e.require_external()  # Includes the local Bark network check.
+
+    def pending(self):
+        return self.e.db.execute("SELECT count(*) FROM lightning WHERE role='pay' AND state NOT IN ('paid','failed','abandoned')").fetchone()[0]
+
+    def activity(self):
+        return [dict(row) for row in self.e.db.execute("""SELECT role,sats,state,updated
+            FROM lightning ORDER BY updated DESC,rowid DESC LIMIT 12""")]
+
+    def estimate(self, action, amount):
+        info = self.e.wallet.call(f"fees/lightning/{action}?amount_sat={amount}")
+        gross, net, fee = (info[k] for k in ("gross_amount_sat","net_amount_sat","fee_sat"))
+        if (any(type(n) is not int for n in (gross,net,fee)) or fee<0 or net<=0 or
+                net+fee!=gross or amount!=(net if action=="pay" else gross)):
+            raise ValueError("Check the Lightning fee estimate")
+        return fee
+
+    def invoice(self, amount, limit=500):
+        if type(amount) is not int or not 1<=amount<=limit:
+            raise ValueError(f"Use 1–{limit} sats")
+        self.require()
+        fee = self.estimate("receive",amount)
+        reply = self.e.wallet.call("lightning/receives/invoice",{"amount_sat":amount})
+        sats, key, expiry = parse_invoice(self.e.wallet,reply["invoice"],self.e.now(),limit)
+        if sats!=amount or reply["payment_hash"]!=key:
+            raise ValueError("Bark invoice details did not match")
+        self.e.db.execute("INSERT INTO lightning VALUES (?,'receive',?,'waiting',?)",
+                          (key,sats,self.e.now()))
+        self.arm(key,expiry)
+        self.auto_scan = 0
+        self.auto_due = min(self.auto_due or self.e.now()+120,self.e.now()+120)
+        return dict(invoice=reply["invoice"],sats=sats,fee=fee,expires=expiry,network=network())
+
+    def preflight(self, invoice, limit, expected=None):
+        self.require()
+        sats, key, expiry = parse_invoice(self.e.wallet,invoice,self.e.now(),limit)
+        if expected is not None and key!=expected:
+            raise ValueError("Invoice details changed")
+        if self.e.db.execute("SELECT 1 FROM lightning WHERE hash=?",(key,)).fetchone():
+            raise ValueError("Invoice already tracked here")
+        status = self.e.wallet.call("lightning/sends/"+key)
+        if status.get("payment_hash")!=key or status.get("state")!="unknown":
+            raise ValueError("Check the prior Lightning payment")
+        fee = self.estimate("pay",sats)
+        if self.e.pending_debits() or self.e.available()<sats+fee:
+            raise ValueError("Check outstanding debits and available balance including fees")
+        return sats,key,expiry,fee
+
+    def prepare(self, invoice, limit=500):
+        self.review = None
+        sats,key,expiry,fee = self.preflight(invoice,limit)
+        self.review_hash = key
+        self.review = dict(ticket=secrets.token_hex(16),invoice=invoice,sats=sats,fee=fee,
+                           network=network(),expires=min(expiry,self.e.now()+300))
+        return dict(self.review)
+
+    def pay(self, ticket, limit=500, *, confirmed=False):
+        review,self.review = self.review,None
+        if network()=="mainnet" and confirmed is not True:
+            raise ValueError("Confirm real bitcoin on Mainnet")
+        if (not review or ticket!=review["ticket"] or review["network"]!=network() or
+                self.e.now()>=review["expires"]):
+            raise ValueError("Review the invoice again")
+        sats,key,expiry,fee = self.preflight(review["invoice"],limit,self.review_hash)
+        history = movements(self.e.wallet.call)
+        prior = max(history, default=-1)
+        if (fee!=review["fee"] or self.e.now()>=review["expires"] or not self.e.radio.ready()):
+            raise ValueError("Review the invoice and fees again")
+        self.e.db.execute("INSERT INTO lightning VALUES (?,'pay',?,'sending',?)",
+                          (key,sats,self.e.now()))
+        self.e.db.execute("""INSERT INTO lightning_attempt
+            (hash,prior_id,prior_history,expires,chain,observed) VALUES (?,?,?,?,?,0)""",
+            (key,prior,history_digest(history),expiry,network()))
+        self.arm(key)
+        self.auto_due = self.auto_scan = 0
+        self.e.publish_sending()
+        state = "uncertain"
+        try:
+            reply = self.e.wallet.call("lightning/pay",{"destination":review["invoice"]})
+            self.observed(key)
+            if reply.get("payment_hash")==key:
+                state = self.status(key,"pay",sats)
+        except Exception:
+            # A lost response can follow settlement. Never submit again.
+            pass
+        self.update(key,state)
+        return dict(state=state,sats=sats)
+
+    def verified_failure(self,key,sats):
+        # Bark 0.9.3 returns unknown both for unseen and revoked sends.
+        # Only a new, uniquely matching, fully recovered failure is final.
+        attempt = self.e.db.execute("SELECT prior_id FROM lightning_attempt WHERE hash=?",
+                                    (key,)).fetchone()
+        if attempt is None:
+            return False
+        history = self.e.wallet.call("history")
+        if not isinstance(history,list):
+            return False
+        matches = [m for m in history if m.get("subsystem")=={"name":"bark.lightning_send","kind":"send"}
+                   and (m.get("metadata") or {}).get("payment_hash")==key]
+        if len(matches)!=1:
+            return False
+        m = matches[0]
+        if (type(m.get("id")) is not int or m["id"]<=attempt[0] or m.get("status")!="failed"
+                or m.get("exited_vtxos")!=[] or m["metadata"].get("payment_preimage") is not None
+                or type(m.get("intended_balance_sat")) is not int or m["intended_balance_sat"]!=-sats
+                or type(m.get("effective_balance_sat")) is not int or m["effective_balance_sat"]!=0):
+            return False
+        pending = self.e.wallet.call("wallet/balance").get("pending_lightning_send_sat")
+        if type(pending) is not int or pending!=0:
+            return False
+        htlcs = m["metadata"].get("htlc_vtxos")
+        ids = m.get("output_vtxos" if htlcs else "input_vtxos")
+        if (not isinstance(htlcs,list) or not isinstance(ids,list) or not ids
+                or not all(isinstance(i,str) and i for i in ids+htlcs)):
+            return False
+        from renewal import outputs
+        return set(ids).issubset(outputs(self.e.wallet))
+
+    def observed(self,key):
+        self.e.db.execute("UPDATE lightning_attempt SET observed=1 WHERE hash=? AND observed=0",(key,))
+
+    def status(self,key,role,sats):
+        path = "lightning/sends/" if role=="pay" else "lightning/receives/"
+        info = self.e.wallet.call(path+key)
+        if info.get("payment_hash")!=key:
+            return "uncertain"
+        if role=="pay":
+            if info.get("state")!="unknown" or info.get("preimage") is not None:
+                self.observed(key)
+            if info.get("state")=="paid":
+                return "paid"
+            if (info.get("state")=="unknown" and info.get("preimage") is None
+                    and self.verified_failure(key,sats)):
+                return "failed"
+            if info.get("state") in ("revocable-htlcs","revocation-stuck"):
+                return info["state"]
+            if info.get("state") in ("start","inputs-locked","htlc-received","payment-initiated"):
+                return "pending"
+            return "uncertain"
+        if info.get("state")=="settled" and type(info.get("amount_sat")) is int and info["amount_sat"]==sats:
+            return "settled"
+        return "waiting"
+
+    def update(self,key,state):
+        self.e.db.execute("UPDATE lightning SET state=?,updated=? WHERE hash=? AND state!=?",
+                          (state,self.e.now(),key,state))
+        self.e.wallet.report_due = 0
+
+    def arm(self,key,expiry=None):
+        if lnwatch.enabled():
+            deadline = self.e.now()+lnwatch.TTL
+            self.e.db.execute("DELETE FROM lightning_watch WHERE deadline<=?",(self.e.now(),))
+            self.e.db.execute("INSERT INTO lightning_watch VALUES (?,?)",
+                              (key,min(deadline,expiry) if expiry else deadline))
+
+    def tick(self):
+        """Offline station only. A hint can schedule sync, never a payment."""
+        e = self.e
+        if not lnwatch.enabled() or getattr(e,"relay_only",False) or not e.radio.ready():
+            return False
+        now = e.now()
+        notices = e.radio.current.ln_ready
+        if now < self.auto_scan and notices.empty():
+            return False
+        self.auto_scan = now+1
+        active = {lnwatch.token(bytes.fromhex(r["hash"])) for r in e.db.execute(
+            """SELECT l.hash FROM lightning_watch w JOIN lightning l USING(hash) WHERE state IN ('waiting','pending','uncertain',
+               'revocable-htlcs','sending') AND deadline>? ORDER BY role='pay' DESC,
+               l.rowid DESC LIMIT 12""",(now,))}
+        self.auto_seen = {k:t for k,t in self.auto_seen.items() if k in active and now<t}
+        wake = False
+        for _ in range(12):
+            try:
+                ident = notices.get_nowait()
+            except queue.Empty:
+                break
+            if ident in active and ident not in self.auto_seen:
+                self.auto_seen[ident] = now+5
+                wake = True
+        if not active or (not wake and now<self.auto_due):
+            return False
+        if e.pending_debits()>self.pending():
+            return False
+        self.auto_wakes += int(wake)
+        self.auto_checks += 1
+        e.record("Lightning wakeup" if wake else "Lightning settlement check")
+        self.checking = True
+        try:
+            e.publish_sending()  # Show progress before wallet-wide sync blocks.
+            self.check(sync=True)
+        finally:
+            self.checking = False
+            self.auto_due = e.now()+30
+        self.auto_due = e.now()+(30 if self.pending() else 120)
+        return True
+
+    def check(self, *, sync=False):
+        self.require()
+        # Keep checking an outstanding debit first. Rotate through open
+        # invoices so an older payment can settle beyond the display limit.
+        rows = self.e.db.execute("""SELECT rowid,* FROM lightning WHERE state NOT IN ('paid','settled','failed','abandoned')
+            ORDER BY role='pay' DESC, rowid<=? DESC, rowid DESC LIMIT 12""",
+            (self.receive_cursor,)).fetchall()
+        if sync and rows:
+            # Manual-mode Barkd drives HTLCs only during wallet-wide sync.
+            self.e.wallet.call("wallet/sync",{})
+        for row in rows:
+            if row["role"]=="receive":
+                self.receive_cursor = row["rowid"]-1
+            try:
+                state = self.status(row["hash"],row["role"],row["sats"])
+            except Exception:
+                state = "uncertain"
+            self.update(row["hash"],state)
+        return self.activity()

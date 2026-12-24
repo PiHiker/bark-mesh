@@ -1,4 +1,4 @@
-"""Single-writer recovery for the isolated Signet station."""
+"""Single-writer recovery for the isolated station."""
 
 # Initial delay after the last state change, then gaps between attempts.
 SCHEDULE = {"resume": (45, 120, 300), "mailbox": (180, 300, 900), "review": (45,)}
@@ -8,6 +8,7 @@ class Recovery:
     def __init__(self, engine, publish=lambda: None):
         self.e, self.publish = engine, publish
         self.next_check = 0
+        self.next_watch = 0
         self.e.db.execute("""CREATE TABLE IF NOT EXISTS recovery (
             id TEXT, operation TEXT, attempts INTEGER NOT NULL, due INTEGER NOT NULL,
             PRIMARY KEY(id,operation))""")
@@ -51,12 +52,42 @@ class Recovery:
 
     def run(self):
         e = self.e
-        if e.now() < self.next_check or not e.radio.ready():
+        if not e.radio.ready():
+            return False
+        watch = getattr(getattr(e.radio, "current", None), "mailwatch", None)
+        inbox = getattr(e, "inbox", None)
+        if inbox and inbox.mode == "scheduled":
+            watch = None
+        if watch is not None:
+            if inbox:
+                watch.persistent = inbox.mode == "persistent"
+            persistent = watch.persistent is True
+            if persistent and e.now() >= self.next_watch and watch.status() == "idle":
+                watch.request()
+            action = watch.take()
+            if action in ("open","sync") and (persistent or e.external_waiting() is not None):
+                # Bound automatic reads across failures and radio reconnects.
+                # A wakeup needs a fresh checkpoint before subscribing again.
+                delay = 30
+                try:
+                    if action == "sync":
+                        e.record("Mailbox activity detected, checking for credit")
+                    before = e.wallet.credit_snapshot() if action == "sync" else None
+                    e.sync_mailbox()
+                    if before is not None:
+                        after = e.wallet.credit_snapshot()
+                        if after and after-before:
+                            watch.confirmed()
+                    if persistent and (action == "sync" or watch.status() == "idle"):
+                        delay = 5
+                    return True
+                finally:
+                    self.next_watch = e.now()+delay
+                    watch.finish_open()
+        if e.now() < self.next_check:
             return False
         self.next_check = e.now() + 30
         rows = e.unresolved()
-        if not rows:
-            return False
         changed = False
         for p in rows:
             e.reconcile(p)
@@ -95,6 +126,9 @@ class Recovery:
                self.reserve(p, "mailbox")]
         if due:
             e.record("Checking for missing receipt", due[0]["id"])
-            self.check([p["id"] for p in due], e.wallet.sync)
+            self.check([p["id"] for p in due], e.sync_mailbox)
+            return True
+        if e.inbox_due() and (watch is None or watch.status() != 'active'):
+            e.sync_mailbox()
             return True
         return False

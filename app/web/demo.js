@@ -2,8 +2,10 @@
 const $ = id => document.getElementById(id);
 const other = side => side === "a" ? "b" : "a";
 const esc = text => String(text).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;");
-const sats = n => (Number.isFinite(n) ? n.toLocaleString("en-US") : "—")+" sats";
+const sats = n => (Number.isFinite(n) ? n.toLocaleString("en-US") : "—")+(n===1?" sat":" sats");
 const clock = t => new Date(t*1000).toLocaleTimeString([], {hour:"2-digit",minute:"2-digit"});
+const deadline = (record,what="Review") => Number.isSafeInteger(record?.expires) ?
+  " "+what+" expires "+new Date(record.expires*1000).toLocaleString()+"." : "";
 const label = k => "Station "+k.toUpperCase();
 const currency = () => data?.network==="mainnet"?"Mainnet":"Signet";
 const drafts = {a:"",b:""};
@@ -12,13 +14,36 @@ const nonce = () => Array.from(crypto.getRandomValues(new Uint8Array(16)),n=>n.t
 let data, side="a", mode, pending, busy=false, online=false, lastView="", version=0, notice="", until=0;
 let nextAction=0, reviewEnd=0, reportTime=0;
 
+function reviewExpired(record) {
+  return !!record && (!Number.isSafeInteger(record.expires) ||
+    record.expires<=data.now+(performance.now()-reportTime)/1000);
+}
+
 function updateWait() {
   const wait=Math.max(0,Math.ceil((nextAction-performance.now())/1000));
   $("renew").disabled=busy || wait>0;
+  if ($("btcDialog").open) {
+    for(const b of $("btcDialog").querySelectorAll("[data-btc]")) b.disabled=busy || wait>0;
+    const expired=reviewExpired(btcReview);
+    if(expired) $("btcPay").disabled=true;
+    $("btcPay").textContent=expired?"Review expired · review again":"Send Signet sats";
+  }
+  if ($("bolt").open) {
+    for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).disabled=busy;
+    const delayed=wait>0 && lnMode!=="copy";
+    $("lnSubmit").disabled=busy || delayed || (!$("lnConsent").hidden && !$("lnConfirm").checked);
+    const expired=reviewExpired(lnReview);
+    if(expired) $("lnSubmit").disabled=true;
+    $("lnSubmit").textContent=expired?"Review expired · close and review again":delayed?"Wait "+wait+"s":$("lnSubmit").dataset.label;
+  }
   if($("outside").open) {
+    updateInbox(wait);
     for(const name of ["arkCheck","arkReceive","arkSubmit"])
       $(name).disabled=busy || (wait>0 && !(name==="arkSubmit" && arkMode==="receive"));
-    $("arkSubmit").textContent=wait && arkMode!=="receive"?"Wait "+wait+"s":$("arkSubmit").dataset.label;
+    if(!$("arkConsent").hidden && !$("arkConfirm").checked) $("arkSubmit").disabled=true;
+    const expired=reviewExpired(review);
+    if(expired) $("arkSubmit").disabled=true;
+    $("arkSubmit").textContent=expired?"Review expired · close and review again":wait && arkMode!=="receive"?"Wait "+wait+"s":$("arkSubmit").dataset.label;
   }
   const dialog=$("dialog");
   if(!dialog.open || mode==="pair" || mode==="status") return;
@@ -117,7 +142,13 @@ function payment(p,peer) {
 }
 function render() {
   if (!data) return;
-  $("ark").hidden=data.network!=="signet";
+  $("ark").hidden=!["signet","mainnet"].includes(data.network);
+  $("btc").hidden=data.network!=="signet" || !data[side]?.onchain_enabled || relayOnly(data[side]);
+  showTransfer($("btcProgress"),busy && $("btcDialog").open && online?data:null,busy);
+  $("ln").hidden=!data[side]?.lightning_enabled || relayOnly(data[side]);
+  const autoCheck=!!data[side]?.lightning_auto?.checking;
+  $("ln").textContent=autoCheck?"Checking Lightning…":"Lightning";
+  showTransfer($("lnProgress"),(busy || autoCheck) && $("bolt").open && online?data:null,busy || autoCheck);
   showTransfer($("arkProgress"), busy && $("outside").open && online?data:null,busy);
   const submitting=busy && $("dialog").open && mode!=="pair";
   showTransfer($("transfer"), online && !submitting ? data : null);
@@ -140,6 +171,12 @@ function render() {
     $(k).querySelector("span").textContent=label(k);
     $(k).querySelector("em").textContent=network[k];
     const good=online && s.as_of && Math.abs(s.as_of-data.now)<16;
+    if (relayOnly(s)) {
+      $(k).querySelector("small").textContent="Relay only";
+      if (!good && hybrid) updating=true;
+      if (!good || !s.paired) ready=false;
+      continue;
+    }
     if (!good && hybrid) updating=true;
     $(k).querySelector("small").textContent=good?sats(s.balance):
       Number.isFinite(s.balance)?"Last "+sats(s.balance):hybrid?"Updating…":"Stale";
@@ -150,9 +187,21 @@ function render() {
   $("body").placeholder="Message "+label(other(side));
   const own=data[side], peer=data[other(side)];
   const items=own.payments.map(p=>({at:p.updated,html:payment(p,peer)}));
+  for(const x of own.onchain||[]) {
+    const state={submitted:"Submitted · awaiting confirmation",confirmed:"Confirmed",sending:"Submitting",
+      pending:"Pending in Bark · do not resend",settled:"Ark settled · mining unverified",
+      abandoned:"Tracking cleared · do not resend",failed:"Failed · no Ark debit"}[x.state]||"Check Bark · do not resend";
+    items.push({at:x.updated,html:line(true,x.updated,"Bitcoin · "+sats(x.sats),state,x.source==="ark"?"From Ark":"On-chain")});
+  }
+  for(const x of own.lightning||[]) {
+    const state={abandoned:"Tracking cleared · do not resend",paid:"Paid",failed:"Failed · funds recovered",settled:"Settled",sending:"Submitting",pending:"Settlement pending",
+      "revocable-htlcs":"Payment failed · recovery pending","revocation-stuck":"Recovery stuck · check Bark now",
+      uncertain:"Check Bark · do not resend",waiting:"Awaiting settlement"}[x.state]||"Check status";
+    items.push({at:x.updated,html:line(x.role==="pay",x.updated,"Lightning · "+sats(x.sats),state,"BOLT11")});
+  }
   for(const x of own.external||[]) {
-    const text=x.sats?sats(x.sats)+" · External Ark":"Awaiting an Ark payment";
-    const status={sent:"Debit verified",received:"Credit verified",waiting:"Check inbox",
+    const text=x.gateway_fee?"1 sat · Gateway fee":x.sats?sats(x.sats)+" · External Ark":"Awaiting an Ark payment";
+    const status={sent:"Debit verified",received:"Credit verified",waiting:"Awaiting credit",
       submitted:"Check history",uncertain:"Uncertain · do not resend",failed:"Failed",sending:"Sending"}[x.state];
     items.push({at:x.updated,html:line(x.role==="pay",x.updated,text,
       x.state==="abandoned"?"Tracking cleared":status||"Check history",x.role==="receive"?"External Ark":null)});
@@ -186,6 +235,8 @@ async function refresh() {
       drafts.a=drafts.b=$("body").value="";
       $("dialog").close();
       $("outside").close();
+      $("bolt").close();
+      $("btcDialog").close();
     }
     data=next; reportTime=performance.now(); online=true;
   } catch {
@@ -199,11 +250,11 @@ async function post(path,body) {
   let result;
   try {
     const r=await fetch("/api/"+path,{method:"POST",headers:{"Content-Type":"application/json",...previewHeaders()},
-      body:JSON.stringify(body),signal:AbortSignal.timeout(620000)});
+      body:JSON.stringify(body),signal:AbortSignal.timeout(data?.large_rpc && path==="action"?2150000:620000)});
     result=await r.json();
     if(!r.ok && !result.error) throw Error();
   } catch {
-    throw Error("No reply. Check Monitor before trying again.");
+    throw Error("No reply. Check wallet history. Do not resend.");
   }
   if (result.error) throw Error(result.error);
   if(path==="action") nextAction=performance.now()+2000;
@@ -294,12 +345,12 @@ async function submit(action,value) {
   }
 }
 function renewalDetails(info) {
+  if(!info) return "";
   if(info.state==="partial") return renewalSchedule(info)+
     ". Small outputs still need coverage. Check the wallet before the earliest expiry. No automatic resubmission.";
   if(info.state==="scheduled") return renewalSchedule(info)+
     ". Keep the gateway available and reconnect before expiry to verify the replacements."+
     (info.auto_enabled?"":" New schedules are off. The existing request is still tracked.");
-  if(!info) return "";
   if(info.state==="renewed") return "Verified in Bark. Spendable replacements expire at block "+
     info.new_expiry+" (previous earliest expiry "+info.expiry+").";
   if(info.state==="empty") return "No spendable outputs to renew.";
@@ -333,23 +384,274 @@ $("renew").onclick=async()=>{
   finally {busy=false;render();}
   if(info) openDialog(info.state==="ready"?"renew":"status",info);
 };
-let arkMode="edit", review=null, arkSide=null;
+let lnMode, lnReview, lnSide, lnNetwork;
+// Only receive fields get a QR. The address never enters a URL or a request.
+function receiveQR(field,show) {
+  field.parentNode.querySelector(".qr")?.remove();
+  if (!show || !field.value) return;
+  const panel=document.createElement("details");
+  panel.className="qr";
+  panel.innerHTML="<summary>Show QR code</summary>";
+  field.before(panel);
+  panel.ontoggle=async()=>{
+    if (!panel.open || panel.childElementCount>1) return;
+    try {
+      const {encode}=await import("/qr.js");
+      if (!panel.isConnected || !panel.open || !field.closest("dialog").open || !field.value) return;
+      const {size,data:modules}=encode(field.value,{ecc:"M",border:4});
+      const canvas=document.createElement("canvas");
+      const scale=Math.max(1,Math.floor(Math.min(320,panel.clientWidth)/size));
+      canvas.width=canvas.height=size*scale;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle="white";
+      ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.fillStyle="black";
+      modules.forEach((row,y)=>row.forEach((dark,x)=>{if(dark)ctx.fillRect(x*scale,y*scale,scale,scale);}));
+      panel.append(canvas);
+    } catch {panel.append("QR unavailable. Copy the text below.");}
+  };
+}
+
+// Scanning can edit a draft, never create an action or a review ticket.
+for (const [id,kind,result] of [["arkAddress","ark","arkResult"],["lnText","lightning","lnResult"],
+                                ["btcDest","bitcoin","btcResult"]]) {
+  const field=$(id), dialog=field.closest("dialog"), button=document.createElement("button");
+  button.type="button";
+  button.className="scan";
+  button.textContent="Scan QR";
+  field.after(button);
+  button.onclick=()=>{
+    const original=field.value, chain=data?.network, station=side;
+    const active=()=>dialog.open && online && !busy && data?.unlocked && data.network===chain &&
+      side===station && !field.readOnly && !field.hidden && !field.disabled && field.value===original;
+    if (!active()) return;
+    scanQR(chain,kind,active,value=>{
+      if (!active() || value.length>field.maxLength) return;
+      field.value=value;
+      field.dispatchEvent(new Event("input",{bubbles:true}));
+      $(result).textContent="Check the full destination and amount before review.";
+      field.focus();
+    });
+  };
+}
+
+function lnPanel(step,info=null) {
+  lnMode=step;
+  lnReview=step==="pay"?info:null;
+  const syncing=step==="sync", paying=step==="pay", copying=step==="copy";
+  const tab=syncing?"lnCheck":step==="invoice"||copying?"lnReceive":"lnSend";
+  for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).setAttribute("aria-pressed",id===tab);
+  $("lnText").hidden=syncing || step==="invoice";
+  $("lnText").readOnly=step!=="review";
+  $("lnText").value=info?.invoice||"";
+  receiveQR($("lnText"),copying);
+  $("lnAmount").hidden=step!=="invoice";
+  $("lnAmount").value="";
+  $("lnHelp").textContent=paying?
+    "Pay "+sats(info.sats)+" plus an estimated "+sats(info.fee)+" fee. Estimated debit "+sats(info.sats+info.fee)+". Check the full invoice."+deadline(info):
+    copying?"Share this invoice. Estimated net "+sats(info.sats-info.fee)+
+      (data[lnSide]?.lightning_auto?". Station A checks automatically for 15 minutes. Keep it online.":". After payment, choose Check to claim it.")+deadline(info,"Invoice"):
+
+    syncing?(data[lnSide]?.lightning_auto?"Automatic checks are on. ":"")+"Run a wallet-wide sync to advance pending Lightning payments and claims. This can also advance other pending Bark operations and use radio airtime.":
+    step==="invoice"?"Enter the invoice amount in whole sats. Fees reduce the amount you receive.":
+    "Paste a fixed-amount BOLT11 invoice for 1–100 whole sats.";
+  $("lnConsent").hidden=lnNetwork!=="mainnet" || !(paying || syncing);
+  $("lnConsent").lastChild.textContent=data.preview?" Confirm simulated Mainnet action.":
+    paying?" Confirm this real bitcoin payment.":" Confirm wallet-wide Mainnet sync.";
+  $("lnConfirm").checked=false;
+  $("lnSubmit").dataset.label=({review:"Review invoice",pay:"Pay invoice",invoice:"Create invoice",
+    copy:"Copy invoice",sync:"Sync and check"})[step];
+  $("lnResult").textContent="";
+  updateWait();
+}
+$("ln").onclick=()=>{
+  if(!data?.unlocked) return openDialog("pair");
+  if(busy || !online || !data[side]?.lightning_enabled) return;
+  lnSide=side;
+  lnNetwork=data.network;
+  $("lnTitle").textContent="Lightning · "+label(side);
+  $("lnIntro").textContent=currency()+" · "+(data.preview?"Simulation only. Never use a real invoice.":
+    data[side].transport?.role==="offline"?"The gateway sees invoice and claim data, including the payment preimage.":"BOLT11 through Bark over Tor.");
+  $("bolt").showModal();
+  lnPanel("review");
+};
+$("lnSend").onclick=()=>lnPanel("review");
+$("lnReceive").onclick=()=>lnPanel("invoice");
+$("lnCheck").onclick=()=>lnPanel("sync");
+$("lnConfirm").onchange=updateWait;
+$("bolt").querySelector(".close").onclick=()=>{if(!busy)$("bolt").close();};
+$("bolt").oncancel=e=>{if(busy)e.preventDefault();};
+$("bolt").onclose=()=>{receiveQR($("lnText"),false);lnReview=null;$("lnText").value=$("lnAmount").value="";};
+$("lnForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(busy || $("lnSubmit").disabled || !data?.unlocked || side!==lnSide || data.network!==lnNetwork) return;
+  const step=lnMode, text=$("lnText").value.trim(), amount=$("lnAmount").value;
+  if(step==="copy") {
+    $("lnText").select();
+    try {await navigator.clipboard.writeText(text);$("lnResult").textContent="Copied.";}
+    catch {$("lnResult").textContent="Select and copy the invoice above.";}
+    return;
+  }
+  if(step==="invoice" && (!/^[1-9][0-9]{0,2}$/.test(amount) || +amount>100)) {
+    $("lnResult").textContent="Enter 1–100 whole sats.";return;
+  }
+  const payload={side:lnSide,network:lnNetwork,action:"ln-"+step,nonce:nonce(),
+    value:step==="pay"?lnReview?.ticket:step==="review"?text:step==="invoice"?+amount:null};
+  if(lnNetwork==="mainnet" && ["pay","sync"].includes(step)) {
+    if(!$("lnConfirm").checked) return;
+    payload.confirm="MAINNET";
+  }
+  busy=true;
+  render();
+  $("lnResult").textContent="Waiting for Bark…";
+  try {
+    const result=await post("action",payload);
+    if(!$("bolt").open) return;
+    if(step==="review") lnPanel("pay",result);
+    if(step==="invoice") lnPanel("copy",result);
+    if(step==="pay") {
+      lnPanel("sync");
+      $("lnResult").textContent=result.state==="paid"?"Bark confirmed payment.":"Settlement unresolved. Do not resend.";
+    }
+    if(step==="sync") $("lnResult").textContent=result.length?
+      result.map(x=>(x.role==="pay"?"Send":"Receive")+" · "+sats(x.sats)+" · "+x.state).join("\n"):"No Lightning activity.";
+    await refresh();
+  } catch(error) {
+    if(step==="pay") lnPanel("sync");
+    $("lnResult").textContent=error.message;
+  } finally {busy=false;render();}
+};
+
+let btcSide, btcReview=null;
+function clearBitcoin() {
+  receiveQR($("btcReceive"),false);
+  btcReview=null;
+  $("btcResume").hidden=$("btcPay").hidden=$("btcReceive").hidden=true;
+  $("btcReceive").value=$("btcResult").textContent="";
+}
+$("btc").onclick=()=>{
+  if(!data?.unlocked) return openDialog("pair");
+  if(busy || !online || $("btc").hidden) return;
+  btcSide=side;
+  $("btcTitle").textContent="Bitcoin · "+label(side);
+  $("btcIntro").textContent=data.preview?"Simulated Signet funds only.":"Signet only. The gateway can see chain queries and transactions.";
+  $("btcDialog").showModal();
+  updateWait();
+};
+$("btcDialog").querySelector(".close").onclick=()=>{if(!busy)$("btcDialog").close();};
+$("btcDialog").oncancel=e=>{if(busy)e.preventDefault();};
+$("btcDialog").onclose=()=>{clearBitcoin();$("btcForm").reset();};
+$("btcForm").oninput=clearBitcoin;
+$("btcForm").onsubmit=e=>{e.preventDefault();bitcoin("review");};
+for(const button of $("btcDialog").querySelectorAll("[data-btc]")) {
+  if(button.dataset.btc!=="review") button.onclick=()=>bitcoin(button.dataset.btc);
+}
+async function bitcoin(step) {
+  if(busy || !online || !data?.unlocked || side!==btcSide || data.network!=="signet" ||
+     !data[side].onchain_enabled || performance.now()<nextAction || (step==="pay" && (!btcReview?.ticket || reviewExpired(btcReview)))) return;
+  const value=step==="review"?{source:$("btcSource").value,address:$("btcDest").value.trim(),
+    sats:Number($("btcAmount").value)}:step==="pay"?btcReview.ticket:step==="sync"?"resume":null;
+  clearBitcoin();
+  const output=$("btcResult");
+  output.textContent="Waiting for Bark…";
+  busy=true;
+  for(const field of $("btcForm").elements) field.disabled=true;
+  render();
+  try {
+    const r=await post("action",{side,network:"signet",action:"btc-"+step,nonce:nonce(),value});
+    if(!$("btcDialog").open || side!==btcSide) return;
+    if(step==="address") {
+      $("btcReceive").value=r.address;
+      $("btcReceive").hidden=false;
+      receiveQR($("btcReceive"),true);
+      $("btcReceive").select();
+      output.textContent="Copy this address. Choose Check chain after the sender broadcasts.";
+    } else if(step==="review") {
+      const cost=r.source==="ark"?"Ark fee estimate "+sats(r.fee)+" · total "+sats(r.gross):
+        "Bitcoin fee rate "+r.rate+" sat/vB · fee buffer "+sats(r.fee_buffer_sat)+
+        "\nMinimum spendable balance "+sats(r.sats+r.fee_buffer_sat)+"\nThe fee can exceed this buffer. Very small change may go toward fees.";
+      output.textContent="Send "+sats(r.sats)+" to\n"+r.address+"\n"+cost+deadline(r);
+      btcReview=r;
+      $("btcPay").hidden=false;
+    } else if(step==="pay") {
+      $("btcForm").reset();
+      output.textContent="Submitted. Waiting for Bitcoin confirmation.";
+    } else {
+      const waiting=r.trusted_pending_sat+r.untrusted_pending_sat;
+      output.textContent="Spendable "+sats(r.trusted_spendable_sat)+" · confirmed "+sats(r.confirmed_sat)+
+        "\nBitcoin total "+sats(r.total_sat)+" · unconfirmed "+sats(waiting)+
+        (r.pending_offboard_sat>0?"\nPending from Ark "+sats(r.pending_offboard_sat):"")+
+        (r.activity.some(x=>x.state==="uncertain")?"\nUnresolved payment. Check Bark before spending.":"");
+      $("btcResume").hidden=!(r.pending_offboard_sat>0);
+    }
+    await refresh();
+  } catch(error) {
+    output.textContent=error.message+(step==="pay"?" Check Bark before sending again.":"");
+  } finally {
+    for(const field of $("btcForm").elements) field.disabled=false;
+    busy=false;render();
+  }
+}
+
+let arkMode="edit", review=null, arkSide=null, arkNetwork=null;
+const arkPrefix=()=>arkNetwork==="mainnet"?"ark1":"tark1";
+const inboxNames={scheduled:"Scheduled",window:"Balanced",persistent:"Fast"};
+function updateInbox(wait) {
+  const info=data.a?.inbox, menu=$("inboxMode");
+  $("inbox").hidden=arkSide!=="a" || !info || arkMode==="review";
+  if($("inbox").hidden) return;
+  const active=data.b?.transport?.mailbox_watch==="active";
+  const fresh=online && data.a.paired && Math.abs(data.now-data.a.as_of)<30 &&
+    data.b?.transport?.status==="hybrid" && Math.abs(data.now-data.b.transport.at)<15;
+  const retry=info.stop_pending && menu.value===info.mode;
+  $("inboxStatus").textContent=info.stop_pending?"Stop unconfirmed":inboxNames[info.mode]+(data.preview?" · demo":!fresh || !data.b.transport.mailbox_watch?" · unknown":active?" · watching":" · idle");
+  const locked=info.maximum==="scheduled";
+  menu.disabled=busy || locked || !fresh;
+  for(const opt of menu.options) opt.disabled=locked || (opt.value==="persistent" && info.maximum!=="persistent");
+  $("inboxStatus").classList.toggle("warning",!!info.stop_pending);
+  $("inboxApply").disabled=menu.disabled || wait>0 || (!retry && menu.value===info.mode);
+  $("inboxApply").textContent=retry?"Retry stop":"Apply";
+  $("inboxApply").value=retry?"retry-stop":menu.value;
+  $("inboxHint").textContent=retry?
+    "Saved on A. B may still be listening for up to 15 minutes. Retry only asks B to stop the watch.":{
+    scheduled:"No standing watch. A checks pending requests every 5 minutes for up to 2 hours. B sees each read.",
+    window:"After a new receive address, B can see mailbox contents and timing for up to 15 minutes.",
+    persistent:"B can see mailbox contents and timing continuously, including payments to older addresses."
+  }[menu.value]+(locked?" Watches are disabled by the operator.":"");
+}
+$("inboxMode").onchange=updateWait;
+$("inboxApply").onclick=()=>arkAction("inbox-mode",$("inboxApply").value);
 function arkPanel(step,details=null) {
   arkMode=step;
+  $("inbox").open=false;
+  $("inboxMode").value=data.a?.inbox?.mode||"scheduled";
   review=step==="review"?details:null;
-  const receiving=step==="receive";
-  $("arkTitle").textContent=(review?"Send "+sats(review.sats)+"?":"Signet Ark")+" · "+label(arkSide);
-  $("arkHelp").textContent=(data.preview?"Simulation only. ":"")+(receiving?
-    "Share this Signet address with the sender. Keep the radio available and check your inbox after payment.":
-    review?"Verify the full address below. This pays an external wallet on Signet. Approval expires in five minutes.":
-    "Send to a compatible tark1 address or receive from another Signet wallet.");
-  $("arkLabel").textContent=receiving?"Your receive address":"Recipient address";
+  const receiving=step==="receive", fee=review?.gateway_fee===true;
+  $("arkTitle").textContent=fee?"Pay gateway 1 sat?":(review?"Send "+sats(review.sats)+"?":currency()+" Ark")+" · "+label(arkSide);
+  $("arkHelp").textContent=(data.preview?"Simulation only. Never send real funds here. ":"")+(receiving?
+    data.preview?"Check the simulated inbox after payment.":
+    "Keep the radio connected. Incoming payments are checked automatically. Check inbox for an earlier update.":
+    fee?label(arkSide)+" verified the "+currency()+" debit of "+sats(review.original_sats)+". Paying the gateway brings the total to "+
+      sats(review.original_sats+1)+"."+deadline(review,"Offer"):
+    review?"Check the full "+currency()+" address and amount."+
+      (review.optional_fee_sats?" You can pay the gateway 1 sat separately after verification.":"")+deadline(review):
+    "Send to a fresh "+arkPrefix()+" address or receive from a compatible "+currency()+" wallet. Browser limit 100 sats.");
+  $("arkSkip").hidden=!fee;
+  $("arkConsent").hidden=!review || (!fee && arkNetwork!=="mainnet");
+  $("arkConsent").lastChild.textContent=fee?
+    " I agree to pay the gateway 1 sat"+(arkNetwork==="mainnet" && !data.preview?" in real bitcoin.":"."):
+    data.preview?" Confirm simulated Mainnet payment.":" I confirm this Mainnet payment uses real bitcoin.";
+  $("arkConfirm").checked=false;
+  $("arkAddress").placeholder=arkPrefix()+"…";
+  $("arkAmount").setAttribute("aria-label",currency()+" sats");
+  $("arkLabel").textContent=fee?"Gateway payout address":receiving?"Your receive address":"Recipient address";
   $("arkAddress").value=details?.address||"";
   $("arkAddress").readOnly=step!=="edit";
+  receiveQR($("arkAddress"),receiving);
   $("arkAmount").hidden=step!=="edit";
   $("arkAmount").value="";
   $("arkSubmit").hidden=false;
-  $("arkSubmit").dataset.label=receiving?"Copy address":review?"Send "+sats(review.sats):"Review send";
+  $("arkSubmit").dataset.label=fee?"Pay gateway 1 sat":receiving?"Copy address":review?"Send "+sats(review.sats):"Review send";
   $("arkReceive").hidden=step!=="edit";
   $("arkCheck").hidden=!!review;
   $("arkResult").textContent="";
@@ -357,27 +659,50 @@ function arkPanel(step,details=null) {
 }
 $("ark").onclick=()=>{
   if(!data?.unlocked) return openDialog("pair");
-  if(busy || !online || data.network!=="signet") return;
+  if(busy || !online || !["signet","mainnet"].includes(data.network)) return;
   arkSide=side;
+  arkNetwork=data.network;
   $("outside").showModal();
   arkPanel("edit");
 };
 $("outside").querySelector(".close").onclick=()=>{if(!busy)$("outside").close();};
 $("outside").oncancel=e=>{if(busy)e.preventDefault();};
-$("outside").onclose=()=>{review=null;$("arkAddress").value=$("arkAmount").value="";};
+$("outside").onclose=()=>{receiveQR($("arkAddress"),false);review=arkNetwork=null;$("arkAddress").value=$("arkAmount").value="";};
+$("arkSkip").onclick=()=>{
+  if(!busy && review?.gateway_fee) {
+    $("outside").close();
+    tell("Original debit verified. Gateway fee skipped.");
+  }
+};
+$("arkConfirm").onchange=updateWait;
 async function arkAction(action,value=null) {
-  if(busy || side!==arkSide || !data?.unlocked || data.network!=="signet") return;
+  if(busy || side!==arkSide || !data?.unlocked || data.network!==arkNetwork) return;
+  const payload={side:arkSide,action,value,nonce:nonce(),network:arkNetwork};
+  const fee=action==="confirm-gateway-fee", confirming=fee || action==="confirm-send";
+  if(confirming && (fee || arkNetwork==="mainnet")) {
+    if(!$("arkConfirm").checked || review?.network!==arkNetwork) return;
+    if(arkNetwork==="mainnet") payload.confirm="MAINNET";
+  }
   busy=true;
+  $("arkSkip").disabled=fee;
   render();
   $("arkResult").textContent="Waiting for Bark…";
   try {
-    const result=await post("action",{side:arkSide,action,value,nonce:nonce(),network:"signet"});
+    const result=await post("action",payload);
     if(!$("outside").open) return;
+    if(action==="inbox-mode") {
+      $("arkResult").textContent=value==="retry-stop"?"Station B confirmed the stop.":
+        "Saved on Station A. "+inboxNames[result.mode]+" inbox selected.";
+    }
     if(action==="review-send") arkPanel("review",result);
     if(action==="receive-address") arkPanel("receive",result);
-    if(action==="confirm-send") {
+    if(confirming && !fee && result.state==="sent" && result.gateway_fee) {
+      arkPanel("review",result.gateway_fee);
+      $("arkSkip").focus();
+    } else if(confirming) {
       $("outside").close();
-      tell(result.state==="sent"?"Bark verified the debit.":"Check history before sending again.");
+      tell(fee?(result.state==="sent"?"Gateway fee paid · 1 sat.":"Original debit verified. Check gateway fee history."):
+        result.state==="sent"?"Bark verified the debit.":"Check history before sending again.");
     }
     if(action==="check-external") {
       $("arkResult").textContent=result.some(x=>x.role==="pay" && !["sent","failed","abandoned"].includes(x.state))?
@@ -385,10 +710,12 @@ async function arkAction(action,value=null) {
     }
     await refresh();
   } catch(e) {
-    if(action==="confirm-send") {
+    if(action==="inbox-mode") await refresh();
+    if(confirming) {
       review=null;
-      $("arkSubmit").hidden=true;
-      $("arkResult").textContent="Check activity before sending again. "+e.message;
+      $("arkSubmit").hidden=$("arkConsent").hidden=$("arkSkip").hidden=true;
+      $("arkResult").textContent=(fee?"Original debit verified. Check gateway fee history. ":
+        "Check activity before sending again. ")+e.message;
     } else $("arkResult").textContent=e.message;
   } finally {busy=false;render();}
 }
@@ -403,11 +730,11 @@ $("arkForm").onsubmit=async e=>{
     catch {$("arkResult").textContent="Select and copy the address above.";}
     return;
   }
-  if(arkMode==="review") return review && arkAction("confirm-send",review.ticket);
+  if(arkMode==="review") return review && arkAction(review.gateway_fee?"confirm-gateway-fee":"confirm-send",review.ticket);
   const address=$("arkAddress").value.trim(), amount=$("arkAmount").value;
-  if(!/^tark1[023456789acdefghjklmnpqrstuvwxyz]{30,220}$/.test(address) ||
+  if(!address.startsWith(arkPrefix()) || !/^[023456789acdefghjklmnpqrstuvwxyz]{30,220}$/.test(address.slice(arkPrefix().length)) ||
      !/^[1-9]\d{0,2}$/.test(amount) || +amount>100) {
-    $("arkResult").textContent="Enter a Signet tark1 address and 1–100 sats.";
+    $("arkResult").textContent="Enter a "+currency()+" "+arkPrefix()+" address and 1–100 sats.";
     return;
   }
   return arkAction("review-send",{address,sats:+amount});

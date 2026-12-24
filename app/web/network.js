@@ -2,12 +2,17 @@
 
 // Both station journals use the same host clock. Keep older records and
 // simulations without usable timestamps out of real timing measurements.
-function verificationTime(payer, receiver, preview) {
-  if (preview || payer?.state!=="sent" || receiver?.state!=="received") return "";
+function verificationSeconds(payer, receiver, preview) {
+  if (preview || payer?.state!=="sent" || receiver?.state!=="received") return null;
   const start=payer.started;
   if (![start,payer.updated,receiver.updated].every(Number.isSafeInteger) ||
-      start<=0 || Math.min(payer.updated,receiver.updated)<start) return "";
-  const seconds=Math.max(payer.updated,receiver.updated)-start;
+      start<=0 || Math.min(payer.updated,receiver.updated)<start) return null;
+  return Math.max(payer.updated,receiver.updated)-start;
+}
+
+function verificationTime(payer, receiver, preview) {
+  const seconds=verificationSeconds(payer,receiver,preview);
+  if (seconds===null) return "";
   return seconds ? " in "+seconds+" s" : " in under 1 s";
 }
 
@@ -40,6 +45,10 @@ function radioLog(data, selected="") {
     }
   }
   return rows.sort((a,b)=>b.at-a.at).slice(0,25);
+}
+
+function relayOnly(station) {
+  return station?.relay_only===true && station.transport?.role==="gateway" && station.balance===null;
 }
 
 function walletStarting(station, now) {
@@ -114,9 +123,36 @@ function detailsDialog(id, title) {
   return panel;
 }
 
+function mailboxHealth(link) {
+  const valid=n=>Number.isSafeInteger(n) && n>=0;
+  const lines=[];
+  const timing=link?.mailbox_timing, cache=link?.prefetch, proof=link?.mailbox_compression;
+  if (timing && valid(timing.wakeups) && valid(timing.credited_wakes)) {
+    const elapsed=valid(timing.last_credit_ms)?
+      " · Last wake to verified credit "+(timing.last_credit_ms/1000).toFixed(3)+" s":"";
+    if (valid(timing.last_dispatch_us))
+      lines.push("Last wake to station loop · "+(timing.last_dispatch_us/1000).toFixed(3)+" ms");
+    lines.push("Wakeups "+timing.wakeups+" · With new credit "+timing.credited_wakes+elapsed);
+  }
+  if (cache && valid(cache.hits) && valid(cache.attempts) && cache.attempts>0)
+    lines.push("Tor prefetch · "+cache.hits+" hits / "+cache.attempts+" attempts");
+  if (valid(proof?.raw_bytes) && valid(proof.encoded_bytes) && proof.raw_bytes>0) {
+    const codecs=["raw","deflate","lzma2","delta","compact","range_32","range_64","range_deflate",
+      "combined_32","combined_64","combined_deflate"];
+    const label=k=>k.replaceAll("_"," ");
+    if (codecs.includes(proof.last)) {
+      lines.push("Last mailbox reply · "+label(proof.last)+" · "+proof.raw_bytes+" → "+proof.encoded_bytes+" B");
+      const counts=codecs.filter(k=>valid(proof.methods?.[k])).map(k=>label(k)+" × "+proof.methods[k]);
+      if (counts.length) lines.push("This session · "+counts.join(" · "));
+    }
+  }
+  return lines.length?"\n"+lines.join("\n"):"";
+}
+
 function stationHealth(side, link) {
   if (!Number.isSafeInteger(link?.retries) || !Number.isSafeInteger(link?.reconnects)) return "";
-  const group=[2,3,4].includes(link.ack_window)?" · up to "+link.ack_window+" packets per ACK":"";
+  const group=Number.isInteger(link.ack_window)&&link.ack_window>=2&&link.ack_window<=16?
+    " · up to "+link.ack_window+" packets per ACK":"";
   const retries=link.retries===1?"1 retry":link.retries+" retries";
   const reconnects=link.reconnects===1?"1 reconnect":link.reconnects+" reconnects";
   const counts=[link.tx_packets,link.rx_packets,link.tx_bytes,link.rx_bytes];
@@ -131,7 +167,7 @@ function stationHealth(side, link) {
   const combined=link.piggyback===true && Number.isSafeInteger(link.bundled_acks) && link.bundled_acks>=0?
     " · "+link.bundled_acks+(link.bundled_acks===1?" combined ACK":" combined ACKs"):"";
   const busy=link.peer_busy===true?" · peer catching up":"";
-  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+combined+mismatch+busy;
+  return side.toUpperCase()+volume+signal+" · "+retries+" · "+reconnects+group+protocol+combined+mismatch+busy+mailboxHealth(link);
 }
 
 function showNetwork(state, status, data) {

@@ -8,6 +8,8 @@
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/demo.css">
   <link rel="stylesheet" href="/network.css">
+  <link rel="stylesheet" href="/scan.css">
+  <script defer src="/scan.js"></script>
   <script defer src="/network.js"></script>
   <script defer src="/progress.js"></script>
   <script defer src="/demo.js"></script>
@@ -45,6 +47,8 @@
         <button id="request" aria-label="Request payment"><svg><use href="#i-request"/></svg>Request</button>
         <button id="gift"><svg><use href="#i-gift"/></svg>Gift</button>
         <button id="ark" hidden>Ark ↗</button>
+        <button id="ln" hidden>Lightning</button>
+        <button id="btc" hidden>Bitcoin</button>
       </div>
       <form id="composer">
         <input id="body" autocomplete="off" required maxlength="108" aria-label="Message" placeholder="Message the other radio">
@@ -52,6 +56,52 @@
       </form>
     </section>
   </main>
+  <dialog id="btcDialog" aria-labelledby="btcTitle">
+    <button class="close" aria-label="Close">×</button>
+    <h2 id="btcTitle">Bitcoin</h2>
+    <p id="btcIntro"></p>
+    <div class="arkOptions">
+      <button data-btc="address">Receive</button>
+      <button data-btc="status">Balance</button>
+      <button data-btc="scan">Check chain</button>
+    </div>
+    <p>Balance uses local data. Check chain syncs Bitcoin only and may rebroadcast unconfirmed transactions.</p>
+    <textarea id="btcReceive" rows="3" aria-label="Receive address" readonly hidden></textarea>
+    <form id="btcForm">
+      <label>Spend from
+        <select id="btcSource"><option value="ark">Ark balance</option><option value="bitcoin">Bitcoin balance</option></select>
+      </label>
+      <input id="btcDest" placeholder="Signet address · tb1…" aria-label="Bitcoin destination" maxlength="62" spellcheck="false" autocomplete="off" required>
+      <input id="btcAmount" type="number" min="330" max="500" placeholder="330–500 sats" aria-label="Signet sats" required>
+      <button data-btc="review">Review payment</button>
+    </form>
+    <div id="btcProgress" hidden></div>
+    <p id="btcResult" role="status"></p>
+    <div id="btcResume" hidden>
+      <p>Resume runs a wallet-wide sync. It may advance other pending payments and rebroadcast transactions.</p>
+      <button data-btc="sync">Resume pending Ark transfer</button>
+    </div>
+    <button data-btc="pay" id="btcPay" hidden>Send Signet sats</button>
+  </dialog>
+  <dialog id="bolt" aria-labelledby="lnTitle">
+    <button type="button" class="close" aria-label="Close">×</button>
+    <h2 id="lnTitle">Lightning</h2>
+    <p id="lnIntro"></p>
+    <div class="arkOptions">
+      <button id="lnSend">Pay</button>
+      <button id="lnReceive">Receive</button>
+      <button id="lnCheck">Check</button>
+    </div>
+    <form id="lnForm">
+      <p id="lnHelp"></p>
+      <textarea id="lnText" rows="4" spellcheck="false" maxlength="1200" autocomplete="off" aria-label="BOLT11 invoice"></textarea>
+      <input id="lnAmount" inputmode="numeric" autocomplete="off" placeholder="1–100 sats" maxlength="3" aria-label="Invoice sats">
+      <label id="lnConsent" hidden><input type="checkbox" id="lnConfirm"> Confirm Mainnet action</label>
+      <button class="primary" id="lnSubmit">Review invoice</button>
+    </form>
+    <div id="lnProgress" hidden></div>
+    <p id="lnResult" role="status"></p>
+  </dialog>
   <dialog id="outside" aria-labelledby="arkTitle">
     <button type="button" class="close" aria-label="Close">×</button>
     <h2 id="arkTitle">Signet Ark</h2>
@@ -60,12 +110,26 @@
       <label id="arkLabel" for="arkAddress">Recipient address</label>
       <textarea id="arkAddress" rows="4" spellcheck="false" maxlength="225" autocomplete="off" placeholder="tark1…"></textarea>
       <input id="arkAmount" type="text" aria-label="Signet sats" inputmode="numeric" maxlength="3" autocomplete="off" placeholder="1–100 sats">
+      <label id="arkConsent" hidden><input type="checkbox" id="arkConfirm"> I confirm this Mainnet payment uses real bitcoin.</label>
       <button class="primary" id="arkSubmit">Review send</button>
     </form>
     <div class="arkOptions">
+      <button id="arkSkip" hidden>Skip fee</button>
       <button id="arkReceive">Receive address</button>
       <button id="arkCheck">Check inbox</button>
     </div>
+    <details id="inbox" hidden>
+      <summary>Inbox privacy <span id="inboxStatus"></span></summary>
+      <div class="arkOptions">
+        <select id="inboxMode" aria-label="Inbox mode" aria-describedby="inboxHint">
+          <option value="scheduled">Scheduled</option>
+          <option value="window">Balanced · 15 min</option>
+          <option value="persistent">Fast · ongoing</option>
+        </select>
+        <button id="inboxApply" type="button">Apply</button>
+      </div>
+      <p id="inboxHint"></p>
+    </details>
     <div id="arkProgress" hidden></div>
     <p id="arkResult" role="status"></p>
   </dialog>

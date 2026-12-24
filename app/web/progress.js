@@ -13,7 +13,7 @@ function showTransfer(box, data, submitting=false) {
   const stages = {
     register:"Registering Ark outputs", deliver:"Delivering payment", mailbox:"Checking mailbox",
     cosign:"Requesting Ark signature", chain:"Checking the chain", ark:"Contacting Ark",
-    renew:"Renewing Ark outputs"
+    lightning:"Processing Lightning", renew:"Renewing Ark outputs"
   };
   const links=["a","b"].map(side=>data?.[side]?.transport)
     .map(t=>t && Math.abs(data.now-t.at)<12 ? t : null);
@@ -27,7 +27,7 @@ function showTransfer(box, data, submitting=false) {
       q.sats===p.sats && q.expires===p.expires && q.role==="receive" && q.state!=="received")));
   const current=links.map((t,i)=>({i,f:t?.flight})).filter(({f})=>f &&
     [f.acked,f.total,f.retries].every(Number.isSafeInteger) &&
-    f.total>=1 && f.total<=100 && f.acked>=0 && f.acked<=f.total && f.retries>=0 &&
+    f.total>=1 && f.total<=1024 && f.acked>=0 && f.acked<=f.total && f.retries>=0 &&
     (f.acked<f.total || Math.abs(data.now-f.at)<5))
     .sort((a,b)=>Number(a.f.acked===a.f.total)-Number(b.f.acked===b.f.total) || b.f.at-a.f.at)[0];
   const active=links.find(t=>t?.stage);

@@ -7,6 +7,8 @@
   <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/style.css">
   <link rel="stylesheet" href="/network.css">
+  <link rel="stylesheet" href="/scan.css">
+  <script defer src="/scan.js"></script>
   <script defer src="/network.js"></script>
   <script defer src="/progress.js"></script>
   <script defer src="/view.js"></script>
@@ -34,7 +36,7 @@
   </header>
   <main class="width">
     <div id="routeBar"><span id="routeNote"></span></div>
-    <div class="headline"><h1>Station overview</h1><span><svg><use href="#lock"/></svg>Read only</span></div>
+    <div class="headline"><h1>Station overview</h1><span><button id="walletVisibility" type="button" title="Hide wallet details on this screen only">Hide wallet</button><button id="scanMonitor" type="button" class="scan">Scan QR</button><svg><use href="#lock"/></svg>Read only</span></div>
     <div id="warning" role="alert" hidden></div>
     <section aria-label="Radio stations" class="panel stations">
       <article id="a">Waiting for station A</article>
@@ -46,6 +48,7 @@
     </section>
     <div id="transfer" class="panel" hidden></div>
     <section id="summary" class="panel" aria-label="Recent activity totals"></section>
+    <section id="performance" aria-label="Transfer performance" hidden></section>
     <section class="panel activity" aria-label="Activity">
       <div class="toolbar">
         <button type="button" aria-pressed="true" id="payments">Payments</button>

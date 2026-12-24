@@ -5,8 +5,16 @@
   python3 ctl.py (gift | send | request) SATS [MINUTES]
   python3 ctl.py (pickup | approve | resend | check-receipt) FULL_ID
   python3 ctl.py refresh-info | refresh --delegate-all | refresh-status
-  python3 ctl.py receive-address | check-external       (Signet only)
-  python3 ctl.py review-send TARK_ADDRESS SATS | confirm-send TICKET
+  python3 ctl.py btc-address | btc-status | btc-scan (Bitcoin only)
+  python3 ctl.py btc-sync (may resume pending operations wallet-wide)
+  python3 ctl.py btc-review ark|bitcoin ADDRESS SATS | btc-pay TICKET
+  python3 ctl.py ln-invoice SATS | ln-review INVOICE | ln-pay TICKET
+  python3 ctl.py ln-status | ln-sync (wallet-wide sync, Mainnet needs --confirm-mainnet)
+  python3 ctl.py receive-address | check-external
+  python3 ctl.py review-send ARK_ADDRESS SATS | confirm-send TICKET
+  python3 ctl.py confirm-gateway-fee FEE_TICKET
+  python3 ctl.py debit-review bitcoin|ark|lightning
+  python3 ctl.py debit-abandon TICKET --verified-unpaid [--confirm-mainnet]
   python3 ctl.py external --abandon   (Signet only, after manual review)
   python3 ctl.py peer --abandon FULL_ID   (Signet only, after manual review)
   python3 ctl.py refresh --abandon   (clear review only when all inputs are free)
@@ -57,7 +65,7 @@ def station_summary(side, report, now):
             f"  {number(link.get('frame_bytes'),' B')}  ACK window {number(link.get('ack_window'))}"
             f"  oversized RX {number(link.get('oversized_frames'))}"
             f"  {number(link.get('rssi'),' dBm')}  SNR {number(link.get('snr'),' dB')}\n"
-            f"   {number(report.get('balance'),' sats')} ({age(report.get('as_of'),16)})"
+            f"   {('relay only' if report.get('relay_only') is True else number(report.get('balance'),' sats'))} ({age(report.get('as_of'),16)})"
             f"  pending round {number(report.get('pending_round'))}  renewal {state}"
             f"  recorded expiry {number(info.get('new_expiry') or info.get('expiry'))}"
             f"  unresolved in report {unresolved}  pending debits {number(report.get('pending_debits'))}")
@@ -76,7 +84,8 @@ def main(args):
         print(__doc__)
         return
     with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(620 if os.environ.get("LINK_MODE") == "hybrid" else 75)
+        timeout = 620 if os.environ.get("LINK_MODE") == "hybrid" else 75
+        client.settimeout(2140 if os.getenv("BM_LARGE_RPC") == "1" else timeout)
         client.connect("/tmp/control.sock")
         client.sendall(json.dumps(args).encode() + b"\n")
         try:

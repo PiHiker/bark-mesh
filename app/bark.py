@@ -6,7 +6,7 @@ import re
 import time
 from typing import NamedTuple
 from urllib.parse import urlencode
-from routes import network, address_prefix, checked_host
+from routes import network, address_prefix, checked_host, require_loopback
 
 
 def valid_address(address):
@@ -15,10 +15,10 @@ def valid_address(address):
     ) is not None
 
 
-def signet_destination(address):
+def external_destination(address):
     """The Ark server validates the address. External payments need no peer frame."""
-    return (network() == "signet" and isinstance(address, str)
-            and re.fullmatch(r"tark1[023456789acdefghjklmnpqrstuvwxyz]{30,220}", address) is not None)
+    return (isinstance(address, str)
+            and re.fullmatch(address_prefix() + r"[023456789acdefghjklmnpqrstuvwxyz]{30,220}", address) is not None)
 
 
 class Movement(NamedTuple):
@@ -35,20 +35,26 @@ class Bark:
     initialized = False
 
     def call(self, path, body=None):
-        if path in ("wallet/send", "wallet/sync", "wallet/sync/mailbox",
+        if path in ("wallet/send-onchain","onchain/sync","onchain/send","lightning/pay", "wallet/send", "wallet/sync", "wallet/sync/mailbox",
                     "wallet/refresh/delegated/vtxos"):
             self.report_due = 0
         offline = self.mesh_only()
-        conn = http.client.HTTPConnection("127.0.0.1", 3535, timeout=590 if offline else 18)
+        timeout = 590 if offline else 18
+        if offline and os.getenv("BM_LARGE_RPC") == "1" and path.split("?")[0] in (
+                "wallet/send-onchain","onchain/sync","onchain/send","lightning/pay","lightning/receives/invoice","wallet/sync/mailbox","wallet/send","wallet/sync","wallet/rounds",
+                "wallet/refresh/delegated/vtxos"):
+            timeout = 2100
+        conn = http.client.HTTPConnection("127.0.0.1", 3535, timeout=timeout)
         try:
             conn.request("GET" if body is None else "POST", "/api/v1/" + path,
                          None if body is None else json.dumps(body),
                          {"Content-Type": "application/json"})
             res = conn.getresponse()
             if res.status // 100 != 2:
-                raise BarkError(f"Barkd {path.split('?')[0]} HTTP {res.status}", res.status)
+                label = "lightning" if path.startswith("lightning/") else path.split("?")[0]
+                raise BarkError(f"Barkd {label} HTTP {res.status}", res.status)
             data = res.read()
-            if path == "wallet/sync" and not data.strip():
+            if path in ("wallet/sync","onchain/sync") and not data.strip():
                 return None
             return json.loads(data)
         finally:
@@ -62,8 +68,12 @@ class Bark:
     def create(self):
         if self.call("wallet").get("fingerprint"):
             raise RuntimeError("Wallet already present")
-        ark = "https://" + checked_host("ark")
-        chain = "https://" + checked_host("chain") + ("/api" if network() == "mainnet" else "")
+        if self.mesh_only():
+            require_loopback()
+            ark, chain = "http://127.0.0.1:7351", "http://127.0.0.1:7352"
+        else:
+            ark = "https://" + checked_host("ark")
+            chain = "https://" + checked_host("chain") + ("/api" if network() == "mainnet" else "")
         self.call("wallet/create", {"network": network(), "ark_server": ark,
                                     "chain_source": {"esplora": {"url": chain}}})
         self.check_network()
@@ -110,7 +120,7 @@ class Bark:
         return address
 
     def check(self, address):
-        if not (valid_address(address) or signet_destination(address)):
+        if not (valid_address(address) or external_destination(address)):
             raise ValueError("Expected a plain Ark address for this network")
         self.check_network()
         parsed = self.call("wallet/parse-destination", {"destination": address})
@@ -175,10 +185,31 @@ class Bark:
         self.call("wallet/sync", {})
         return True
 
+    def credit_snapshot(self):
+        """Local history only. Discard movement IDs after comparing one wakeup."""
+        try:
+            rows = self.call("history")
+            if not isinstance(rows, list):
+                return None
+            credits = set()
+            for row in rows:
+                if row["status"] != "successful":
+                    continue
+                for dest in row["received_on"]:
+                    if (dest["destination"]["type"] == "ark" and
+                            external_destination(dest["destination"]["value"]) and
+                            type(dest["amount_sat"]) is int and dest["amount_sat"] > 0 and
+                            type(row["id"]) is int and row["id"] > 0):
+                        credits.add(row["id"])
+            return credits
+        except Exception:
+            # A diagnostic failure must never prevent sync or imply a credit.
+            return None
+
     def external_history(self, address, incoming):
-        """Successful Ark movements at one Signet destination, keyed by local ID."""
-        if not signet_destination(address):
-            raise ValueError("Signet Ark address required")
+        """Successful Ark movements at one network-specific Ark destination, keyed by local ID."""
+        if not external_destination(address):
+            raise ValueError("Ark address required for the selected network")
         query = urlencode({"type":"ark", "value":address})
         history = self.call("history?" + query)
         if not isinstance(history, list):

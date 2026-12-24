@@ -4,6 +4,7 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -16,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -91,6 +93,40 @@ func config(dir string) (*tls.Config, error) {
 				protocols = append([]string{"barkmesh/3cp"}, protocols...)
 			}
 		}
+		// A wide radio window is advertised only by helpers that can decode
+		// its two-byte selective ACK. Older peers negotiate an ordinary v3 ALPN.
+		if os.Getenv("BARKMESH_WIDE_WINDOW") == "1" {
+			wide := make([]string, 0, len(protocols))
+			for _, protocol := range protocols {
+				if strings.HasPrefix(protocol, "barkmesh/3") {
+					wide = append(wide, protocol+"w")
+				}
+			}
+			protocols = append(wide, protocols...)
+		}
+		if os.Getenv("BARKMESH_SLIM_HEADER") == "1" {
+			slim := make([]string, 0, len(protocols))
+			for _, protocol := range protocols {
+				// Slim headers cannot carry the original two 16-bit sequences.
+				if strings.HasPrefix(protocol, "barkmesh/3") && !strings.HasSuffix(strings.TrimSuffix(protocol, "w"), "p") {
+					slim = append(slim, protocol+"s")
+				}
+			}
+			protocols = append(slim, protocols...)
+		}
+		// Offer session-long references only on matching preferred profiles.
+		// Old peers still see their original ALPN and expiry rules.
+		if compact && os.Getenv("BARKMESH_SESSION_PROOFS") == "1" {
+			protocols = append([]string{protocols[0] + "r"}, protocols...)
+			if os.Getenv("BARKMESH_PROOF_CACHE") == "1" {
+				protocols = append([]string{protocols[0] + "d"}, protocols...)
+			}
+		}
+		// One extra offer preserves every existing fallback, including the
+		// proof-cache profile. Require explicit support from the local station.
+		if os.Getenv("BARKMESH_SLIM_ACK") == "1" && os.Getenv("BARKMESH_SLIM_HEADER") == "1" && os.Getenv("BARKMESH_PIGGYBACK") == "1" {
+			protocols = append([]string{protocols[0] + "a"}, protocols...)
+		}
 	}
 	identity, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "identity.pem"))
 	if err != nil {
@@ -108,8 +144,9 @@ func config(dir string) (*tls.Config, error) {
 		Certificates: []tls.Certificate{identity}, RootCAs: roots, ClientCAs: roots,
 		ServerName: "b.barkmesh.invalid", ClientAuth: tls.RequireAndVerifyClientCert,
 		MinVersion: tls.VersionTLS13, MaxVersion: tls.VersionTLS13,
-		CurvePreferences:       []tls.CurveID{tls.X25519MLKEM768},
-		SessionTicketsDisabled: true, NextProtos: protocols,
+		DynamicRecordSizingDisabled: true,
+		CurvePreferences:            []tls.CurveID{tls.X25519MLKEM768},
+		SessionTicketsDisabled:      true, NextProtos: protocols,
 	}, nil
 }
 
@@ -138,14 +175,40 @@ func run(side, dir string, wire, app net.Conn) error {
 		return errors.New("wrong TLS parameters")
 	}
 	// Local-only readiness byte. Old station software never offers extensions.
-	ready := map[string]byte{
+	negotiated := st.NegotiatedProtocol
+	var features byte
+	if negotiated != "barkmesh/2" && !strings.HasPrefix(negotiated, "barkmesh/3") {
+		return errors.New("wrong relay protocol")
+	}
+	if strings.HasSuffix(negotiated, "a") {
+		features |= 0x80
+		negotiated = strings.TrimSuffix(negotiated, "a")
+	}
+	disk := strings.HasSuffix(negotiated, "rd")
+	if disk {
+		negotiated = strings.TrimSuffix(negotiated, "d")
+	}
+	if strings.HasSuffix(negotiated, "r") {
+		features |= 0x04
+		negotiated = strings.TrimSuffix(negotiated, "r")
+	}
+	if strings.HasSuffix(negotiated, "s") {
+		features |= 0x08
+		negotiated = strings.TrimSuffix(negotiated, "s")
+	}
+	if strings.HasSuffix(negotiated, "w") {
+		features |= 0x10
+		negotiated = strings.TrimSuffix(negotiated, "w")
+	}
+	base := map[string]byte{
 		"barkmesh/2": 1, "barkmesh/3": 3, "barkmesh/3p": 0x83,
 		"barkmesh/3m": 0x43, "barkmesh/3mp": 0xc3,
 		"barkmesh/3c": 0x63, "barkmesh/3cp": 0xe3,
-	}[st.NegotiatedProtocol]
-	if ready == 0 {
+	}[negotiated]
+	if base == 0 {
 		return errors.New("wrong relay protocol")
 	}
+	ready := base | features
 	// A client must wait for the server to verify the client certificate too.
 	if side == "b" {
 		if _, err = conn.Write([]byte{1}); err != nil {
@@ -161,7 +224,16 @@ func run(side, dir string, wire, app net.Conn) error {
 		return err
 	}
 	fmt.Fprintln(os.Stderr, "paired", tls.VersionName(st.Version), st.CurveID, tls.CipherSuiteName(st.CipherSuite))
-	if _, err = app.Write([]byte{ready}); err != nil {
+	// The zero prefix and pair identifier are local only. Rotating either
+	// authenticated certificate starts a new cache namespace.
+	header := []byte{ready}
+	if disk {
+		pair := sha256.New()
+		pair.Write(cfg.Certificates[0].Certificate[0])
+		pair.Write(st.PeerCertificates[0].Raw)
+		header = pair.Sum([]byte{0, ready})
+	}
+	if _, err = app.Write(header); err != nil {
 		return err
 	}
 	done := make(chan error, 2)

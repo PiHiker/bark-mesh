@@ -336,7 +336,9 @@ class Renewal:
             spent = set()
             for move in history:
                 if (move.get("status") == "successful" and
-                        move.get("subsystem") == {"name":"bark.arkoor", "kind":"send"}):
+                        move.get("subsystem") in ({"name":"bark.arkoor", "kind":"send"},
+                                                  {"name":"bark.lightning_send", "kind":"send"},
+                                                  {"name":"bark.offboard", "kind":"send_onchain"})):
                     spent.update(movement_ids(move, "input_vtxos"))
             # A split schedule can complete one round while other inputs
             # remain spendable. Require full proof for that subset.

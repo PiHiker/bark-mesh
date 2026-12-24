@@ -64,6 +64,7 @@ dialog h2{font-size:23px;font-weight:610;margin:0 18px 0 0}
 #arkAddress:read-only{color:var(--mint)}
 #arkAmount,#arkSubmit{width:100%;margin-bottom:12px}
 #arkAmount{text-align:center}
+#arkConsent:not([hidden]){display:block;margin:12px 0;color:var(--gold)}
 .arkOptions{display:flex;gap:8px}
 .arkOptions button{flex:1;border:1px solid #375850;color:var(--mint);border-radius:10px;padding:10px 3px;font-size:13px}
 .tools #ark{color:var(--mint)}
@@ -91,3 +92,36 @@ dialog h2{font-size:23px;font-weight:610;margin:0 18px 0 0}
   .switch em{font-size:10px}
 }
 @media(max-height:560px){.top{min-height:42px}.chat .scenery{display:none}}
+
+#ln{color:var(--gold)}
+#bolt{max-height:92dvh;overflow:auto}
+#bolt p,#lnConsent{font-size:14px;color:#bdd0dc;line-height:1.45}
+#bolt #lnResult{white-space:pre-line;color:var(--gold)}
+#bolt button[aria-pressed=true]{background:#204540;border-color:var(--mint)}
+#lnText,#lnAmount,#lnSubmit{width:100%;margin-bottom:10px}
+#lnText{background:#0c1922;color:var(--ink);border:1px solid #405662;border-radius:10px;resize:vertical;padding:10px;font:13px/1.45 monospace;word-break:break-all}
+#lnText:read-only{color:var(--mint)}
+#lnConsent:not([hidden]){display:block;margin-bottom:12px;color:var(--gold)}
+@media(max-width:390px){.tools:has(#ln:not([hidden])){flex-wrap:wrap}.tools:has(#ln:not([hidden])) button{flex-basis:29%}}
+#btc{color:var(--gold)}
+#btcDialog{max-height:92dvh;overflow:auto}
+#btcDialog p{font-size:14px;line-height:1.45;color:#bdd0dc}
+#btcForm{display:grid;gap:10px}
+#btcForm select,#btcReceive{border:1px solid #405662;border-radius:10px;background:#0c1922;color:var(--ink);padding:10px}
+#btcReceive{width:100%;color:var(--mint);margin-bottom:14px}
+#btcDialog #btcResult{white-space:pre-line;overflow-wrap:anywhere;color:var(--gold)}
+#btcPay,#btcForm button{width:100%;padding:12px;background:var(--mint);color:#092318;border-radius:10px;font-weight:650}
+@media(max-width:550px){.tools:has(#btc:not([hidden])){flex-wrap:wrap}.tools:has(#btc:not([hidden])) button{flex-basis:29%}}
+
+.qr{margin:6px 0 12px;text-align:center;color:var(--mint);font-size:14px}
+.qr summary{padding:9px;cursor:pointer;border-radius:10px;background:#1a3739}
+.qr canvas{display:block;max-width:100%;height:auto;margin:10px auto;image-rendering:pixelated}
+
+#inbox{margin-top:14px;border-top:1px solid #354f5b;padding-top:12px;font-size:14px}
+#inbox summary{cursor:pointer}
+#inboxStatus{float:right;color:var(--mint)}
+#inbox .arkOptions{margin-top:12px}
+#inboxMode{border:1px solid #354f5b;border-radius:10px;background:#0a141c;color:var(--ink);font:inherit;padding:8px;max-width:72%}
+#inboxHint{margin-bottom:0;line-height:1.4}
+@media(max-width:420px){#arkTitle{font-size:20px}#inboxStatus{font-size:13px}}
+#inboxStatus.warning{color:var(--gold)}

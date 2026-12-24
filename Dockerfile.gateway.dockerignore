@@ -6,3 +6,6 @@ app/**/__pycache__
 !gateway/main.go
 !gateway/go.mod
 !gateway/requirements.txt
+!gateway/native/
+!gateway/native/match.c
+app/*.so

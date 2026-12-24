@@ -33,16 +33,44 @@ def pair_ok(stations):
 
 def radio_profile_ok(stations):
     # Use the same parsers as station startup, without opening the radios.
-    from radio import frame_bytes
-    from meshlink import ack_window, piggyback_enabled
+    import proofcpu
+    from radio import frame_bytes, hop_limit
+    from meshlink import ack_window, piggyback_enabled, slim_header_enabled
     sizes = set()
     for station in stations:
         env = station["environment"]
         if env.get("BM_AUTO_RENEW_SIGNET", "0") not in ("0", "1"):
             raise ValueError("BM_AUTO_RENEW_SIGNET must be 0 or 1")
-        sizes.add(frame_bytes(env.get("BM_FRAME_BYTES", "200")))
+        proofcpu.validate(env.get("BM_CPU", "auto"))
+        large = env.get("BM_LARGE_RPC","0")
+        if large not in ("0","1"):
+            raise ValueError("BM_LARGE_RPC must be 0 or 1")
+        cache = env.get("BM_PROOF_CACHE", "0")
+        if cache not in ("0","1"):
+            raise ValueError("BM_PROOF_CACHE must be 0 or 1")
+        watch = env.get("BM_MAILBOX_WATCH","0")
+        if watch not in ("0","1","persistent") or (watch != "0" and env.get("BM_EGRESS","tor") != "tor"):
+            raise ValueError("Mailbox watches require Tor and BM_MAILBOX_WATCH=0, 1 or persistent")
+        prefetch = env.get("BM_MAILBOX_PREFETCH","0")
+        if prefetch not in ("0","1") or (prefetch == "1" and watch == "0"):
+            raise ValueError("BM_MAILBOX_PREFETCH must be 0 or 1 and requires a mailbox watch")
+        lightning = env.get("BM_LIGHTNING","0")
+        if lightning not in ("0","1") or (lightning == "1" and env.get("BM_EGRESS","tor") != "tor"):
+            raise ValueError("Lightning requires Tor and BM_LIGHTNING=0 or 1")
+        auto = env.get("BM_LIGHTNING_AUTO","0")
+        if auto not in ("0","1") or (auto=="1" and (
+                lightning!="1" or env.get("BM_NETWORK","signet")!="signet"
+                or env.get("LINK_MODE")!="hybrid")):
+            raise ValueError("BM_LIGHTNING_AUTO needs Signet Gateway mode and Lightning over Tor")
+        btc = env.get("BM_ONCHAIN","0")
+        if btc not in ("0","1") or (btc=="1" and (env.get("BM_NETWORK","signet")!="signet"
+                or env.get("BM_EGRESS","tor")!="tor")):
+            raise ValueError("BM_ONCHAIN requires Signet and Tor")
+        sizes.add((btc,frame_bytes(env.get("BM_FRAME_BYTES", "200")),large,cache,watch,lightning,auto))
+        hop_limit(env.get("BM_HOP_LIMIT", "1"))
         ack_window(env.get("BM_ACK_WINDOW", "1"))
         piggyback_enabled(env.get("BM_PIGGYBACK", "0"))
+        slim_header_enabled(env.get("BM_SLIM_HEADER", "0"))
     return len(sizes) == 1
 
 
@@ -63,14 +91,20 @@ def certs_ok(root, days=0):
     return True
 
 
-def socks_ready(address):
-    # Negotiate the proxy method only. Do not request an upstream destination.
+def socks_ready(address, separate=False):
+    # Stop before requesting an upstream destination.
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as client:
             client.settimeout(3)
             client.connect(address)
-            client.sendall(b"\x05\x01\x00")
-            return client.recv(1) == b"\x05" and client.recv(1) == b"\x00"
+            method = b"\x02" if separate else b"\x00"
+            client.sendall(b"\x05\x01" + method)
+            if client.recv(1) != b"\x05" or client.recv(1) != method:
+                return False
+            if not separate:
+                return True
+            client.sendall(routes.isolation_request("ark"))
+            return client.recv(1) == b"\x01" and client.recv(1) == b"\x00"
     except OSError:
         return False
 
@@ -98,21 +132,40 @@ def certificates(root):
     return True
 
 
+def routes_match(config):
+    """An isolated broker alone cannot split the gateway's shared Ark channel."""
+    def settings(name):
+        env = config.get(name, {}).get("environment", {})
+        return env.get("BM_NETWORK"), env.get("BM_EGRESS", "tor"), env.get("BM_TOR_ISOLATE", "0")
+
+    expected = settings("broker")
+    names = ["station-a", "station-b", "route-b", "dashboard"]
+    if config["station-a"]["environment"].get("LINK_MODE") != "hybrid":
+        names.append("route-a")
+    return all(settings(name) == expected for name in names)
+
+
 def proxy_check(env):
-    if env.get("BM_EGRESS") == "direct":
+    mode = env.get("BM_EGRESS", "tor")
+    flag = env.get("BM_TOR_ISOLATE","0")
+    if flag not in ("0","1") or (flag == "1" and mode != "tor"):
+        print("FAIL Invalid Tor isolation settings")
+        return False
+    if mode == "direct":
         print("WARN Direct Internet selected. Tor is disabled.")
         return True
     try:
-        if env.get("BM_EGRESS") != "tor":
+        if mode != "tor":
             raise ValueError()
         servers = routes.proxies(env.get("TOR_SOCKS") or "")
     except ValueError:
         print("FAIL Invalid Tor proxy configuration")
         return False
-    available = sum(socks_ready(address) for address in servers)
+    available = sum(socks_ready(address,flag=="1") for address in servers)
     status = "FAIL" if not available else "WARN" if available < len(servers) else "PASS"
-    print(status, "SOCKS5 proxies reachable", available, "of", len(servers),
-          "· Tor exits are unverified")
+    label = "SOCKS5 proxies accepting isolation labels" if flag == "1" else "SOCKS5 proxies reachable"
+    print(status, label, available, "of", len(servers),
+          "· Tor exits and circuit isolation are unverified")
     return available > 0
 
 
@@ -131,8 +184,9 @@ def main():
         return False
     print("Network", chain)
     ok = check("Distinct station IDs and peer fingerprints", lambda: pair_ok(stations))
-    ok &= check("Matching BM_FRAME_BYTES (200 or 208) and valid ACK and Signet renewal settings",
+    ok &= check("Matching BM_FRAME_BYTES, BM_LARGE_RPC and BM_PROOF_CACHE with valid ACK and Signet renewal settings",
                 lambda: radio_profile_ok(stations))
+    ok &= check("Matching network, egress and Tor isolation on all active routes", lambda: routes_match(config))
     ok &= check("Two serial devices present", lambda: devices_ok(stations))
     root = Path("data" if chain=="signet" else "data/mainnet")/"transport"
     ok &= certificates(root)

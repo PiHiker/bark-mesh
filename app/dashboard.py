@@ -3,6 +3,7 @@ from http.cookies import SimpleCookie, CookieError
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
 import json
+import os
 import re
 from pathlib import Path
 import socket
@@ -12,6 +13,10 @@ from routes import network, egress
 
 WEB = Path(__file__).parent / "web"
 ASSETS = {"/monitor": ("index.html", "text/html"), "/style.css": ("style.css", "text/css"),
+          "/decoder.js": ("decoder.js", "text/javascript"),
+          "/scan.js": ("scan.js", "text/javascript"),
+          "/scan.css": ("scan.css", "text/css"),
+          "/qr.js": ("qr.js", "text/javascript"),
           "/progress.js": ("progress.js", "text/javascript"),
           "/network.js": ("network.js", "text/javascript"),
           "/network.css": ("network.css", "text/css"),
@@ -33,7 +38,7 @@ def read_side(side, root=Path("/reports")):
             # Only expose dashboard fields, including when reading older station reports.
             return {key: report[key] for key in ("side", "as_of", "balance", "pending_round", "paired",
                     "profile", "transport", "payments", "events", "renewal", "network", "egress",
-                    "external", "pending_debits") if key in report}
+                    "external", "pending_debits", "relay_only", "lightning_enabled", "lightning", "lightning_auto", "onchain_enabled", "onchain") if key in report}
     except (OSError, ValueError, TypeError, KeyError):
         pass
     return None
@@ -43,8 +48,8 @@ def station_action(side, payload):
     if side not in ("a", "b"):
         raise ValueError("Select a station")
     with socket.socket(socket.AF_UNIX) as client:
-        # An approval can wait for multiple fragmented Signet round trips.
-        client.settimeout(610)
+        # Allow the station to finish even when a proof spans many radio blocks.
+        client.settimeout(2140 if os.getenv("BM_LARGE_RPC")=="1" else 610)
         client.connect(f"/reports/{side}/demo.sock")
         client.sendall(json.dumps(payload).encode() + b"\n")
         return json.loads(client.makefile("rb").readline(4096))
@@ -67,7 +72,8 @@ class Viewer(BaseHTTPRequestHandler):
         return False
 
     def settings(self):
-        return dict(network=network(), egress=egress(), preview=self.preview)
+        return dict(network=network(), egress=egress(), preview=self.preview,
+                    large_rpc=os.getenv("BM_LARGE_RPC")=="1")
 
     def session(self):
         cookies = SimpleCookie()
@@ -137,11 +143,13 @@ class Viewer(BaseHTTPRequestHandler):
                 report = read_side(side) or {}
                 info = {k: report.get(k) for k in ("as_of", "balance", "pending_round", "paired",
                                                   "profile", "transport", "network", "egress", "renewal",
-                                                  "external", "pending_debits")}
+                                                  "external", "pending_debits", "relay_only", "lightning_enabled", "lightning", "lightning_auto", "onchain_enabled", "onchain")}
                 info["payments"] = report.get("payments", [])
                 if access and report:
                     try:
                         private = json.loads(Path(f"/reports/{side}/demo.json").read_bytes())
+                        if side == "a":
+                            info["inbox"] = private.get("inbox")
                         info.update(payments=private["payments"], messages=private["messages"])
                     except (OSError, ValueError, KeyError, TypeError):
                         info["paired"] = False
@@ -162,6 +170,7 @@ class Viewer(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Permissions-Policy", "camera=(self), microphone=(), geolocation=()")
         self.send_header("Content-Security-Policy", "default-src 'self'; object-src 'none'; "
                          "base-uri 'none'; frame-ancestors 'none'; form-action 'none'")
         self.end_headers()

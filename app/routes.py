@@ -3,6 +3,7 @@ import asyncio
 import ipaddress
 import os
 from pathlib import Path
+import secrets
 import socket
 import sys
 
@@ -14,6 +15,30 @@ DESTINATIONS = {
 }
 LOOP = {"ark": "127.0.0.2", "chain": "127.0.0.3", "faucet": "127.0.0.4"}
 SOCKETS = Path("/routes")
+MAILBOX_PORT = 7443
+# Random stream labels scoped to this broker lifetime. No wallet or radio identifiers.
+ISOLATION = {service: secrets.token_hex(16).encode() for service in (*LOOP, "inbox")}
+
+
+def isolate():
+    flag = os.getenv("BM_TOR_ISOLATE", "0")
+    if flag not in ("0", "1") or (flag == "1" and egress() != "tor"):
+        raise ValueError("BM_TOR_ISOLATE=1 requires Tor")
+    return flag == "1"
+
+
+def listeners_for_network():
+    for service in DESTINATIONS[network()]:
+        yield service, service, 443
+    if isolate():
+        yield "inbox", "ark", MAILBOX_PORT
+
+
+def isolation_request(service):
+    # Tor SOCKS extension format 0. Request isolation, never proxy credentials.
+    label = ISOLATION[service]
+    return b"\x01\x09<torS0X>0" + bytes([len(label)]) + label
+
 
 
 def network():
@@ -71,13 +96,24 @@ def proxies(text):
     return result
 
 
+def proxy_hostname(service):
+    return hostname("ark" if service == "inbox" and isolate() else service)
+
+
 async def socks(reader, writer, service):
     """SOCKS5 CONNECT with domain type. Only the Tor proxy resolves public names."""
-    domain = hostname(service).encode("ascii")
-    writer.write(b"\x05\x01\x00")
+    separate = isolate()
+    domain = proxy_hostname(service).encode("ascii")
+    method = b"\x02" if separate else b"\x00"
+    writer.write(b"\x05\x01" + method)
     await writer.drain()
-    if await reader.readexactly(2) != b"\x05\x00":
+    if await reader.readexactly(2) != b"\x05" + method:
         raise OSError("Tor proxy rejected handshake")
+    if separate:
+        writer.write(isolation_request(service))
+        await writer.drain()
+        if await reader.readexactly(2) != b"\x01\x00":
+            raise OSError("Tor proxy rejected isolation request")
     writer.write(b"\x05\x01\x00\x03" + bytes([len(domain)]) + domain + b"\x01\xbb")
     await writer.drain()
     reply = await reader.readexactly(4)
@@ -92,7 +128,7 @@ async def socks(reader, writer, service):
 
 
 async def through_tor(service, servers):
-    hostname(service)
+    proxy_hostname(service)
     for addr, port in servers:
         writer = None
         try:
@@ -132,7 +168,8 @@ async def bridge(reader, writer, connect):
 
 
 def path(service):
-    return SOCKETS / (network() + "-" + egress() + "-" + service + ".sock")
+    route = "isolated" if isolate() else egress()
+    return SOCKETS / (network() + "-" + route + "-" + service + ".sock")
 
 
 async def serve(broker):
@@ -142,7 +179,7 @@ async def serve(broker):
         servers = proxies(os.environ.get("TOR_SOCKS", "")) if egress() == "tor" else None
     else:
         require_loopback()
-    for service in DESTINATIONS[network()]:
+    for service, target, port in listeners_for_network():
         if broker:
             async def connect(name=service):
                 if servers is None:
@@ -151,29 +188,29 @@ async def serve(broker):
             listener = await asyncio.start_unix_server(
                 lambda r, w, fn=connect: bridge(r, w, fn), path=path(service))
         else:
-            checked_host(service)
+            checked_host(target)
             async def connect(name=service):
                 return await asyncio.open_unix_connection(path(name))
             listener = await asyncio.start_server(
-                lambda r, w, fn=connect: bridge(r, w, fn), LOOP[service], 443)
+                lambda r, w, fn=connect: bridge(r, w, fn), LOOP[target], port)
         listeners.append(listener)
     await asyncio.gather(*(listener.serve_forever() for listener in listeners))
 
 
 def check(broker):
     if broker:
-        for service in DESTINATIONS[network()]:
+        for service, target, port in listeners_for_network():
             if not path(service).is_socket():
                 raise RuntimeError("Tor socket unavailable")
     else:
-        for service in DESTINATIONS[network()]:
-            checked_host(service)
+        for service, target, port in listeners_for_network():
+            checked_host(target)
         # Do not initiate remote connections from health checks.
         with open("/proc/net/tcp") as table:
             bound = {row.split()[1] for row in list(table)[1:] if row.split()[3] == "0A"}
-        for service in DESTINATIONS[network()]:
-            addr = socket.inet_aton(LOOP[service])[::-1].hex().upper()
-            if addr+":01BB" not in bound:
+        for service, target, port in listeners_for_network():
+            addr = socket.inet_aton(LOOP[target])[::-1].hex().upper()
+            if addr+f":{port:04X}" not in bound:
                 raise RuntimeError("Local Tor listener unavailable")
 
 
@@ -187,3 +224,11 @@ if __name__ == "__main__":
             asyncio.run(serve(sys.argv[1] == "broker"))
     except (OSError, ValueError, RuntimeError):
         sys.exit("Tor route unavailable. Check the private proxy settings and isolation.")
+
+
+def lightning_enabled():
+    return os.getenv("BM_LIGHTNING", "0") == "1" and egress() == "tor"
+
+
+def onchain_enabled():
+    return (os.getenv("BM_ONCHAIN","0")=="1" and network()=="signet" and egress()=="tor")

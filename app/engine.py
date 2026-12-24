@@ -3,9 +3,11 @@ import json
 import secrets
 import sqlite3
 import time
+from lightning import Lightning
+from onchain import Onchain
 from protocol import START, NAMES, chat_frame, frame, parse, proof
-from bark import signet_destination
-from routes import network, wire_prefix
+from bark import external_destination
+from routes import address_prefix, network, wire_prefix
 
 
 class Engine:
@@ -29,6 +31,8 @@ class Engine:
             CREATE TABLE IF NOT EXISTS external_ark (
                 id TEXT PRIMARY KEY, role TEXT, address TEXT, sats INTEGER, state TEXT,
                 prior TEXT, movement INTEGER, updated INTEGER, UNIQUE(role,movement));
+            CREATE TABLE IF NOT EXISTS inbox_poll (
+                singleton INTEGER PRIMARY KEY CHECK(singleton=1), due INTEGER NOT NULL);
             CREATE TRIGGER IF NOT EXISTS queue_request_notice AFTER UPDATE OF state ON payments
                 WHEN NEW.kind='request' AND NEW.role='pay' AND NEW.state='sent' AND OLD.state!='sent'
                 BEGIN
@@ -42,10 +46,13 @@ class Engine:
         """)
         self.db.execute("UPDATE payments SET state='uncertain' WHERE state='sending'")
         self.db.execute("UPDATE external_ark SET state='uncertain' WHERE state='sending'")
+        self.lightning = Lightning(self)
+        self.onchain = Onchain(self)
         self.external_review = None
         self.wallet, self.radio, self.clock = wallet, radio, clock
         self.publish = None
         self.gateway = gateway
+        self.gateway_fee_address = ""
         self.recovering = set()
         self.challenge = None
         self.last_reply = 0
@@ -99,7 +106,7 @@ class Engine:
             self.renewal.check_spending()
 
     def external_pending(self):
-        return bool(self.db.execute("""SELECT 1 FROM external_ark WHERE role='pay'
+        return bool(self.onchain.pending() or self.lightning.pending() or self.db.execute("""SELECT 1 FROM external_ark WHERE role='pay'
             AND state IN ('sending','submitted','uncertain')""").fetchone())
 
     def debit_available(self, movement, *, peer=None, external=None):
@@ -118,26 +125,27 @@ class Engine:
         return bool(self.db.execute("SELECT 1 FROM peer_preflight WHERE id=?", (p["id"],)).fetchone())
 
     def external_activity(self):
-        return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated FROM
+        return [dict(r) for r in self.db.execute("""SELECT role,sats,state,updated,
+            id LIKE 'fee:%' AS gateway_fee FROM
             external_ark ORDER BY (role='pay' AND state IN ('sending','submitted','uncertain')) DESC,
             updated DESC,rowid DESC LIMIT 12""")]
 
     def pending_debits(self):
-        return self.db.execute("""SELECT
+        return self.onchain.pending() + self.lightning.pending() + self.db.execute("""SELECT
             (SELECT count(*) FROM payments WHERE role='pay' AND state IN ('sending','submitted','uncertain')) +
             (SELECT count(*) FROM external_ark WHERE role='pay' AND state IN ('sending','submitted','uncertain'))
             """).fetchone()[0]
 
-    def require_signet(self):
-        if network() != "signet" or not self.radio.ready():
-            raise ValueError("External transfers need Signet and a connected radio")
+    def require_external(self):
+        if not self.radio.ready():
+            raise ValueError("External transfers need a connected radio")
         self.wallet.check_network()
 
     def receive_address(self):
-        self.require_signet()
+        self.require_external()
         address = self.wallet.address()
-        if not signet_destination(address) or self.wallet.external_history(address, True):
-            raise ValueError("A fresh Signet address is required")
+        if not external_destination(address) or self.wallet.external_history(address, True):
+            raise ValueError("A fresh Ark address on the selected network is required")
         self.db.execute("""INSERT INTO external_ark VALUES
             (?,'receive',?,NULL,'waiting','[]',NULL,?)""",
             (secrets.token_hex(16),address,self.now()))
@@ -145,29 +153,51 @@ class Engine:
 
     def review_destination(self, address, amount):
         self.external_review = None
-        if not signet_destination(address) or type(amount) is not int or not 1 <= amount <= 500:
-            raise ValueError("Use a Signet tark1 address and 1–500 sats")
-        self.require_signet()
+        if not external_destination(address) or type(amount) is not int or not 1 <= amount <= 500:
+            raise ValueError(f"Use a {network()} {address_prefix()} address and 1–500 sats")
+        self.require_external()
         self.wallet.check(address)
-        if self.available() < amount:
+        if network() == "mainnet":
+            self.wallet.require_unused(address)
+        available = self.available()
+        if available < amount:
             raise ValueError("Insufficient available balance")
         token = secrets.token_hex(16)
-        self.external_review = dict(ticket=token,address=address,sats=amount,expires=self.now()+300)
+        self.external_review = dict(ticket=token,address=address,sats=amount,expires=self.now()+300,network=network())
+        payout = self.gateway_fee_address
+        if (not self.gateway and available > amount and payout != address and external_destination(payout)
+                and (network() != "mainnet" or not self.db.execute(
+                    "SELECT 1 FROM external_ark WHERE role='pay' AND address=?", (payout,)).fetchone())):
+            self.external_review["optional_fee_sats"] = 1
         return dict(self.external_review)
 
-    def send_external(self, token, limit=500):
+    def send_external(self, token, limit=500, *, confirm_mainnet=False, gateway_fee=False):
+        if network() == "mainnet" and confirm_mainnet is not True:
+            raise ValueError("Confirm real bitcoin on Mainnet")
         review, self.external_review = self.external_review, None
-        if (not review or token != review["ticket"] or review["sats"] > limit
+        if (not review or review["network"] != network() or token != review["ticket"]
+                or review.get("gateway_fee", False) is not gateway_fee
+                or not external_destination(review["address"]) or review["sats"] > limit
                 or self.now() >= review["expires"]):
-            raise ValueError("Review the Signet address and amount again")
-        self.require_signet()
+            raise ValueError("Review the Ark address and amount again")
+        self.require_external()
         address, amount = review["address"], review["sats"]
+        if gateway_fee:
+            if self.gateway or address != self.gateway_fee_address or amount != 1:
+                raise ValueError("Gateway fee configuration changed")
+            self.wallet.check(address)
+            # Preserve the purpose in the journal without exposing the ticket in reports.
+            token = "fee:" + token
         if self.db.execute("""SELECT 1 FROM payments WHERE role='pay' AND address=?
                 AND state IN ('sending','submitted','uncertain','abandoned')""", (address,)).fetchone():
             raise ValueError("Check the peer payment to this address first")
         if self.available() < amount:
             raise ValueError("Insufficient available balance")
+        if network() == "mainnet":
+            self.wallet.require_unused(address)
         prior = self.wallet.external_history(address, False)
+        if network() == "mainnet" and prior:
+            raise ValueError("Ask for a fresh Mainnet Ark address")
         if any(status == "pending" for status, _ in prior.values()):
             raise ValueError("Check the pending payment to this address")
         if self.now() >= review["expires"] or not self.radio.ready():
@@ -187,16 +217,52 @@ class Engine:
             self.record("Check external payment history ("+type(exc).__name__+")")
             return {"state":"uncertain"}
         self.check_external()
-        return {"state":self.db.execute("SELECT state FROM external_ark WHERE id=?",(token,)).fetchone()[0]}
+        state = self.db.execute("SELECT state FROM external_ark WHERE id=?", (token,)).fetchone()[0]
+        result = {"state":state}
+        # Only the initial verified debit can offer a fee. Recovery never creates a spend.
+        if state == "sent" and not gateway_fee and review.get("optional_fee_sats"):
+            self.external_review = dict(ticket=secrets.token_hex(16), address=self.gateway_fee_address,
+                                        sats=1, original_sats=amount, expires=self.now()+300,
+                                        network=network(), gateway_fee=True)
+            result["gateway_fee"] = dict(self.external_review)
+        return result
+
+    def external_waiting(self):
+        return self.db.execute("""SELECT min(updated) FROM external_ark
+            WHERE role='receive' AND state='waiting'""").fetchone()[0]
+
+    def inbox_due(self):
+        now = self.now()
+        active = self.db.execute("""SELECT 1 FROM external_ark
+            WHERE role='receive' AND state='waiting'
+            AND updated+300 <= ? AND ? < updated+7200 LIMIT 1""", (now, now)).fetchone()
+        if not active:
+            return False
+        row = self.db.execute("SELECT due FROM inbox_poll WHERE singleton=1").fetchone()
+        return row is None or now >= row[0]
+
+    def sync_mailbox(self):
+        # A single read covers every pending address. Reserve before I/O so
+        # timeouts and restarts cannot create a tight radio polling loop.
+        waiting = self.external_waiting() is not None
+        if waiting:
+            self.db.execute("INSERT OR REPLACE INTO inbox_poll VALUES (1,?)", (self.now()+300,))
+        self.wallet.sync()
+        if waiting:
+            self.reconcile_external(receipts=True)
 
     def check_external(self, sync=False):
-        self.require_signet()
+        self.require_external()
         if sync:
-            self.wallet.sync()
+            self.sync_mailbox()
+        self.reconcile_external(receipts=False)
+        return self.external_activity()
+
+    def reconcile_external(self, *, receipts):
         for row in self.db.execute("""SELECT * FROM external_ark
                 WHERE state IN ('waiting','submitted','uncertain')""").fetchall():
             incoming = row["role"] == "receive"
-            if incoming and not sync:
+            if incoming != receipts:
                 continue
             history = self.wallet.external_history(row["address"], incoming)
             prior = set(json.loads(row["prior"]))
@@ -222,7 +288,6 @@ class Engine:
             self.db.execute("""UPDATE external_ark SET sats=?,movement=?,state=?,updated=?
                 WHERE id=?""", (amount,ident,"received" if incoming else "sent",self.now(),row["id"]))
             self.record("External credit verified" if incoming else "External debit verified")
-        return self.external_activity()
 
     def clear_peer(self, ident):
         """Operator-only Signet review. Never retry or cancel a payment."""
@@ -230,13 +295,13 @@ class Engine:
             raise ValueError("Peer review requires Signet and a connected radio")
         p = self.get(ident)
         if (not p or p["role"] != "pay" or p["state"] != "uncertain"
-                or p["movement"] is not None or not signet_destination(p["address"])
+                or p["movement"] is not None or not external_destination(p["address"])
                 or not self.db.execute("SELECT 1 FROM peer_preflight WHERE id=?", (ident,)).fetchone()):
             raise ValueError("Need an unbound peer payment with a recorded destination check")
         if self.now() < p["updated"]+600:
             raise ValueError("Wait ten minutes after the lost reply before clearing review")
         self.wallet.check_network()
-        self.wallet.sync()
+        self.sync_mailbox()
         self.reconcile(p)
         if self.get(ident)["state"] == "sent":
             return {"state":"sent"}
@@ -266,7 +331,9 @@ class Engine:
 
     def clear_external(self):
         """Signet operator recovery only. Never retry or cancel a wallet send."""
-        self.require_signet()
+        if network() != "signet":
+            raise ValueError("Clearing an external payment is Signet only")
+        self.require_external()
         rows = self.db.execute("""SELECT * FROM external_ark WHERE role='pay'
             AND state IN ('sending','submitted','uncertain')""").fetchall()
         if len(rows)!=1 or rows[0]["state"]!="uncertain" or rows[0]["movement"] is not None:
@@ -336,7 +403,7 @@ class Engine:
         if (name == "check-receipt" and p and p["kind"] == "request"
                 and p["role"] == "receive" and p["state"] == "requested"):
             # The payer may have paid before expiry while we were away.
-            self.wallet.sync()
+            self.sync_mailbox()
             self.reconcile(p)
             return {"received": self.get(ident)["state"] == "received"}
         if not p or p["expires"] <= self.now():
@@ -446,7 +513,7 @@ class Engine:
             self.db.execute("DELETE FROM request_notices WHERE id=?", (p["id"],))
 
     def sync(self):
-        self.wallet.sync()
+        self.sync_mailbox()
         self.check_history()
 
     def unresolved(self):
@@ -506,7 +573,7 @@ class Engine:
             raise ValueError("Terms changed")
         if (op == "S" and p["role"] == "receive" and p["address"]
                 and p["state"] in ("requested", "claiming", "waiting")):
-            self.wallet.sync()
+            self.sync_mailbox()
             self.reconcile(p)
         elif p["state"] == "offered" and (op, p["kind"]) in (("C", "gift"), ("A", "send")):
             self.pay(p, addr)
