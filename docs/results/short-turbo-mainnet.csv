@@ -1,0 +1,5 @@
+stage,window_a,window_b,send_to_debit_s,receive_start,receive_to_credit_s,receive_precision,send_retries,receive_retries
+Initial,16,16,24.5,Inbox check,51,seconds,0,3
+Session reuse,16,16,15.6,Inbox check,19,seconds,0,0
+Mailbox watch,16,16,15.4,Wakeup,20,approximate,0,3
+Shared proof hit,16,12,6.1,Wakeup,6,approximate,0,0

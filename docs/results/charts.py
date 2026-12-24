@@ -111,7 +111,130 @@ def radio_bench():
     chart.save("radio-bench")
 
 
-def evolution():
+def timeline():
+    """Use separate timer labels instead of joining unlike observations on a line."""
+    early = read("early-payments")
+    timed = read("payments")
+    renewal = read("renewal-payments")
+    check = read("signet-check")
+    turbo = read("short-turbo-mainnet")
+    signet = read("signet-2026-12-22")
+    mailbox = read("short-turbo-2026-12-23")
+    chart = Chart(1028, "BARKMESH   /   TWO PHYSICAL RADIOS   /   DECEMBER 2026",
+                  "From Long Fast to Short Turbo",
+                  "Signet peer trials, external Ark payments and a separate synthetic mailbox test. "
+                  "Each section identifies what started and stopped the timer.")
+    chart.text(32, 111, "Station A signs locally. Station B connects the radio link to Ark.", size=19)
+    chart.rect(44, 145, 2, 795, GRID, 0)
+
+    def section(y, label, left, right):
+        chart.svg.append(f'<circle cx="45" cy="{y-6}" r="7" fill="{MINT}"/>')
+        chart.text(68, y, label, MINT, 17, bold=True)
+        for x, value in ((713, left), (886, right)):
+            chart.text(x, y, value, SOFT, 16, "end", True)
+
+    def row(y, preset, detail, left, right):
+        chart.text(68, y, preset, INK, 20, bold=True)
+        chart.text(243, y, detail, SOFT, 18)
+        chart.text(713, y, left, MINT, 21, "end", True)
+        chart.text(886, y, right, SKY, 21, "end", True)
+
+    section(153, "DEC 20   /   SIGNET   ·   11 SATS   ·   ESTIMATES", "A → B", "B → A")
+    assert not early[0]["approx_seconds"]
+    estimates = [f'≈{r["approx_seconds"]} s' for r in early[1:]]
+    row(191, "Long Fast", "First gateway payment", "Recovered", estimates[0])
+    row(228, "Long Fast", "Compression and recovery", *estimates[1:])
+    section(281, "DEC 21   /   SIGNET   ·   OFFER TO BOTH RECEIPTS", "A → B", "B → A")
+    for i, preset in enumerate(("Long Fast", "Medium Fast")):
+        runs = [r for r in timed if r["preset"] == preset]
+        times = [f'{median(int(r["offer_s"]) for r in runs if r["direction"] == d):g} s'
+                 for d in ("A to B", "B to A")]
+        row(319+i*37, preset, f"Median of {len(runs)//2} each way", *times)
+    for pair in ("1", "2"):
+        runs = [r for r in renewal if r["pair"] == pair]
+        assert [r["direction"] for r in runs] == ["A to B", "B to A"]
+        row(356+int(pair)*37, "Medium Fast", f"Renewal trial {pair}", *(r["offer_s"]+" s" for r in runs))
+    row(467, "Medium Fast", "Compact replies", *(r["offer_to_verified_s"]+" s" for r in check))
+    section(519, "DEC 21   /   MAINNET   ·   EXTERNAL ARK", "A DEBIT", "A CREDIT")
+    inbound, outbound = read("mainnet-timing")
+    row(557, "Medium Fast", "Large proofs · manual check", outbound["elapsed_s"]+" s", inbound["elapsed_s"]+" s")
+    for i, run in enumerate(turbo):
+        row(594+i*37, "Short Turbo", run["stage"]+" · "+run["receive_start"].lower(),
+            run["send_to_debit_s"]+" s", receive_label(run))
+    section(757, "DEC 22   /   SIGNET   ·   500 SATS EACH WAY", "A SEND", "A RECEIVE")
+    receive, send = [r for r in signet if r["rail"] == "Ark"]
+    row(795, "Short Turbo", "Ark · wakeup", f'{float(send["seconds"]):.2f} s',
+        f'{float(receive["seconds"]):.2f} s')
+    receive, send = [r for r in signet if r["rail"] == "Lightning"]
+    assert all(r["sats"] == "500" for r in signet)
+    row(832, "Short Turbo", "Lightning · wakeup", f'≈{send["seconds"]} s', f'≈{receive["seconds"]} s')
+    chart.text(68, 868, "Sends start at submission. Receives start at wakeup. Both end at A’s wallet.", size=17)
+    section(935, "DEC 23   /   GENERATED MAILBOX REPLIES", "COLD", "WARM")
+    cold, = [float(r["round_trip_ms"]) for r in mailbox if r["case"] == "receive-cold"]
+    warm = [float(r["round_trip_ms"]) for r in mailbox if r["case"].startswith("receive-warm")]
+    row(973, "Short Turbo", "One cold · median of three warm", f"{cold/1000:.2f} s", f"{median(warm)/1000:.2f} s")
+    chart.text(68, 1005, "Radio round trip and reconstruction only. No wallet or Internet call.", size=17)
+    chart.save("evolution")
+
+
+def receive_label(row):
+    return ("≈" if row["receive_precision"] == "approximate" else "") + row["receive_to_credit_s"] + " s"
+
+
+def turbo_mainnet():
+    rows = read("short-turbo-mainnet")
+    assert [r["receive_start"] for r in rows] == ["Inbox check"]*2 + ["Wakeup"]*2
+    chart = Chart(564, "SHORT TURBO   /   MAINNET ARK   /   DEC 21",
+                  "Station A payments through the gateway",
+                  "Four individual sends timed to local debit and four separate receives to verified credit. "
+                  "Receive timing starts at the inbox check for the first two and wakeup for the last two.")
+    chart.text(32, 113, "One send and one receive per stage. Proof sizes varied across trials.", size=18)
+    chart.key(32, 154, "Confirmation to local debit", MINT)
+    chart.key(414, 154, "Check or wakeup to verified credit", SKY)
+    for i, row in enumerate(rows):
+        top = 190 + i*78
+        chart.text(32, top+19, row["stage"], INK, 20, bold=True)
+        chart.text(32, top+44, row["receive_start"] + " to credit", SOFT, 16)
+        for j, (field, label, color) in enumerate((
+                ("send_to_debit_s", row["send_to_debit_s"]+" s", MINT),
+                ("receive_to_credit_s", receive_label(row), SKY))):
+            width = 10*float(row[field])
+            y = top+j*26
+            chart.rect(269, y, width, 20, color)
+            chart.text(280+width, y+17, label, color, 18, bold=True)
+    chart.rect(32, 490, 856, 1, GRID)
+    chart.text(32, 517, "219-byte frames · The last run used a shared proof and a smaller window on B.", size=17)
+    chart.text(32, 544, "≈ denotes whole-second estimates. Waiting for a check or alert is excluded.", size=17)
+    chart.save("short-turbo-mainnet")
+
+
+def turbo_windows():
+    rows = read("short-turbo-managed")
+    assert [r["ack_window"] for r in rows] == ["16", "12", "8"]
+    assert all(r["preset"] == "Short Turbo" and r["frame_bytes"] == "219" and
+               r["hop_limit"] == r["reconnects"] == "0" for r in rows)
+    chart = Chart(456, "SHORT TURBO   /   SYNTHETIC RADIO CALLS",
+                  "How the acknowledgement window affected radio time",
+                  "Three windows with the station reconnect handler. One call in each direction per window.")
+    chart.key(32, 119, "34,684 B request A → B", MINT)
+    chart.key(360, 119, "39,525 B reply B → A", SKY)
+    chart.text(885, 119, "Retries A / B", SOFT, 17, "end")
+    for i, r in enumerate(rows):
+        top = 155+i*76
+        chart.text(32, top+30, "Window "+r["ack_window"], INK, 19, bold=True)
+        chart.text(884, top+30, r["retries_a"]+" / "+r["retries_b"], INK, 19, "end", True)
+        for j, (field, color) in enumerate((("request_34684_s", MINT), ("reply_39525_s", SKY))):
+            width = 10*float(r[field])
+            y = top+26*j
+            chart.rect(181, y, width, 20, color)
+            chart.text(192+width, y+17, r[field]+" s", color, 18, bold=True)
+    chart.rect(32, 385, 856, 1, GRID)
+    chart.text(32, 412, "One trial each way · 219-byte frames · Zero hops · No reconnects", size=17)
+    chart.text(32, 438, "Includes the station reconnect handler. Excludes pairing and wallet operations.", size=17)
+    chart.save("short-turbo-managed")
+
+
+def peer_history():
     """Keep historical estimates separate from per-direction trial medians."""
     early = read("early-payments")
     timed = read("payments")
@@ -170,7 +293,7 @@ def evolution():
     chart.text(357, 506, f"A → B · {best[0]} s", MINT, 18, bold=True)
     chart.text(542, 506, f"B → A · {best[1]} s", SKY, 18, bold=True)
     chart.text(32, 532, "≈ marks an estimate. Medians use the first 18 timed trials. Four renewal trials are separate.", SOFT, 17)
-    chart.save("evolution")
+    chart.save("peer-history")
 
 
 def payments():
@@ -452,7 +575,7 @@ def phase1_radio():
                and row["preset"] == "Short Turbo" for row in rows)
     assert [(row["trial"], row["direction"]) for row in rows if row["trial"] in trials] == [
         (trial, direction) for trial in trials for direction in ("A to B", "B to A")]
-    chart = Chart(700, "SYNTHETIC   /   TWO PHYSICAL RADIOS", "Phase 1 radio stack",
+    chart = Chart(700, "SHORT TURBO   /   TWO RADIOS", "Phase 1 synthetic radio tests",
                   "One close-range pair of exact-byte verified calls per setting on Meshtastic "
                   "2.8.3 Alpha. Full 16-byte handshake headers and pinned hybrid TLS are retained. "
                   "Bars exclude pairing and wallet operations; individual trials vary.")
@@ -701,7 +824,10 @@ if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--check"]):
         raise SystemExit("Usage: python3 docs/results/charts.py [--check]")
     radio_bench()
-    evolution()
+    timeline()
+    peer_history()
+    turbo_mainnet()
+    turbo_windows()
     payments()
     renewal_payments()
     mailbox()

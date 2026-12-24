@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="456" viewBox="0 0 920 456" role="img" aria-labelledby="title desc">
+<title id="title">How the acknowledgement window affected radio time</title>
+<desc id="desc">Three windows with the station reconnect handler. One call in each direction per window.</desc>
+<rect width="920" height="456" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SHORT TURBO   /   SYNTHETIC RADIO CALLS</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How the acknowledgement window affected radio time</text>
+<rect x="32" y="105" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
+<text x="54" y="119" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">34,684 B request A → B</text>
+<rect x="360" y="105" width="14.00" height="14.00" rx="3" fill="#85caff"/>
+<text x="382" y="119" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">39,525 B reply B → A</text>
+<text x="885" y="119" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="end">Retries A / B</text>
+<text x="32" y="185" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Window 16</text>
+<text x="884" y="185" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">0 / 2</text>
+<rect x="181" y="155" width="291.90" height="20.00" rx="3" fill="#73e5c1"/>
+<text x="483.9" y="172" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">29.19 s</text>
+<rect x="181" y="181" width="479.90" height="20.00" rx="3" fill="#85caff"/>
+<text x="671.9" y="198" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">47.99 s</text>
+<text x="32" y="261" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Window 12</text>
+<text x="884" y="261" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">0 / 1</text>
+<rect x="181" y="231" width="337.80" height="20.00" rx="3" fill="#73e5c1"/>
+<text x="529.8" y="248" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">33.78 s</text>
+<rect x="181" y="257" width="466.10" height="20.00" rx="3" fill="#85caff"/>
+<text x="658.1" y="274" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">46.61 s</text>
+<text x="32" y="337" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="start">Window 8</text>
+<text x="884" y="337" fill="#f2fafc" font-size="19" font-weight="700" text-anchor="end">0 / 0</text>
+<rect x="181" y="307" width="329.60" height="20.00" rx="3" fill="#73e5c1"/>
+<text x="521.6" y="324" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">32.96 s</text>
+<rect x="181" y="333" width="475.50" height="20.00" rx="3" fill="#85caff"/>
+<text x="667.5" y="350" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">47.55 s</text>
+<rect x="32" y="385" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<text x="32" y="412" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">One trial each way · 219-byte frames · Zero hops · No reconnects</text>
+<text x="32" y="438" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Includes the station reconnect handler. Excludes pairing and wallet operations.</text>
+</g>
+</svg>

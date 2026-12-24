@@ -1,64 +1,94 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="920" height="548" viewBox="0 0 920 548" role="img" aria-labelledby="title desc">
-<title id="title">How payment times changed</title>
-<desc id="desc">The first Long Fast return took about 270 seconds. The interrupted outbound send has no comparable time. Later Medium Fast medians were 39 seconds from A to B and 25 seconds from B to A.</desc>
-<rect width="920" height="548" fill="#102637" rx="18"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="1028" viewBox="0 0 920 1028" role="img" aria-labelledby="title desc">
+<title id="title">From Long Fast to Short Turbo</title>
+<desc id="desc">Signet peer trials, external Ark payments and a separate synthetic mailbox test. Each section identifies what started and stopped the timer.</desc>
+<rect width="920" height="1028" fill="#102637" rx="18"/>
 <g font-family="Arial, DejaVu Sans, sans-serif">
 <path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">SIGNET   /   11 SATS PER TRANSFER</text>
-<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">How payment times changed</text>
-<rect x="666" y="21" width="14.00" height="14.00" rx="3" fill="#73e5c1"/>
-<text x="688" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">A → B</text>
-<rect x="793" y="21" width="14.00" height="14.00" rx="3" fill="#85caff"/>
-<text x="815" y="35" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">B → A</text>
-<text x="32" y="110" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">A signs locally and reaches Ark by radio through B.</text>
-<text x="270" y="149" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">0 s</text>
-<rect x="270" y="160" width="1.00" height="305.00" rx="3" fill="#325166"/>
-<text x="390" y="149" fill="#ffc775" font-size="16" font-weight="700" text-anchor="middle">60 s target</text>
-<path d="M390 160V465" stroke="#ffc775" stroke-dasharray="6 5"/>
-<text x="510" y="149" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">120 s</text>
-<rect x="510" y="160" width="1.00" height="305.00" rx="3" fill="#325166"/>
-<text x="630" y="149" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">180 s</text>
-<rect x="630" y="160" width="1.00" height="305.00" rx="3" fill="#325166"/>
-<text x="750" y="149" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">240 s</text>
-<rect x="750" y="160" width="1.00" height="305.00" rx="3" fill="#325166"/>
-<text x="870" y="149" fill="#b7ceda" font-size="16" font-weight="400" text-anchor="middle">300 s</text>
-<rect x="870" y="160" width="1.00" height="305.00" rx="3" fill="#325166"/>
-<text x="32" y="188" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="start">Long Fast</text>
-<text x="32" y="212" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">Original gateway · est.</text>
-<rect x="274" y="169" width="312.00" height="23.00" rx="3" fill="#102637"/>
-<text x="279" y="185" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">A → B · Interrupted and recovered</text>
-<rect x="270" y="198" width="540.00" height="16.00" rx="3" fill="#85caff"/>
-<rect x="814" y="196" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="819" y="212" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">≈270 s</text>
-<text x="32" y="267" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="start">Long Fast</text>
-<text x="32" y="291" fill="#ffc775" font-size="17" font-weight="400" text-anchor="start">Early compression · est.</text>
-<rect x="270" y="250" width="400.00" height="16.00" rx="3" fill="#73e5c1"/>
-<rect x="674" y="248" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="679" y="264" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">≈200 s</text>
-<rect x="270" y="277" width="480.00" height="16.00" rx="3" fill="#85caff"/>
-<rect x="754" y="275" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="759" y="291" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">≈240 s</text>
-<text x="32" y="346" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="start">Long Fast</text>
-<text x="32" y="370" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Median · 2 each way</text>
-<rect x="270" y="329" width="214.00" height="16.00" rx="3" fill="#73e5c1"/>
-<rect x="488" y="327" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="493" y="343" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">107 s</text>
-<rect x="270" y="356" width="230.00" height="16.00" rx="3" fill="#85caff"/>
-<rect x="504" y="354" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="509" y="370" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">115 s</text>
-<text x="32" y="425" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="start">Medium Fast</text>
-<text x="32" y="449" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Median · 7 each way</text>
-<rect x="270" y="408" width="78.00" height="16.00" rx="3" fill="#73e5c1"/>
-<rect x="352" y="406" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="357" y="422" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">39 s</text>
-<rect x="270" y="435" width="50.00" height="16.00" rx="3" fill="#85caff"/>
-<rect x="324" y="433" width="80.00" height="21.00" rx="3" fill="#102637"/>
-<text x="329" y="449" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">25 s</text>
-<rect x="32" y="309" width="856.00" height="1.00" rx="3" fill="#325166"/>
-<rect x="32" y="478" width="856.00" height="1.00" rx="3" fill="#325166"/>
-<text x="32" y="506" fill="#f2fafc" font-size="18" font-weight="700" text-anchor="start">Fastest Medium Fast transfers</text>
-<text x="357" y="506" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">A → B · 16 s</text>
-<text x="542" y="506" fill="#85caff" font-size="18" font-weight="700" text-anchor="start">B → A · 19 s</text>
-<text x="32" y="532" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">≈ marks an estimate. Medians use the first 18 timed trials. Four renewal trials are separate.</text>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">BARKMESH   /   TWO PHYSICAL RADIOS   /   DECEMBER 2026</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">From Long Fast to Short Turbo</text>
+<text x="32" y="111" fill="#b7ceda" font-size="19" font-weight="400" text-anchor="start">Station A signs locally. Station B connects the radio link to Ark.</text>
+<rect x="44" y="145" width="2.00" height="795.00" rx="0" fill="#325166"/>
+<circle cx="45" cy="147" r="7" fill="#73e5c1"/>
+<text x="68" y="153" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 20   /   SIGNET   ·   11 SATS   ·   ESTIMATES</text>
+<text x="713" y="153" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A → B</text>
+<text x="886" y="153" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">B → A</text>
+<text x="68" y="191" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Long Fast</text>
+<text x="243" y="191" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">First gateway payment</text>
+<text x="713" y="191" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">Recovered</text>
+<text x="886" y="191" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">≈270 s</text>
+<text x="68" y="228" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Long Fast</text>
+<text x="243" y="228" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Compression and recovery</text>
+<text x="713" y="228" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">≈200 s</text>
+<text x="886" y="228" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">≈240 s</text>
+<circle cx="45" cy="275" r="7" fill="#73e5c1"/>
+<text x="68" y="281" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 21   /   SIGNET   ·   OFFER TO BOTH RECEIPTS</text>
+<text x="713" y="281" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A → B</text>
+<text x="886" y="281" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">B → A</text>
+<text x="68" y="319" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Long Fast</text>
+<text x="243" y="319" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Median of 2 each way</text>
+<text x="713" y="319" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">107 s</text>
+<text x="886" y="319" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">115 s</text>
+<text x="68" y="356" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Medium Fast</text>
+<text x="243" y="356" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Median of 7 each way</text>
+<text x="713" y="356" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">39 s</text>
+<text x="886" y="356" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">25 s</text>
+<text x="68" y="393" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Medium Fast</text>
+<text x="243" y="393" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Renewal trial 1</text>
+<text x="713" y="393" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">26 s</text>
+<text x="886" y="393" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">67 s</text>
+<text x="68" y="430" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Medium Fast</text>
+<text x="243" y="430" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Renewal trial 2</text>
+<text x="713" y="430" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">22 s</text>
+<text x="886" y="430" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">61 s</text>
+<text x="68" y="467" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Medium Fast</text>
+<text x="243" y="467" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Compact replies</text>
+<text x="713" y="467" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">24 s</text>
+<text x="886" y="467" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">22 s</text>
+<circle cx="45" cy="513" r="7" fill="#73e5c1"/>
+<text x="68" y="519" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 21   /   MAINNET   ·   EXTERNAL ARK</text>
+<text x="713" y="519" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A DEBIT</text>
+<text x="886" y="519" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A CREDIT</text>
+<text x="68" y="557" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Medium Fast</text>
+<text x="243" y="557" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Large proofs · manual check</text>
+<text x="713" y="557" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">362 s</text>
+<text x="886" y="557" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">458 s</text>
+<text x="68" y="594" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="594" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Initial · inbox check</text>
+<text x="713" y="594" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">24.5 s</text>
+<text x="886" y="594" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">51 s</text>
+<text x="68" y="631" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="631" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Session reuse · inbox check</text>
+<text x="713" y="631" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">15.6 s</text>
+<text x="886" y="631" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">19 s</text>
+<text x="68" y="668" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="668" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Mailbox watch · wakeup</text>
+<text x="713" y="668" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">15.4 s</text>
+<text x="886" y="668" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">≈20 s</text>
+<text x="68" y="705" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="705" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Shared proof hit · wakeup</text>
+<text x="713" y="705" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">6.1 s</text>
+<text x="886" y="705" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">≈6 s</text>
+<circle cx="45" cy="751" r="7" fill="#73e5c1"/>
+<text x="68" y="757" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 22   /   SIGNET   ·   500 SATS EACH WAY</text>
+<text x="713" y="757" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A SEND</text>
+<text x="886" y="757" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">A RECEIVE</text>
+<text x="68" y="795" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="795" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Ark · wakeup</text>
+<text x="713" y="795" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">7.90 s</text>
+<text x="886" y="795" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">5.35 s</text>
+<text x="68" y="832" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="832" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Lightning · wakeup</text>
+<text x="713" y="832" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">≈51 s</text>
+<text x="886" y="832" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">≈28 s</text>
+<text x="68" y="868" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Sends start at submission. Receives start at wakeup. Both end at A’s wallet.</text>
+<circle cx="45" cy="929" r="7" fill="#73e5c1"/>
+<text x="68" y="935" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">DEC 23   /   GENERATED MAILBOX REPLIES</text>
+<text x="713" y="935" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">COLD</text>
+<text x="886" y="935" fill="#b7ceda" font-size="16" font-weight="700" text-anchor="end">WARM</text>
+<text x="68" y="973" fill="#f2fafc" font-size="20" font-weight="700" text-anchor="start">Short Turbo</text>
+<text x="243" y="973" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">One cold · median of three warm</text>
+<text x="713" y="973" fill="#73e5c1" font-size="21" font-weight="700" text-anchor="end">26.70 s</text>
+<text x="886" y="973" fill="#85caff" font-size="21" font-weight="700" text-anchor="end">2.29 s</text>
+<text x="68" y="1005" fill="#b7ceda" font-size="17" font-weight="400" text-anchor="start">Radio round trip and reconstruction only. No wallet or Internet call.</text>
 </g>
 </svg>
