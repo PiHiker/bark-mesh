@@ -7,9 +7,11 @@
 [![Gateway uses Tor by default](docs/badges/tor.svg)](docs/operate.md#1-choose-the-upstream-route)
 [![Hybrid TLS 1.3 with X25519MLKEM768](docs/badges/tls.svg)](docs/privacy.md)
 
-**Send and receive bitcoin when your internet connection goes down.** If you can reach a trusted gateway over stock Meshtastic radios, your [Bark wallet](https://gitlab.com/ark-bitcoin/bark) can keep signing payments locally. Your keys stay on your device. Only the gateway needs internet access.
+**Send and receive bitcoin when your internet connection goes down.** If you can reach a trusted gateway over stock Meshtastic radios, your wallet can keep signing payments locally. Your keys stay on your device. Only the gateway needs internet access.
 
-BarkMesh carries requests and replies over encrypted LoRa. The gateway connects to Ark, a Bitcoin Layer 2 protocol, over Tor by default. [Who can see what](#privacy-and-trust)
+**BarkMesh uses [Bark](https://gitlab.com/ark-bitcoin/bark), the open-source Ark wallet built by [Second](https://second.tech/).** Ark is a Bitcoin Layer 2 protocol for making payments off-chain with help from an Ark server. Bark holds the keys, signs payments and speaks to that server.
+
+BarkMesh adds the radio link. It carries Bark's requests and replies over encrypted LoRa to the gateway, which reaches the Ark server over Tor by default. [Who can see what](#privacy-and-trust)
 
 [Features](#features) · [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
