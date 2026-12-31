@@ -181,7 +181,7 @@ class DemoTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             e.receive(chat_frame("b"*32, e.now()-10, "Expired"))
         self.assertEqual(e.db.execute("SELECT count(*) FROM messages").fetchone()[0], 1)
-        e.wallet.send.assert_not_called()
+        e.wallet.prepare_send.assert_not_called()
         public = self.root / "status.json"
         with patch("station.REPORT", public), patch.dict("os.environ", {"SIDE":"b"}):
             export(e, 500)
@@ -194,7 +194,7 @@ class DemoTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 demo_command(self.e, {"action":action, "value":value, "nonce":"1"*32})
         self.e.radio.send.assert_not_called()
-        self.e.wallet.send.assert_not_called()
+        self.e.wallet.prepare_send.assert_not_called()
         cmd = {"action":"gift", "value":21, "nonce":"2"*32}
         demo_command(self.e, cmd)
         with self.assertRaises(ValueError):

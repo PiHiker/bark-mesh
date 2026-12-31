@@ -159,6 +159,10 @@ class Wallet:
         if any(addr == address for _, addr, _ in self.ledger):
             raise ValueError("Preview destination already used")
 
+    def prepare_send(self, address, n):
+        self.check(address)
+        return lambda: self.send(address, n)
+
     def send(self, address, n):
         self.ledger.append((self.letter, address, n))
         return len(self.ledger)

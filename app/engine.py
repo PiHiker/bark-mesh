@@ -185,12 +185,12 @@ class Engine:
         if gateway_fee:
             if self.gateway or address != self.gateway_fee_address or amount != 1:
                 raise ValueError("Gateway fee configuration changed")
-            self.wallet.check(address)
             # Preserve the purpose in the journal without exposing the ticket in reports.
             token = "fee:" + token
         if self.db.execute("""SELECT 1 FROM payments WHERE role='pay' AND address=?
                 AND state IN ('sending','submitted','uncertain','abandoned')""", (address,)).fetchone():
             raise ValueError("Check the peer payment to this address first")
+        submit = self.wallet.prepare_send(address, amount)
         if self.available() < amount:
             raise ValueError("Insufficient available balance")
         if network() == "mainnet":
@@ -207,7 +207,7 @@ class Engine:
             (token,address,amount,json.dumps(list(prior)),self.now()))
         self.publish_sending()
         try:
-            movement = self.wallet.send(address, amount)
+            movement = submit()
             if not self.debit_available(movement) or movement in prior:
                 raise ValueError("Unexpected wallet movement")
             self.db.execute("""UPDATE external_ark SET movement=?,state='submitted',updated=?
@@ -434,7 +434,7 @@ class Engine:
         delivered = p["kind"] == "request" and p["state"] == "review" and address == p["address"]
         if p["kind"] == "request" and not delivered:
             raise ValueError("Request destination changed")
-        self.wallet.check(address)
+        submit = self.wallet.prepare_send(address, p["sats"])
         if self.db.execute("SELECT 1 FROM external_ark WHERE role='pay' AND address=?",
                            (address,)).fetchone():
             raise ValueError("Peer payment needs an unused Ark destination. Ask the peer for a fresh address")
@@ -453,7 +453,7 @@ class Engine:
             self.db.execute("INSERT INTO peer_preflight VALUES (?)", (ident,))
         self.publish_sending()
         try:
-            movement = self.wallet.send(address, p["sats"])
+            movement = submit()
             if not self.debit_available(movement):
                 raise ValueError("Unexpected wallet movement")
         except Exception:

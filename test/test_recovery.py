@@ -34,7 +34,7 @@ class RecoveryTests(unittest.TestCase):
         self.radio.ready.return_value = True
         self.wallet = Bark()
         self.wallet.call = Mock(side_effect=self.rest)
-        self.wallet.send = Mock(side_effect=AssertionError("Unexpected spend"))
+        self.wallet.prepare_send = Mock(side_effect=AssertionError("Unexpected spend"))
         self.history = [movement()]
         self.sync = Mock()
         self.reopen()
@@ -60,7 +60,7 @@ class RecoveryTests(unittest.TestCase):
         self.fail("Unexpected request")
 
     def tearDown(self):
-        self.wallet.send.assert_not_called()
+        self.wallet.prepare_send.assert_not_called()
 
     @patch.dict(os.environ, {"SIDE":"b"})
     def test_wallet_free_gateway_reports_relay_and_rejects_wallet_actions(self):
@@ -321,7 +321,7 @@ class RecoveryTests(unittest.TestCase):
         self.now += 600
         self.assertFalse(self.recovery.run())
         self.assertEqual(self.sync.call_count,2)
-        self.wallet.send.assert_not_called()
+        self.wallet.prepare_send.assert_not_called()
         self.radio.send.assert_not_called()
 
     def test_unused_external_address_stops_auto_polling_after_two_hours(self):
@@ -409,7 +409,7 @@ class RecoveryTests(unittest.TestCase):
             demo_command(self.e,dict(retry,nonce="c"*32))
         self.assertEqual(link.call.call_count,3)
         self.assertEqual(self.sync.call_count,2)
-        self.wallet.send.assert_not_called()
+        self.wallet.prepare_send.assert_not_called()
 
     @patch.dict(os.environ, BM_MAILBOX_WATCH="persistent", BM_EGRESS="tor")
     def test_persistent_watch_without_request_rearms_and_bounds_reconnects(self):
@@ -508,7 +508,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self.recovery.run())
         self.sync.assert_called_with("wallet/sync/mailbox")
         self.assertEqual(self.sync.call_count,2)
-        self.wallet.send.assert_not_called()
+        self.wallet.prepare_send.assert_not_called()
 
     @patch.dict(os.environ, BM_NETWORK="mainnet")
     def test_mainnet_external_watch_only_reads_and_reuses_peer_poll(self):
@@ -519,7 +519,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertTrue(self.recovery.run())
         self.assertFalse(self.e.inbox_due())
         self.sync.assert_called_once_with("wallet/sync/mailbox")
-        self.wallet.send.assert_not_called()
+        self.wallet.prepare_send.assert_not_called()
 
     def test_missing_notice_and_duplicate_after_receipt(self):
         self.e.db.execute("UPDATE payments SET role='receive', state='waiting'")

@@ -135,11 +135,16 @@ class Bark:
             raise ValueError("Peer payment needs an unused Ark destination. Ask the peer for a fresh address")
 
     def send(self, address, amount):
+        submit = self.prepare_send(address, amount)
+        return submit()
+
+    def prepare_send(self, address, amount):
+        """Finish all reads before the engine journals a possible debit."""
         if type(amount) is not int or not 1 <= amount <= 500:
             raise ValueError("Payment limit is 1–500 sats")
         self.check(address)
-        return self.call("wallet/send", {"destination": address, "amount_sat": amount,
-                                         "method": "ark"})["movement_id"]
+        body = {"destination": address, "amount_sat": amount, "method": "ark"}
+        return lambda: self.call("wallet/send", body)["movement_id"]
 
     def sync(self):
         self.check_network()

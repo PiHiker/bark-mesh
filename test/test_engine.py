@@ -25,6 +25,10 @@ class Pair(unittest.TestCase):
         wallet = Mock()
         wallet.balance.return_value = 600
         wallet.address.return_value = "tark1" + "q"*126
+        def prepare(address, amount):
+            wallet.check(address)
+            return lambda: wallet.send(address, amount)
+        wallet.prepare_send.side_effect = prepare
         wallet.send.return_value = 12
         wallet.movement.return_value = None
         radio = Mock(model="Lab", firmware="lab", preset=0)
