@@ -176,14 +176,14 @@ The demo runs both stations on one host. Its administrator is trusted, and an un
 
 | | Offline demo | Real radio pair |
 | --- | --- | --- |
-| Computer | One computer with a Unix-style shell | A dedicated x86-64 Linux PC or virtual machine |
+| Computer | One computer with a Unix-style shell | A dedicated 64-bit Linux host or VM (x86-64 or ARM64) |
 | Software | Python 3.13 with SQLite. GNU Make is optional. | Bash, Python 3, OpenSSL and Docker with BuildKit and Compose v2.24.4 or later |
 | Radios | None | Two compatible [Meshtastic](https://meshtastic.org/docs/hardware/devices/) radios connected by USB, set to the same region and modem preset |
 | Network | None after download | Internet access and a trusted Tor SOCKS5 proxy for the gateway |
 
 **Virtual machines work.** Our test VM had two CPU cores, 1–2 GiB of memory and a 16 GiB disk, with both radios passed through by USB. We have not measured the minimum.
 
-**Raspberry Pi is not supported yet.** The station image pins an x86-64 package, so it will not build on ARM as it stands. We have not tested BarkMesh on a Pi.
+**Raspberry Pi 4 or 5 (experimental).** Use 64-bit Raspberry Pi OS (`aarch64`). The pinned base images and Python wheels include ARM64 builds. Native CI and physical Pi radio tests are pending.
 
 </details>
 

@@ -2,7 +2,7 @@
 
 **For a fresh Signet pair.** For existing stations, follow the [upgrade notes](../CHANGELOG.md#upgrade-notes) and preserve the original configuration and identities.
 
-This walkthrough connects two Meshtastic radios to **one dedicated x86-64 Linux host**. Station A signs locally and reaches Ark over radio. Station B relays requests through Tor. You can verify the radio link without funding either wallet. For a simulation, use the [offline preview](setup.md) instead.
+This walkthrough connects two Meshtastic radios to **one dedicated 64-bit Linux host (x86-64 or ARM64)**. Station A signs locally and reaches Ark over radio. Station B relays requests through Tor. You can verify the radio link without funding either wallet. For a simulation, use the [offline preview](setup.md) instead.
 
 [Connect the radios](#connect-the-radios) · [Configure Tor](#1-choose-the-upstream-route) · [Create the pair](#2-prepare-fresh-signet-wallets-and-transport-identities) · [Open Chat and verify](#3-verify-the-radio-only-route) · [First payment](#optional-first-signet-payment)
 
@@ -19,7 +19,9 @@ docker version
 docker compose version
 ```
 
-Look for `x86_64`, both Docker client and server versions, and a compatible Compose version. Resolve missing tools or Docker permission errors before continuing.
+Look for `x86_64` or `aarch64`, both Docker client and server versions, and a compatible Compose version. Resolve missing tools or Docker permission errors before continuing.
+
+ARM64 is experimental. On a Raspberry Pi 4 or 5, use a 64-bit OS. A successful container build alone cannot confirm USB access or radio payments on a Pi.
 
 If you already have the source, open its root directory. Otherwise run these commands once.
 

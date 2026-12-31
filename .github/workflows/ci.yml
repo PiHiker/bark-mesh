@@ -62,3 +62,40 @@ jobs:
         run: ./bm test
       - if: matrix.suite == 'frames'
         run: ./bm test-frames 208 219
+
+  arm64:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Require native ARM64 and the C compiler
+        run: |
+          test "$(uname -m)" = aarch64
+          gcc --version
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version-file: gateway/go.mod
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - name: Build TLS helper and install test dependencies
+        run: |
+          mkdir -p output
+          (cd gateway && CGO_ENABLED=0 go build -o ../output/mesh-tls .)
+          python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r test/requirements.txt
+      - run: ./bm test
+      - name: Verify the serial group override on both stations
+        run: |
+          RADIO_GID=81 docker compose --env-file .env.example config --format json |
+            jq -e '[.services["station-a","station-b"].group_add] == [["81"],["81"]]'
+      - name: Build and check both ARM64 images
+        run: |
+          docker compose --env-file .env.example build broker station-a
+          docker run --rm --network none barkmesh-gateway:trial -c \
+            'import ctypes, grpc, meshtastic, google.protobuf, platform; assert platform.machine() == "aarch64"; ctypes.CDLL("/app/_ranges.so")'

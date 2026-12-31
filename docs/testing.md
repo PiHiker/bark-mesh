@@ -11,6 +11,8 @@ python3 -m pip install --target output/relay-libs --only-binary=:all: --require-
 
 `./bm test` runs the offline suite, checks the generated charts, prints the compression measurements and validates all four Compose combinations. The separate `SIGNET_PUBLIC_PROBE=yes` test needs an isolated loopback namespace with the configured route listeners. It reads public Signet server information, the chain tip, a block header and fee estimates without opening a wallet.
 
+The [ARM64 job](../.github/workflows/ci.yml) targets `ubuntu-24.04-arm`. It builds the Go helper, runs the same offline suite with GCC, builds both Docker images and loads the station’s native library without network access. Physical Raspberry Pi tests require separate hardware.
+
 Run `./bm test-frames` to repeat the offline Python suite at 200, 208, 216, 217, 218 and 219 bytes. To check just the largest frame, use `./bm test-frames 219`. Each size starts a fresh process with simulated radios. The command leaves the station configuration untouched.
 
 ## Gateway restart drill
