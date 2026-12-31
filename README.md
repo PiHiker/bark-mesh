@@ -191,6 +191,9 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 For a fresh Signet pair, copy this into a coding agent with terminal access. You handle the hardware and keep the wallet details private. [Follow the steps yourself](docs/operate.md#connect-the-radios) or [try the offline demo](#try-it-offline) first.
 
+<details>
+<summary>Copy a Signet radio setup prompt for Claude Code, Codex or another terminal agent</summary>
+
 ```text
 Guide me through setting up BarkMesh on Signet, one step at a time.
 Use my checkout or clone https://github.com/PiHiker/bark-mesh.
@@ -208,6 +211,8 @@ Explain each live step and wait for my approval before proceeding.
 I'll handle private settings, wallet creation and unlock codes myself.
 Finish with ./bm a probe. Stop at "Round trip verified", before funding.
 ```
+
+</details>
 
 ### Get free Signet sats
 
