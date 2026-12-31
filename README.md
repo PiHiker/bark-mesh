@@ -48,6 +48,19 @@ We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-
 
 BarkMesh [compresses requests and replies](docs/compression.md), reuses shared proof data and retries missing fragments. The receiver reconstructs the original message. All of this runs on the stations, so neither radio needs custom firmware.
 
+## Renew funds over radio
+
+Ark balances are held in VTXOs, Bitcoin outputs kept off-chain **that expire**. To keep them spendable, the wallet must swap them for new ones before the deadline. BarkMesh can do this over the radio link while Station A stays off the Internet.
+
+1. Station A tracks the earliest expiry and shows it in the monitor.
+2. Choose **Renew funds** and approve. On Signet, you can also opt in to [automatic renewal](docs/renewal.md#automatic-renewal-on-signet).
+3. Station A signs locally. The gateway relays the request, and the Ark server runs the renewal round.
+4. BarkMesh reports **Renewed** only after the wallet history and later-expiring replacements match.
+
+**Tested on Signet with two radios:** one automatic renewal replaced **nine outputs** and moved the earliest expiry **135 blocks** later. It took about 13½ minutes, including two waits between checks. [See the result](docs/results/history.md#automatic-renewal-over-two-radios)
+
+Renewal needs a working gateway and Ark server before the deadline, and fees may apply. **We have not verified renewal on Mainnet.** Plan a [recovery route](docs/renewal.md#manual-renewal-and-recovery) that does not depend on the radio.
+
 ## Privacy and trust
 
 BarkMesh requires a two-way radio link with mutually authenticated TLS 1.3. **Hybrid post-quantum protection applies to the radio session’s key exchange.** Certificate authentication and Bitcoin signatures use classical cryptography.
