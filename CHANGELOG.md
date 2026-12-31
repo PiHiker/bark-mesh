@@ -9,10 +9,10 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 ## December 30, 2026
 
 - Verified [Signet payments with Tor stream isolation](docs/results/README.md#signet-with-separate-tor-streams) over two nearby radios. The full receive took 26.38 seconds including the faucet wait. A separate send took 6.17 seconds from confirmation to local debit.
-
 - Fixed a [payment check](docs/payments.md#pay-or-receive-from-another-ark-wallet) that could block spending and renewal before a send reached Bark. A lost reply after submission still requires reconciliation. Existing uncertain payments stay protected.
 - Added separate [setup steps for a wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway). Invalid relay settings stop startup. The dashboard hides peer payments when B has no wallet. B ignores incoming payment messages and still handles chat and probes.
-
+- Lightning now saves the payment and its recovery evidence together before contacting Bark. Simulated interruptions verified that an incomplete write rolls back and a committed attempt survives restart.
+- [Gateway verification](docs/operate.md#3-verify-the-radio-only-route) now checks the listeners visible to B after a routing restart. The broker closes both sides of a disconnected tunnel without replaying the request.
 - Updated the [Mainnet overview](README.md#initial-bitcoin-mainnet-results) with the Tor gateway diagram, [tested Meshtastic builds](README.md#tested-meshtastic-firmware), payment timing definitions and two examples of proof compression.
 - Added a [Short Turbo range estimate](docs/radio-tuning.md#short-turbo-range-estimate) with antenna heights and terrain assumptions. All payment tests used nearby radios.
 

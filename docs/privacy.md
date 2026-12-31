@@ -19,7 +19,7 @@ The radio link is peer-to-peer. Payments and renewals require the Ark server. A 
 
 With [stream isolation enabled](operate.md#1-choose-the-upstream-route), the gateway uses a separate Tor label for A’s mailbox reads and subscriptions. Other Ark calls, including sends and registration of received outputs, share the Ark label. Chain queries and the Signet faucet each have their own label. Labels last until the broker restarts.
 
-This requests separation by service. Two payments may share a circuit, and separate circuits can use the same exit. The [Signet test](results/README.md#signet-with-separate-tor-streams) verified separate gateway connections. It could not establish which circuits the proxy used.
+This requests separation by service. Two payments may share a circuit, and separate circuits can use the same exit. Ark can link a mailbox read with the registration of the same outputs. If B has its own wallet, its Ark traffic uses the same route as A’s sends. The [Signet test](results/README.md#signet-with-separate-tor-streams) verified separate gateway connections. It could not establish which circuits the proxy used.
 
 ## Privacy and scope
 
