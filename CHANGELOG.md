@@ -1,10 +1,14 @@
 # BarkMesh changelog
 
-[December 30](#december-30-2026) · [December 24](#december-24-2026) · [December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
+[December 31](#december-31-2026) · [December 30](#december-30-2026) · [December 24](#december-24-2026) · [December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
 
 Unreleased development milestones, newest first. Dates mark when changes landed or tests were recorded. The v2 and v3 labels refer to the radio protocol.
 
 **Upgrading an existing pair?** Finish pending operations and [update both stations together](#upgrade-notes). Older gateways cannot answer the new bundled chain query.
+
+## December 31, 2026
+
+- Moved the [eight Mainnet timings](README.md#initial-bitcoin-mainnet-results) above the walkthrough, clarified when each timer starts and simplified the radio diagram.
 
 ## December 30, 2026
 
