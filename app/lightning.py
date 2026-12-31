@@ -43,6 +43,7 @@ class Lightning:
     def __init__(self, engine):
         self.e = engine
         self.receive_cursor = 0
+        self.cleared_cursor = 0
         self.auto_due = 0
         self.auto_scan = 0
         self.auto_seen = {}
@@ -263,6 +264,23 @@ class Lightning:
         self.auto_due = e.now()+(30 if self.pending() else 120)
         return True
 
+    def check_cleared(self):
+        # One read per manual check. Never sync, relock or retry an abandoned send.
+        row = self.e.db.execute("""SELECT l.rowid, l.hash FROM lightning l
+            JOIN lightning_attempt a USING(hash) WHERE l.state='abandoned'
+            AND l.role='pay' AND a.chain=? ORDER BY l.rowid<=? DESC,l.rowid DESC LIMIT 1""",
+            (network(), self.cleared_cursor)).fetchone()
+        if not row:
+            return
+        self.cleared_cursor = row["rowid"] - 1
+        try:
+            info = self.e.wallet.call("lightning/sends/" + row["hash"])
+        except Exception:
+            return
+        if isinstance(info, dict) and info.get("payment_hash") == row["hash"] and info.get("state") == "paid":
+            self.update(row["hash"], "paid")
+            self.e.record("Payment found after clearing · Lightning")
+
     def check(self, *, sync=False):
         self.require()
         # Keep checking an outstanding debit first. Rotate through open
@@ -281,4 +299,6 @@ class Lightning:
             except Exception:
                 state = "uncertain"
             self.update(row["hash"],state)
+        if not self.checking:
+            self.check_cleared()
         return self.activity()

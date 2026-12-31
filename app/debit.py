@@ -119,7 +119,7 @@ def abandon(e, ticket, *, confirmed=False):
         sql = """UPDATE lightning SET state='abandoned',updated=?
                  WHERE hash=? AND role='pay' AND state='uncertain'"""
     else:
-        sql = """UPDATE btc_payments SET state='abandoned',updated=?,prior_txs=NULL,prior_unconfirmed=NULL
+        sql = """UPDATE btc_payments SET state='abandoned',updated=?
                  WHERE ticket=? AND state='uncertain' AND txid IS NULL AND movement IS NULL"""
     if e.db.execute(sql, (e.now(), row["ref"])).rowcount != 1:
         raise ValueError("Attempt changed")

@@ -34,10 +34,12 @@ The last command syncs and rechecks the original evidence. It requires one unbou
 
 **Tracking cleared** records the operator decision locally. It does not assert that the payment failed, cancel a transfer or authorize a retry. The original Lightning invoice stays blocked. Check the wallet and renewal status again before any new activity.
 
+After clearing, use the same checks above to look for a late payment. A unique confirmed native Bitcoin transaction, a matching successful offboard or a paid Lightning hash corrects the local status and logs **Payment found after clearing**. Manual Lightning checks rotate through one cleared invoice per check. Automatic checks add no polling for cleared payments. An ambiguous match stays unresolved. These checks never resubmit a debit or restore a cleared lock.
+
 An older journal without pre-send evidence, a linked transaction or a conflicting history can still require manual investigation. Preserve the original data. Do not edit the database or reset the wallet to remove a lock. The dashboard cannot issue or approve a recovery ticket.
 
 ## Evidence and privacy
 
-Only local wallet responses and the operator review can affect the lock. No recovery token or transaction list travels to the peer. For native sends the station stores prior transaction IDs while unresolved and a digest of the destination script. For Ark and Lightning it stores a digest of the previous movement IDs. Lightning also records invoice expiry and whether a send was observed. Do not publish a wallet journal or ticket.
+Only local wallet responses and the operator review can affect the lock. No recovery token or transaction list travels to the peer. For native sends the station stores prior transaction IDs, the subset originally unconfirmed and a digest of the destination script. The station keeps this evidence after manual clearing to detect a late payment. Older cleared native sends without a snapshot cannot be matched automatically. For Ark and Lightning it stores a digest of the previous movement IDs. Lightning also records invoice expiry and whether a send was observed. Do not publish a wallet journal or ticket.
 
 The implementation targets the pinned Bark 0.9.3 [transaction fields](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark-json/src/primitives.rs), [chain sync](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark-rest/src/api/v1/onchain.rs) and [Lightning state](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark-json/src/cli/mod.rs). [Recovery tests](../test/test_debit.py) use synthetic responses only.

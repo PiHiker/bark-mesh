@@ -1,4 +1,5 @@
 """Manual Signet operations. Only the local Bark wallet may sign."""
+from collections import Counter
 import hashlib
 import json
 import re
@@ -119,16 +120,23 @@ class Onchain:
     def reconcile(self, pending):
         db = self.e.db
         rows = db.execute("""SELECT * FROM btc_payments WHERE source='ark'
-            AND state IN ('uncertain','submitted') AND digest IS NOT NULL
+            AND state IN ('uncertain','submitted','abandoned') AND digest IS NOT NULL
             AND prior_id IS NOT NULL""").fetchall()
         if not rows:
             return
         movements = history(self.e.wallet.call)
+        attempts = Counter(r["digest"] for r in rows)
         for row in rows:
+            # Never bind a movement to two attempts with identical inputs.
+            if row["movement"] is None and attempts[row["digest"]] > 1:
+                continue
             ids = [i for i, m in movements.items() if i > row["prior_id"] and matches(row, m)]
             if len(ids) != 1 or row["movement"] not in (None, ids[0]):
                 continue
             ident = ids[0]
+            if db.execute("SELECT 1 FROM btc_payments WHERE movement=? AND ticket!=?",
+                          (ident, row["ticket"])).fetchone():
+                continue
             m = movements[ident]
             meta = m.get("metadata")
             if not isinstance(meta, dict):
@@ -156,8 +164,32 @@ class Onchain:
                 state = "failed"
             else:
                 continue
+            if row["state"] == "abandoned" and state != "settled":
+                continue
             db.execute("""UPDATE btc_payments SET state=?,movement=?,txid=?,updated=?
                           WHERE ticket=?""", (state, ident, txid, self.e.now(), row["ticket"]))
+
+            if row["state"] == "abandoned":
+                self.e.record("Payment found after clearing · Ark offboard")
+
+    def reconcile_bitcoin(self, rows, txs):
+        db = self.e.db
+        attempts = Counter((r["digest"], r["sats"]) for r in rows)
+        for row in rows:
+            if attempts[row["digest"], row["sats"]] != 1:
+                continue
+            try:
+                prior = prior_txids(row, txs)
+            except ValueError:
+                continue
+            txid = chainproof.matching_tx(row, prior, txs)
+            if not txid or db.execute("SELECT 1 FROM btc_payments WHERE txid=?", (txid,)).fetchone():
+                continue
+            db.execute("""UPDATE btc_payments SET state='confirmed',updated=?,txid=?,
+                prior_txs=NULL,prior_unconfirmed=NULL WHERE ticket=? AND state=?""",
+                (self.e.now(), txid, row["ticket"], row["state"]))
+            if row["state"] == "abandoned":
+                self.e.record("Payment found after clearing · Bitcoin")
 
     def status(self, sync=False, *, scan=False):
         self.require()
@@ -173,23 +205,13 @@ class Onchain:
         balance = call("onchain/balance")
         db = self.e.db
         unresolved = db.execute("""SELECT * FROM btc_payments WHERE source='bitcoin'
-            AND state='uncertain' AND prior_txs IS NOT NULL AND digest IS NOT NULL
+            AND state IN ('uncertain','abandoned') AND prior_txs IS NOT NULL AND digest IS NOT NULL
             AND txid IS NULL""").fetchall() if scan or sync else []
         tracked = db.execute("""SELECT DISTINCT txid FROM btc_payments
             WHERE state IN ('submitted','settled')""").fetchall()
         if unresolved or tracked:
             txs = chainproof.transactions(call)
-            if len(unresolved) == 1:
-                row = unresolved[0]
-                try:
-                    prior = prior_txids(row, txs)
-                except ValueError:
-                    txid = None
-                else:
-                    txid = chainproof.matching_tx(row, prior, txs)
-                if txid and not db.execute("SELECT 1 FROM btc_payments WHERE txid=?", (txid,)).fetchone():
-                    db.execute("""UPDATE btc_payments SET state='confirmed',updated=?,txid=?,prior_txs=NULL,prior_unconfirmed=NULL
-                        WHERE ticket=? AND state='uncertain'""", (self.e.now(), txid, row["ticket"]))
+            self.reconcile_bitcoin(unresolved, txs)
             for (txid,) in tracked:
                 if txid in txs and chainproof.confirmed(txs[txid]):
                     db.execute("""UPDATE btc_payments SET state='confirmed', updated=?

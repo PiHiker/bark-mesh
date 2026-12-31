@@ -271,6 +271,70 @@ class DebitTests(TestCase):
         self.assertEqual(self.e.lightning.check()[0]["state"], "paid")
         self.assertEqual(self.sent, 1)
 
+    def assert_late_once(self):
+        self.assertEqual(self.e.db.execute(
+            "SELECT count(*) FROM log WHERE event LIKE 'Payment found after clearing%'"
+        ).fetchone()[0], 1)
+        self.assertEqual(self.e.pending_debits(), 0)
+        self.assertEqual(self.sent, 1)
+
+    def test_late_bitcoin_after_clearing_survives_restart(self):
+        self.refused("bitcoin")
+        self.when += 601
+        self.approve("bitcoin")
+        self.e.db.close()
+        self.c.open()
+        self.e = self.c.e
+        self.c.transactions.append(dict(transaction(), confirmation=None))
+        self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "abandoned")
+        self.assertEqual(self.e.pending_debits(), 0)
+        self.c.transactions[-1] = transaction()
+        for _ in range(2):
+            self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "confirmed")
+        self.assert_late_once()
+
+    def test_cleared_and_open_attempt_cannot_share_one_transaction(self):
+        self.refused("bitcoin")
+        self.when += 601
+        self.approve("bitcoin")
+        self.e.db.execute("""INSERT INTO btc_payments
+            (ticket,source,sats,state,updated,digest,prior_txs)
+            SELECT 'again',source,sats,'uncertain',updated,digest,prior_txs FROM btc_payments""")
+        self.c.transactions.append(transaction())
+        activity = self.e.onchain.status(scan=True)["activity"]
+        self.assertEqual({r["state"] for r in activity}, {"abandoned", "uncertain"})
+        self.assertTrue(self.e.renewal.busy())
+
+    def test_late_offboard_after_clearing(self):
+        self.refused("ark")
+        self.when += 601
+        self.approve("ark")
+        self.history.append(self.c.movement(id=6, status="pending"))
+        self.assertEqual(self.e.onchain.status()["activity"][0]["state"], "abandoned")
+        self.history[-1] = self.c.movement(id=6, metadata=dict(offboard_txid="aa"*32))
+        for _ in range(2):
+            self.assertEqual(self.e.onchain.status()["activity"][0]["state"], "settled")
+        self.assert_late_once()
+
+    def test_late_lightning_only_matching_paid_on_manual_check(self):
+        self.refused("lightning")
+        self.when += 2*365*86400
+        self.approve("lightning")
+        self.calls.clear()
+        self.status["state"] = "paid"
+        self.e.lightning.checking = True
+        self.e.lightning.check(sync=True)
+        self.assertFalse(any(p.startswith("lightning/sends/") for p in self.calls))
+        self.e.lightning.checking = False
+        self.status["payment_hash"] = "00"*32
+        self.assertEqual(self.e.lightning.check()[0]["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.status["payment_hash"] = ln.KEY
+        for _ in range(2):
+            self.assertEqual(self.e.lightning.check()[0]["state"], "paid")
+        self.assertNotIn("wallet/sync", self.calls)
+        self.assert_late_once()
+
     def test_mainnet_separate_confirmation(self):
         with patch.dict(os.environ, BM_NETWORK="mainnet"), patch.object(ln, "INV", ln.MAIN):
             self.refused("lightning")
