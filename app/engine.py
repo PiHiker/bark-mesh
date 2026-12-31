@@ -52,6 +52,7 @@ class Engine:
         self.wallet, self.radio, self.clock = wallet, radio, clock
         self.publish = None
         self.gateway = gateway
+        self.relay_only = False
         self.gateway_fee_address = ""
         self.recovering = set()
         self.challenge = None
@@ -533,6 +534,9 @@ class Engine:
 
     def receive(self, text, rssi=None, snr=None, at=None):
         op, ident, amount, exp, addr = parse(text)
+        if self.relay_only and op not in ("Q", "P", "T"):
+            self.record("Relay ignored peer payment", direction="rx", size=len(text))
+            return
         now = self.now()
         self.record(NAMES[op], "" if op in "QP" else ident, "rx", len(text), rssi, snr)
         if op == "Q":

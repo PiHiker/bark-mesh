@@ -39,6 +39,31 @@ class Pair(unittest.TestCase):
         self.addCleanup(e.db.close)
         return e
 
+    def test_wallet_free_relay_ignores_all_payment_frames_but_keeps_chat_and_probes(self):
+        from protocol import chat_frame
+        relay = self.node("relay", gateway=True)
+        relay.relay_only = True
+        ident = "ab"*16
+        for op in "DGRCAS":
+            address = "tark1"+"q"*126 if op in "RCA" else ""
+            relay.receive(frame(op, ident, 21, self.t+300, address))
+        self.assertIsNone(relay.get(ident))
+        self.assertFalse(relay.wallet.mock_calls)
+        self.assertFalse(relay.radio.outbox)
+        self.assertEqual(list(map(tuple, relay.db.execute("SELECT DISTINCT event,ref FROM log"))),
+                         [("Relay ignored peer payment", "")])
+        relay.receive(chat_frame(ident, self.t+60, "hello"))
+        self.assertEqual(relay.db.execute("SELECT body FROM messages").fetchone()[0], "hello")
+        self.a.probe()
+        relay.receive(self.a.radio.outbox.pop())
+        self.a.receive(relay.radio.outbox.pop())
+        self.assertIsNone(self.a.challenge)
+        relay.probe()
+        self.a.receive(relay.radio.outbox.pop())
+        relay.receive(self.a.radio.outbox.pop())
+        self.assertIsNone(relay.challenge)
+        self.assertFalse(relay.wallet.mock_calls)
+
     def test_pending_send_is_published_to_monitor_before_bark_blocks(self):
         from dashboard import read_side
         from station import export
