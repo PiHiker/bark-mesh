@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 30, 2026
 
+- Added a [Docker restart drill](docs/testing.md#gateway-restart-drill) for one and two wallets. `./bm verify` now detects a missing wallet listener even when Docker reports the expected container ID. It also flags an unexpected wallet port on a relay-only gateway.
 - Added all eight [Short Turbo Mainnet timings](docs/evidence.md#evidence-by-question) to the evidence guide and a [roadmap](ROADMAP.md) for independent testing.
 - Verified [Signet payments with Tor stream isolation](docs/results/README.md#signet-with-separate-tor-streams) over two nearby radios. The full receive took 26.38 seconds including the faucet wait. A separate send took 6.17 seconds from confirmation to local debit.
 - Fixed a [payment check](docs/payments.md#pay-or-receive-from-another-ark-wallet) that could block spending and renewal before a send reached Bark. A lost reply after submission still requires reconciliation. Existing uncertain payments stay protected.

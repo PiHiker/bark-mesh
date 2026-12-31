@@ -93,11 +93,20 @@ The **pending debits** count covers the entire journal, even when recent activit
 
 To time a round trip, run `./bm a probe` once and look for **Round trip verified** in the radio log. The elapsed time includes station processing and radio retries. The peer limits probe replies to one every 15 seconds. A probe checks the link between stations and makes no Ark request.
 
-After restarting or replacing the routing services, run `./bm verify` again. It checks the listeners from inside B as well as inside `route-b`. A replacement route can be healthy while B still uses an old network namespace. If B cannot see the listeners, pause new payments. Preserve the journals and check unresolved activity before recreating the affected services together. Verify the link again before resuming.
+#### Check the pair after a restart
 
-In Gateway mode, `bark-a` shares `station-a`’s network. Both `station-b` and an optional `bark-b` share `route-b`’s network. If the service providing a network is replaced, recreate its dependents with it using the same saved data. Leave `bark-b` out on a relay-only gateway. A restart can leave the container ID unchanged, so a matching ID alone cannot verify the live network.
+Run `./bm verify` after restarting a station or routing service. Docker can leave a dependent container on the old network even if the provider keeps its container ID. The check looks for local listeners from inside each station. It sends no wallet requests or radio packets.
 
-`./bm verify` checks local isolation, configured routing and link freshness. It cannot confirm a Tor exit or prove a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
+| If verification reports… | Check these services |
+| --- | --- |
+| A cannot see Barkd | `station-a` provides the network for `bark-a`. |
+| B cannot see its local listeners | `route-b` provides the network for `station-b`. |
+| B cannot see Barkd | On a two-wallet pair, `bark-b` also depends on `route-b`. |
+| A wallet port is open on a relay-only B | Check whether `bark-b` was started inadvertently. |
+
+Pause new payments. If a service is still starting, allow it to finish and verify again. If a dependent is stranded, preserve the original data and journals, review outstanding payments and recreate the affected dependent on the current network. Leave `bark-b` out on a relay-only gateway. Verify the pair before resuming. [Reproduce the restart check offline](testing.md#gateway-restart-drill).
+
+A listening port cannot prove the service is healthy, Tor is connected or a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
 
 **Payment timing.** After both histories agree, Chat and the expanded monitor entry show elapsed seconds from the payer submitting to Bark until both stations recorded verification. This includes any recovery delay. Pairing, negotiating an address and waiting for approval happen before this timer starts. The demo uses one host clock. Clock differences between separate hosts can skew the result. Simulations and older transfers without a start time omit the measurement.
 
