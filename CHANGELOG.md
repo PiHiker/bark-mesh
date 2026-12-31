@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 31, 2026
 
+- Added [`RADIO_GID`](docs/settings.md) for hosts where the radios use a serial group other than `20`.
 - Pinned the ARM64 wheels for gRPC and the offline Protobuf tests alongside the existing x86-64 hashes.
 - Moved the [eight Mainnet timings](README.md#initial-bitcoin-mainnet-results) above the walkthrough, clarified when each timer starts and simplified the radio diagram.
 

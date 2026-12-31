@@ -10,6 +10,7 @@ A value of `0` disables a switch and `1` enables it. The word *empty* denotes an
 | --- | --- | --- |
 | `RADIO_A` | `/dev/radio-a` | Replace with A's stable serial path. |
 | `RADIO_B` | `/dev/radio-b` | Replace with B's stable serial path. |
+| `RADIO_GID` | `20` | Numeric group for both serial devices. [Check device permissions](operate.md#connect-the-radios) on the Linux host. |
 | `NODE_A` | `empty` | A's own eight hexadecimal digits, without the leading exclamation mark. |
 | `NODE_B` | `empty` | B's own eight hexadecimal digits. |
 | `PIN_A` | `empty` | A's own Meshtastic public key fingerprint from `identify.py`, 64 lowercase hexadecimal digits. |

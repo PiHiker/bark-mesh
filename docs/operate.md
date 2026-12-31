@@ -46,7 +46,7 @@ ls -l /dev/serial/by-id/
 
 The directory may be absent until the first radio connects. If a radio is missing, check the data cable, port and VM passthrough. If USB identifiers collide, try `ls -l /dev/serial/by-path/` and keep each radio on its assigned port. Keep paths, node numbers and fingerprints private.
 
-The station containers use serial group 20. Run `stat -Lc '%g %n' /dev/serial/by-id/*` (or use the by-path directory). If your devices require a different group, adjust `group_add` under `x-node` in your local `compose.yaml` to match the numeric group IDs before building.
+Check both numeric group IDs with `stat -Lc '%g %n' /dev/serial/by-id/*` (or use the by-path directory). The station containers default to group `20`. If both radios use another group, set `RADIO_GID` to that number in the next step. If the groups differ, configure each station’s `group_add` separately in your local Compose file.
 
 ### 1. Choose the upstream route
 
