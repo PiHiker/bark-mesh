@@ -116,6 +116,16 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 **Both stations currently share one computer.** The [setup guide](docs/operate.md) covers a bench pair on a single host. Docker keeps Station A off the internet. Running the stations on separate computers is not documented yet.
 
+### Get free Signet sats
+
+Signet is a Bitcoin test network, and its coins have no monetary value. The offline demo needs none. For a real radio pair on Signet, get test sats from **[arkfaucet.com](https://arkfaucet.com/)**.
+
+1. On Station A, open **Ark ↗** and select **Receive address**, or run `./bm a receive-address`. Copy the fresh `tark1…` address.
+2. At [arkfaucet.com](https://arkfaucet.com/), choose **Ark**, pick 500, 1,000 or 1,500 sats and paste the address.
+3. Back on Station A, select **Check inbox** or run `./bm a check-external`. The sats arrive over the radio.
+
+Use another device with internet access for step 2, since Station A has none. Never paste a Mainnet address into a faucet.
+
 ## Try it offline
 
 The demo simulates both wallets and the radio link on one computer. No radios or real funds are needed.
