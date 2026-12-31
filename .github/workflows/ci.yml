@@ -57,8 +57,7 @@ jobs:
         run: |
           mkdir -p output
           (cd gateway && CGO_ENABLED=0 go build -o ../output/mesh-tls .)
-          python3 -m pip install --only-binary=:all: protobuf
-          python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r gateway/requirements.txt
+          python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r test/requirements.txt
       - if: matrix.suite == 'full'
         run: ./bm test
       - if: matrix.suite == 'frames'

@@ -1,11 +1,11 @@
 # Tests
 
-For a quick check, run `make check` with Python 3.13 or `make test-ui` with Node.js. For the full suite, use Go 1.26, Python 3.13 with pip and Protobuf, OpenSSL, Node.js, Docker Compose v2.24.4 or later and the pinned Linux x86-64 wheels. With GCC available, the suite also builds the optional native encoder and checks it against Python. The radio tests use temporary identities and simulated serial queues.
+For a quick check, run `make check` with Python 3.13 or `make test-ui` with Node.js. For the full suite, use Go 1.26, Python 3.13 with pip, OpenSSL, Node.js, Docker Compose v2.24.4 or later and the pinned Linux x86-64 wheels. With GCC available, the suite also builds the optional native encoder and checks it against Python. The radio tests use temporary identities and simulated serial queues.
 
 ```sh
 mkdir -p output
 (cd gateway && CGO_ENABLED=0 go build -o ../output/mesh-tls .)
-python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r gateway/requirements.txt
+python3 -m pip install --target output/relay-libs --only-binary=:all: --require-hashes -r test/requirements.txt
 ./bm test
 ```
 
