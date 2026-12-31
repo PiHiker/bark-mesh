@@ -132,7 +132,14 @@ We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-
 
 ## How the wallet reaches Ark
 
-BarkMesh [compresses requests and replies](docs/compression.md), reuses shared proof data and retries missing fragments. The receiver reconstructs the original message. All of this runs on the stations, so neither radio needs custom firmware.
+```mermaid
+flowchart LR
+    W["Bark A<br/>Signs locally · no internet"] <-->|"Loopback"| A["Station A<br/>Compress + hybrid TLS"]
+    A <-->|"Stock Meshtastic LoRa"| B["Station B · Gateway<br/>Cannot sign · sees requests"]
+    B <-->|"Tor by default · TLS"| U["Ark server + Esplora"]
+```
+
+Both stations handle [compression](docs/compression.md), proof reuse and fragment retries locally, so neither radio needs custom firmware. [Protocol reference](PROTOCOL.md)
 
 ## Renew funds over radio
 
