@@ -86,16 +86,13 @@ wallet files and radios alone.
 
 ## Features
 
-- **Pay and get paid over radio.** Send and receive on Ark from a wallet with no internet route of its own.
-- **Keep your keys.** The wallet signs on your station. The gateway cannot sign for it.
-- **Stock Meshtastic radios.** No custom firmware is needed.
-- **Tor by default.** The gateway stops if every configured Tor proxy fails.
-- **Encrypted, authenticated link.** Paired stations use TLS 1.3 with a [hybrid post-quantum key exchange](docs/privacy.md).
-- **[Gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gateway).** Station B can relay without holding any funds.
-- **[Less radio traffic](docs/compression.md).** Compression, shared proof data and selective retries keep messages small.
-- **[Protection against double payment](docs/debit-recovery.md).** If a reply is lost, BarkMesh checks the original payment and never resends it automatically.
-- **[Renew expiring funds](#renew-funds-over-radio).** Swap Ark funds for later-expiring ones over the radio.
-- **[Dashboard](docs/payments.md).** Chat, payment requests, gifts, QR codes and a live station monitor.
+- **[Wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway).** Station B can relay requests for A without holding funds or running a wallet.
+- **Tor routing.** If all configured proxies fail, the gateway blocks the request. You can [isolate inbox traffic](docs/results/README.md#signet-with-separate-tor-streams) from other Ark calls.
+- **Mutual authentication.** Both stations verify pinned certificates and use TLS 1.3 with a [hybrid post-quantum key exchange](docs/privacy.md).
+- **[Proof compression and reuse](docs/compression.md).** Delta encoding sends only the changes to cached proofs. Selective retries limit retransmissions.
+- **[Double-payment protection](docs/debit-recovery.md).** A local journal tracks uncertain payments. A lost reply never triggers an automatic resend.
+- **[Renew expiring funds](#renew-funds-over-radio).** Station A can replace expiring Ark outputs over radio without an internet connection of its own.
+- **[Local dashboard](docs/payments.md).** Chat, request payments, send gifts and scan QR codes. A read-only monitor shows both stations’ activity.
 
 | What works where | Signet (test bitcoin) | Mainnet (real bitcoin) |
 | --- | --- | --- |
