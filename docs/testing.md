@@ -13,6 +13,22 @@ python3 -m pip install --target output/relay-libs --only-binary=:all: --require-
 
 Run `./bm test-frames` to repeat the offline Python suite at 200, 208, 216, 217, 218 and 219 bytes. To check just the largest frame, use `./bm test-frames 219`. Each size starts a fresh process with simulated radios. The command leaves the station configuration untouched.
 
+## Gateway restart drill
+
+Run this optional test on a local Linux Docker host with Compose v2.24.4 or newer and a trusted local image containing Python 3.13. The image built by `./bm compose build broker` is suitable. Building it initially needs Internet access. The drill never pulls images.
+
+```sh
+python3 test/gateway_restart.py --image barkmesh-lab:local
+```
+
+The [fixture](../test/gateway_restart.py) uses separate temporary Compose projects for one and two simulated wallets. It mounts the routing code read-only, uses loopback networking and removes the containers on exit. It needs no radio, wallet, Tor service or station configuration.
+
+1. A simulated proxy refuses the first connection. The backup must identify all four routes from their isolation labels.
+2. Restart the broker. All four routes must work through new connections.
+3. Restart the network providers for B and A separately. If Docker leaves a dependent on an old network, `./bm verify` must detect the missing listener. The drill recreates that dependent and checks again.
+
+The test uses socket listeners in place of Bark and synthetic radio reports. It cannot establish that a real wallet has synchronized or that a Tor circuit recovered.
+
 ## Check documentation
 
 Run `python3 test/check_links.py` for local Markdown links and headings, `python3 -m unittest discover -s test -p test_docs.py` for the settings table and `python3 docs/results/charts.py --check` for generated charts. These checks run offline.
