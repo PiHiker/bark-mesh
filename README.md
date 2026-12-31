@@ -47,6 +47,8 @@ BarkMesh [compresses requests and replies](docs/compression.md), reuses shared p
 
 Gateway mode requires a two-way radio link and mutually authenticated **hybrid post-quantum TLS 1.3**. The gateway can read or delay relayed requests, but it cannot sign for the wallet. [Trust and privacy](docs/privacy.md)
 
+For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gateway), use **Ark** on Station A to pay and receive. The gateway can [request separate Tor circuits](docs/results/README.md#signet-with-separate-tor-streams) for mailbox reads and other Ark calls. This setting is opt-in.
+
 > [!WARNING]
 > **Start with Signet.** BarkMesh is experimental. Mainnet renewal remains unverified. Keep independent backups. If a send is uncertain, [check the original payment](docs/debit-recovery.md) before acting.
 

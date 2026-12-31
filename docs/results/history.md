@@ -376,6 +376,7 @@ References are scoped to one authenticated session. A missing reference cannot a
 | Dec 21 | [Mainnet on Short Turbo](#short-turbo-on-mainnet) | Four sends took 24.5, 15.6, 15.4 and 6.1 s to local debit. Four receives took 51 and 19 s from inbox check, then ≈20 and ≈6 s from radio alert to credit. |
 | Dec 22 | [Signet Ark and Lightning](README.md#short-turbo-on-signet) | One 500-sat payment each way using Ark and another using Lightning. The payment chart shows the full wait and the portion after the alert. |
 | Dec 23 | [Synthetic mailbox test](short-turbo-2026-12-23.md) | A requested and reconstructed generated data. The three runs with shared data took 2.21, 2.29 and 2.39 seconds. No wallet or Internet call was involved. |
+| Dec 30 | [Signet with separate Tor streams](README.md#signet-with-separate-tor-streams) | 26.38 s from faucet request to verified credit, including a manual check. A separate return took 6.17 s from confirmation to local debit. |
 
 ### Short Turbo on Mainnet
 

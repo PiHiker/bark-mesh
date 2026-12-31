@@ -49,6 +49,19 @@ Each row shows two separate payments. Sends end when A records the debit. Receiv
 
 **The 14-second Ark wait includes the final 5.35 seconds.** The full wait began when we asked the faucet to pay. The alert came later, when B told A to check its wallet. [Payment data](signet-2026-12-22.csv) · [Timing notes](../../CHANGELOG.md#four-signet-payments-and-a-radio-comparison)
 
+### Signet with separate Tor streams
+
+**December 30 · One receive and one send.** Station A had only a radio link. Station B ran without a wallet. We enabled [Tor stream isolation](../operate.md#1-choose-the-upstream-route) and observed separate connections for mailbox reads and other Ark calls.
+
+| Direction | Time | Start and finish |
+| --- | ---: | --- |
+| [ArkFaucet](https://arkfaucet.com/) → A | **26.38 s** | Faucet request to a verified credit on the dashboard |
+| A → ArkFaucet | **6.17 s** | Confirming the return payment to a verified debit on A |
+
+The receive includes **17.03 s** waiting for the faucet and **9.34 s** for a manual inbox check with a cold proof cache. The send used cached proof data. It excludes address lookup and review. We could verify the local debit only. The faucet provided no individual receipt.
+
+Neither radio needed a retry. This single pair of payments tested the route. We did not measure automatic detection, inspect Tor circuit IDs or compare performance with isolation disabled.
+
 ## Which times can I compare?
 
 Compare runs that start and stop at the same events. For example, both Mainnet gateway alerts started the same timer, so compare **≈20 seconds with ≈6 seconds**. The 19-second receive started at an inbox check. Only the Signet faucet tests measured the full wait from requesting funds to receiving them.

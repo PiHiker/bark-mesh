@@ -15,6 +15,12 @@ The upstream route is a separate choice. **Tor is the default** for public Ark a
 
 The radio link is peer-to-peer. Payments and renewals require the Ark server. A gateway can delay responses, omit information or misreport chain height. Tor cannot hide A's relayed requests from B. The unlocked demo dashboard controls both wallets. Ark is the default payment rail. You can opt into [Lightning invoices](experimental-rails.md#lightning-on-signet). [Bitcoin on Signet](experimental-rails.md#bitcoin-on-signet) is a separate experiment. Station A verified a Bitcoin deposit and an outgoing payment in separate Signet blocks.
 
+### Optional Tor stream isolation
+
+With [stream isolation enabled](operate.md#1-choose-the-upstream-route), the gateway uses a separate Tor label for A’s mailbox reads and subscriptions. Other Ark calls, including sends and registration of received outputs, share the Ark label. Chain queries and the Signet faucet each have their own label. Labels last until the broker restarts.
+
+This requests separation by service. Two payments may share a circuit, and separate circuits can use the same exit. The [Signet test](results/README.md#signet-with-separate-tor-streams) verified separate gateway connections. It could not establish which circuits the proxy used.
+
 ## Privacy and scope
 
 Keep `.env`, `data/`, backup files, device output, logs, screenshots and unlock codes out of source control. Use the synthetic preview for demonstrations. [Meshtastic packet headers](https://github.com/meshtastic/meshtastic/blob/master/docs/about/overview/mesh-alg.mdx) can expose node numbers. Review the radios' location, NodeInfo and MQTT settings. Tor protects the configured upstream route. It cannot hide radio activity.
