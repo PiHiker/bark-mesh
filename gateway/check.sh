@@ -26,13 +26,21 @@ if os.environ.get("SIDE") != side or os.environ.get("LINK_MODE") != "hybrid":
     sys.exit("Unexpected station profile")
 if {name for _, name in socket.if_nameindex()} != {"lo"}:
     sys.exit("Unexpected network interface on station")
-from routes import check, network, egress
+from routes import check, network, egress, local_listeners, relay_only_enabled
 if side == "b":
     # A healthy replacement route-b can be in a different network namespace.
     try:
         check(broker=False)
     except (OSError, RuntimeError, ValueError):
         sys.exit("B cannot see its local listeners. Check route-b and Station B together.")
+# Docker can retain the configured container ID across a namespace change.
+# Check the configured Barkd bind address without sending an API request.
+wallet_listening = ("127.0.0.1", 3535) in local_listeners()
+if relay_only_enabled(os.environ):
+    if wallet_listening:
+        sys.exit("B is relay-only but a wallet port is listening. Check bark-b.")
+elif not wallet_listening:
+    sys.exit(f"{side.upper()} cannot see the Barkd listener. Check bark-{side} and its shared network.")
 print(network(), "configured gateway route", egress())
 with open("/report/link.json") as f:
     report = json.load(f)

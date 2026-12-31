@@ -133,6 +133,16 @@ class RouteTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(asyncio, "open_connection", side_effect=[OSError(), (reader, writer)]):
             self.assertEqual(await routes.through_tor("chain", [("a", 1), ("b", 2)]), (reader, writer))
 
+    def test_wallet_check_reads_only_local_listening_sockets(self):
+        from unittest.mock import mock_open
+        table = ("header\n"
+                 "0: 0100007F:0DCF 00000000:0000 0A\n"
+                 "1: 0100007F:CAFE 0100007F:0DCF 01\n")
+        with patch("builtins.open", mock_open(read_data=table)), \
+                patch.object(routes.sys, "byteorder", "little"), patch.object(socket, "socket") as dial:
+            self.assertEqual(routes.local_listeners(), {("127.0.0.1", 3535)})
+            dial.assert_not_called()
+
     def test_station_b_must_see_listeners_in_its_own_namespace(self):
         from unittest.mock import mock_open
         def listener(host, port):

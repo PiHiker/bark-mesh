@@ -213,6 +213,20 @@ async def serve(broker):
     await asyncio.gather(*(listener.serve_forever() for listener in listeners))
 
 
+def local_listeners():
+    """Read IPv4 listeners in this network namespace without opening a connection."""
+    bound = set()
+    with open("/proc/net/tcp") as table:
+        next(table)
+        for row in table:
+            fields = row.split()
+            if fields[3] == "0A":  # TCP_LISTEN
+                address, port = fields[1].split(":")
+                ip = socket.inet_ntoa(int(address, 16).to_bytes(4, sys.byteorder))
+                bound.add((ip, int(port, 16)))
+    return bound
+
+
 def check(broker):
     if broker:
         for service, target, port in listeners_for_network():
@@ -221,12 +235,9 @@ def check(broker):
     else:
         for service, target, port in listeners_for_network():
             checked_host(target)
-        # Do not initiate remote connections from health checks.
-        with open("/proc/net/tcp") as table:
-            bound = {row.split()[1] for row in list(table)[1:] if row.split()[3] == "0A"}
+        bound = local_listeners()
         for service, target, port in listeners_for_network():
-            addr = socket.inet_aton(LOOP[target])[::-1].hex().upper()
-            if addr+f":{port:04X}" not in bound:
+            if (LOOP[target], port) not in bound:
                 raise RuntimeError("Local Tor listener unavailable")
 
 
