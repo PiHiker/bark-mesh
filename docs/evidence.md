@@ -2,11 +2,28 @@
 
 BarkMesh tests whether a Bitcoin wallet can stay on a device with no Internet route while a paired gateway relays the calls needed for Ark payments. The wallet still needs a working two-way radio path, a reachable gateway and upstream services. The gateway can read relayed data. The [protocol](../PROTOCOL.md) describes what each participant sees.
 
-## Review without a wallet
+## Mainnet results on stock radios
 
-1. Run `make check` with Python 3.13 and SQLite. Then follow the [simulated 10 sat payment](setup.md#verify-your-first-simulated-payment). Both balances should reconcile. No radios, funds or network access are needed.
-2. Inspect the [debit journal](../app/engine.py), [recovery tests](../test/test_recovery.py) and [security boundaries](../SECURITY.md). A lost radio acknowledgement must never authorize a second wallet payment.
-3. Follow the [full offline test instructions](testing.md#tests) for a simulated serial link and the actual TLS helper. The initial dependency installation may need Internet access. These tests do not establish field reliability.
+We initialized a fresh wallet through the radio gateway, received 21 sats and sent them back. The gateway ran without a wallet. After that first round trip, we measured eight separate Ark payments using the Short Turbo preset on nearby radios with stock Meshtastic 2.8.3 Alpha firmware.
+
+**Four sends took 6.1–24.5 seconds** from approval to a debit in the sending wallet. We also verified four incoming payments. Each row below pairs a send and a separate receive under the same setup. A dash means that timer was not used.
+
+| Setup | Send to local debit | Inbox check to credit | Gateway alert to credit |
+| --- | ---: | ---: | ---: |
+| Initial | 24.5 s | 51 s | — |
+| Reused session | 15.6 s | 19 s | — |
+| Mailbox watch | 15.4 s | — | ≈20 s |
+| Shared proof data | 6.1 s | — | ≈6 s |
+
+These are individual observations. The send timer measures only the local debit. It cannot tell us when the recipient received the funds. The receive timers exclude the wait for a check or alert. The last run changed both proof reuse and the gateway’s acknowledgement window, so the data cannot isolate their individual effects.
+
+[Raw measurements and retries](results/short-turbo-mainnet.csv) · [Earlier Medium Fast runs](results/mainnet-timing.csv) · [Recalculate the results](#recalculate-from-the-repository)
+
+## Try it without a wallet
+
+1. Run `make check` with Python 3.13 and SQLite. Then follow the [simulated 10 sat payment](setup.md#verify-your-first-simulated-payment). Look for **Verified**, with 1,010 sats on A and 990 on B. No radios, funds or network access are needed.
+2. Inspect the [debit journal](../app/engine.py), [submission tests](../test/test_send_boundary.py) and [security boundaries](../SECURITY.md). A lost radio acknowledgement must never authorize a second wallet payment.
+3. Follow the [full offline test instructions](testing.md#tests) for a simulated serial link and the actual TLS helper. The initial dependency installation may need Internet access. For the next experiments, see the [roadmap](../ROADMAP.md).
 
 ## Evidence by question
 
@@ -15,7 +32,6 @@ BarkMesh tests whether a Bitcoin wallet can stay on a device with no Internet ro
 | Can Station A start with only a radio route? | [One fresh Mainnet wallet](results/history.md#mainnet-wallet-initialization-over-two-radios) initialized in 98.4 seconds after pairing. A received and returned 21 sats. The return recovered from a USB interruption. | An empty-wallet scan does not measure recovery of a used wallet. The owner recorded this outcome. It has no independent replication here. |
 | How long did peer payments take? | [18 paired Signet transfers](results/payments.csv) from offer to verification by both stations. Median 37 s on Medium Fast (14) and 112.5 s on Long Fast (4). | Close-range tests with different acknowledgement settings. [Four later trials](results/renewal-payments.csv) included 61 s and 67 s returns. |
 | Can a wallet receive promptly after a wakeup? | In [four Short Turbo Signet observations](results/signet-2026-12-22.csv), Ark took 5.353 s from wake to credit and 7.901 s from send submission to local debit. Lightning took about 28 s and 51 s on its own settlement clocks. | One observation per direction and rail. Receive timing omits the wait before wakeup. Sender timing does not measure remote collection. |
-| How fast were the [eight Short Turbo Mainnet payments](results/short-turbo-mainnet.csv)? | Four sends took **24.5, 15.6, 15.4 and 6.1 s** from confirmation to local debit. Two receives took **51 and 19 s** from inbox check to credit. Two more took **about 20 and 6 s** from gateway alert to credit. | One payment per direction per setup. The receive timers exclude any wait before the check or alert. Cache state and acknowledgement settings changed. |
 | Can B relay without its own wallet? | In a [Signet test with Tor stream isolation](results/README.md#signet-with-separate-tor-streams), A verified a credit 26.38 s after requesting funds and recorded a separate debit 6.17 s after confirmation. | The receive included a manual check. We observed distinct local connections. Tor circuit IDs and the recipient’s return credit were unverified. |
 | What happens with larger proofs? | [Two Medium Fast Mainnet observations](results/mainnet-timing.csv) took 458 s from inbox check to credit and 362 s from submission to local debit. | Different payloads and settings. A fast Signet sample cannot predict Mainnet latency. |
 | Does the gateway try a backup Tor proxy? | [23 of 24 Signet connection checks](results/README.md#when-the-first-tor-proxy-is-unavailable) completed TLS through the backup. One chain connection failed. | We injected the first connection error and used a live backup. No payment was in flight. |
