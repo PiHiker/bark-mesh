@@ -39,6 +39,7 @@ def radio_profile_ok(stations):
     sizes = set()
     for station in stations:
         env = station["environment"]
+        routes.relay_only_enabled(env)
         if env.get("BM_AUTO_RENEW_SIGNET", "0") not in ("0", "1"):
             raise ValueError("BM_AUTO_RENEW_SIGNET must be 0 or 1")
         proofcpu.validate(env.get("BM_CPU", "auto"))
@@ -184,7 +185,7 @@ def main():
         return False
     print("Network", chain)
     ok = check("Distinct station IDs and peer fingerprints", lambda: pair_ok(stations))
-    ok &= check("Matching BM_FRAME_BYTES, BM_LARGE_RPC and BM_PROOF_CACHE with valid ACK and Signet renewal settings",
+    ok &= check("Matching BM_FRAME_BYTES, BM_LARGE_RPC and BM_PROOF_CACHE with valid ACK, relay-only and Signet renewal settings",
                 lambda: radio_profile_ok(stations))
     ok &= check("Matching network, egress and Tor isolation on all active routes", lambda: routes_match(config))
     ok &= check("Two serial devices present", lambda: devices_ok(stations))

@@ -113,7 +113,13 @@ services:
     depends_on:
       route-b: {condition: service_healthy}
     devices: ["${RADIO_B:-/dev/radio-b}:/dev/radio:rw"]
-    environment: {<<: *settings, SIDE: b, OWN: "${NODE_B:-}", PEER: "${NODE_A:-}", PIN: "${PIN_A:-}"}
+    environment:
+      <<: *settings
+      SIDE: b
+      OWN: "${NODE_B:-}"
+      PEER: "${NODE_A:-}"
+      PIN: "${PIN_A:-}"
+      BM_RELAY_ONLY: "${BM_RELAY_ONLY-0}"
     volumes: ["./data/b/state:/state", "./data/b/report:/report", "./data/transport/b:/transport:ro"]
   dashboard:
     <<: *limits

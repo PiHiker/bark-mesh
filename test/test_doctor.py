@@ -12,6 +12,24 @@ from test_gateway import BINARY
 
 
 class DoctorTests(unittest.TestCase):
+    def test_only_gateway_b_can_run_without_a_wallet(self):
+        import station
+        a = dict(SIDE="a", LINK_MODE="hybrid")
+        b = dict(SIDE="b", LINK_MODE="hybrid", BM_RELAY_ONLY="1")
+        def valid(env):
+            return doctor.radio_profile_ok([{"environment": a}, {"environment": env}])
+        self.assertTrue(valid(b))
+        self.assertTrue(valid(dict(b, LINK_MODE="direct", BM_RELAY_ONLY="0")))
+        self.assertTrue(station.relay_only_enabled(b))
+        self.assertFalse(station.relay_only_enabled(a))
+        for override in ({"SIDE": "a"}, {"LINK_MODE": "direct"},
+                         *({"BM_RELAY_ONLY": v} for v in ("", "true", "yes", "2"))):
+            env = {**b, **override}
+            with self.subTest(override=override), self.assertRaises(ValueError):
+                valid(env)
+            with patch.dict("os.environ", env), self.assertRaisesRegex(ValueError, "RELAY_ONLY|Relay-only"):
+                station.run()
+
     def test_auto_lightning_requires_paired_signet_gateway(self):
         env = dict(BM_LIGHTNING="1",BM_LIGHTNING_AUTO="1",LINK_MODE="hybrid")
         a = {"environment":env}

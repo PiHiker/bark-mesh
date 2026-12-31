@@ -20,6 +20,15 @@ MAILBOX_PORT = 7443
 ISOLATION = {service: secrets.token_hex(16).encode() for service in (*LOOP, "inbox")}
 
 
+def relay_only_enabled(env):
+    flag = env.get("BM_RELAY_ONLY", "0")
+    if flag not in ("0", "1"):
+        raise ValueError("BM_RELAY_ONLY must be 0 or 1")
+    if flag == "1" and (env.get("LINK_MODE") != "hybrid" or env.get("SIDE") != "b"):
+        raise ValueError("Relay-only requires Station B in Gateway mode")
+    return flag == "1"
+
+
 def isolate():
     flag = os.getenv("BM_TOR_ISOLATE", "0")
     if flag not in ("0", "1") or (flag == "1" and egress() != "tor"):
