@@ -118,7 +118,7 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 ### Get free Signet sats
 
-Signet is a Bitcoin test network, and its coins have no monetary value. The offline demo needs none. For a real radio pair on Signet, get test sats from **[arkfaucet.com](https://arkfaucet.com/)**.
+Signet is a Bitcoin test network, and its coins have no monetary value. The offline demo needs none. For a real radio pair on Signet, get test sats from **[arkfaucet.com](https://arkfaucet.com/)**, a free faucet run by the BarkMesh maintainer.
 
 1. On Station A, open **Ark ↗** and select **Receive address**, or run `./bm a receive-address`. Copy the fresh `tark1…` address.
 2. At [arkfaucet.com](https://arkfaucet.com/), choose **Ark**, pick 500, 1,000 or 1,500 sats and paste the address.
