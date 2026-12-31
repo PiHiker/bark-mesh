@@ -1,24 +1,40 @@
 # Security and privacy
 
-BarkMesh is experimental. Start with Signet. [Mainnet testing](docs/results/history.md#mainnet-wallet-initialization-over-two-radios) includes wallet initialization through a radio gateway. Mainnet renewal remains unverified. Keep an independent recovery plan and separate backups under your control.
+**BarkMesh is experimental. Start with [the offline preview](docs/setup.md), then use Signet.** The [Mainnet bench test](docs/results/history.md#mainnet-wallet-initialization-over-two-radios) demonstrated a payment and return. Mainnet renewal remains unverified. Keep independent backups and a recovery plan under your control.
 
 ## Report a concern privately
 
-For a possible security issue, use GitHub's **Security → Report a vulnerability** if available. Otherwise, arrange a private channel with a repository maintainer before sharing details. Keep sensitive findings out of issues, pull requests and chat transcripts.
+**Keep vulnerability details out of issues, pull requests, discussions and public chat.** If GitHub offers **Security → Report a vulnerability**, follow [GitHub’s private reporting steps](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/report-privately). Otherwise, use an existing private channel with a maintainer. If you have none, ask [the maintainer](https://github.com/PiHiker) for a private contact method. Share no details of the finding until you have one.
 
-Include the affected version, what you expected, what happened and the impact. Prefer a minimal example using the offline preview and invented data. Never send wallet backups, secrets or a live dashboard link.
+Include the affected commit or version, the mode (Gateway or Mesh), what you expected, what happened and the possible impact. If you can reproduce it safely, use the offline preview with invented data. Do not test on someone else's station, send funds or repeat a payment to produce a report.
 
 ## Before sharing a report
 
-- Omit wallet addresses, transaction and movement IDs, recovery words, private keys, pairing codes, session cookies, certificates and pins.
-- Omit radio node numbers, serial paths, location, hostnames, network addresses and proxy configuration. Use Station A and Station B as labels.
-- Keep `.env`, `data/`, local reports, logs, screenshots and packet captures private. A rendered Compose configuration can include local values. Use a short redacted description.
-- If information has already been shared, limit further access and contact the operator privately. Removing a file from the latest commit leaves earlier copies in history.
+| Safe to include | Keep private |
+| --- | --- |
+| Station A and Station B, firmware build, preset and aggregate retry counts | Radio names, node numbers, serial paths, device fingerprints, coordinates and exact locations |
+| Simulated amounts and elapsed durations | Real addresses, invoices, transaction or movement IDs, balances, payment times and QR codes |
+| A short description with invented values | Recovery words, keys, wallet backups, certificates, pins, pairing codes, review tickets and session cookies |
+| Software versions and the name of a setting | Actual configuration, hostnames, IP addresses, proxy details, live links, logs, packet captures and screenshots |
+
+Never attach `.env`, `data/`, local reports or rendered Compose output. Even a private report should contain only the minimum redacted information needed to investigate.
+
+## If sensitive data was shared
+
+1. Limit access and tell the operator privately. Revoke or rotate any exposed access credentials. If wallet recovery material was exposed, follow your independent wallet recovery plan immediately.
+2. Identify where copies may remain, including commits, attachments, build logs and artifacts. Deleting the latest copy leaves earlier revisions accessible. Coordinate cleanup with the maintainer using [GitHub's removal guidance](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+3. Preserve the original payment journal privately. Do not delete wallet state or share secret material to prove an exposure.
 
 ## Deployment boundaries
 
-The dashboard controls both stations. Even a locked monitor can display balances and activity. Keep the dashboard on loopback. Use [the preview](docs/setup.md) for demonstrations.
+- **Wallet and host.** Station A signs locally. In the single-host setup, the host administrator controls both stations. Keep the dashboard on loopback. An unlocked session can control both wallets, and even the locked monitor can show balances and activity. Use simulated data for demonstrations.
+- **Radio.** Both modes require pinned peers, Meshtastic PKI and mutually authenticated hybrid TLS 1.3. Hybrid key agreement protects the radio session. It does not change Bitcoin signatures. Radio headers can reveal node numbers. Review location sharing, NodeInfo and MQTT before transmitting.
+- **Gateway.** Station B terminates the encrypted link and can read, delay or withhold relayed requests. During initialization, the gateway and chain service can see script hashes. Tor is the default upstream route. It cannot hide relayed requests from B or local radio traffic from observers. See [privacy and scope](docs/privacy.md#privacy-and-scope).
 
-Both modes require mutually authenticated hybrid TLS over radio. Station B can read the Ark and chain requests it relays. During initialization the gateway and chain service see script hashes and may correlate the queries. A signs with its own wallet. Tor is the default upstream route and does not conceal local radio activity. See [privacy and scope](docs/privacy.md#privacy-and-scope).
+## If a payment or renewal is uncertain
 
-If an actual payment or renewal times out, keep the original state and verify its outcome before taking further action. A radio receipt alone cannot establish settlement. See [payment recovery](docs/payments.md#request-a-payment-from-the-mesh-only-station) and [renewal checks](docs/renewal.md#renew-expiring-funds).
+**Do not resend or begin another renewal.** A radio acknowledgement confirms transport progress only. Keep the original wallet and journal, restore connectivity and reconcile the original operation. An empty history alone cannot rule out later settlement.
+
+- [Peer requests](docs/payments.md#request-a-payment-from-the-mesh-only-station) and [external Ark payments](docs/payments.md#if-a-mainnet-external-send-is-uncertain)
+- [Bitcoin and Lightning debit recovery](docs/debit-recovery.md#check-the-existing-payment)
+- [Renewal and expiry checks](docs/renewal.md#manual-renewal-and-recovery)
