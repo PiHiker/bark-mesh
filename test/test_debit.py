@@ -293,6 +293,27 @@ class DebitTests(TestCase):
             self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "confirmed")
         self.assert_late_once()
 
+    def test_unrelated_confirmed_spend_cannot_hide_late_bitcoin(self):
+        self.refused("bitcoin")
+        self.when += 601
+        self.approve("bitcoin")
+        other = transaction(420, marker=2, program=b"x"*32)
+        self.c.transactions.append(transaction())
+        for ambiguous in (dict(other, confirmation=None), dict(other, txid="ab"*31+"01"),
+                          transaction(420, marker=3), transaction(marker=4)):
+            self.c.transactions[2:] = [ambiguous]
+            self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "abandoned")
+        self.c.transactions[2:] = [other]
+        self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "confirmed")
+        self.assert_late_once()
+
+    def test_unrelated_confirmed_spend_keeps_open_attempt_locked(self):
+        self.refused("bitcoin")
+        self.c.transactions.extend([transaction(), transaction(420, marker=2, program=b"x"*32)])
+        self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "uncertain")
+        self.assertTrue(self.e.renewal.busy())
+        self.assertEqual(self.sent, 1)
+
     def test_cleared_and_open_attempt_cannot_share_one_transaction(self):
         self.refused("bitcoin")
         self.when += 601

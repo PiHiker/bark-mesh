@@ -112,15 +112,19 @@ def matching_tx(row, prior, current):
                 return None
             continue
         fee = tx.get("onchain_fee_sat")
-        if (match or not confirmed(tx) or tx.get("is_cpfp") is not False
-                or type(fee) is not int or fee < 0 or change != -row["sats"]-fee):
+        if (not confirmed(tx) or tx.get("is_cpfp") is not False
+                or type(fee) is not int or fee < 0):
             return None
         try:
-            scripts = [s for n, s in outputs(tx) if n == row["sats"]
-                       and hashlib.sha256(s).digest() == row["digest"]]
+            amounts = [n for n, script in outputs(tx)
+                       if hashlib.sha256(script).digest() == row["digest"]]
         except ValueError:
             return None
-        if len(scripts) != 1:
+        # A later unrelated spend must not hide a late confirmation. Only a
+        # cleared attempt can ignore it. Never weaken an active spending lock.
+        if not amounts and row["state"] == "abandoned":
+            continue
+        if match or amounts != [row["sats"]] or change != -row["sats"]-fee:
             return None
         match = key
     return match

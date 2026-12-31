@@ -34,7 +34,7 @@ The last command syncs and rechecks the original evidence. It requires one unbou
 
 **Tracking cleared** records the operator decision locally. It does not assert that the payment failed, cancel a transfer or authorize a retry. The original Lightning invoice stays blocked. Check the wallet and renewal status again before any new activity.
 
-After clearing, use the same checks above to look for a late payment. A unique confirmed native Bitcoin transaction, a matching successful offboard or a paid Lightning hash corrects the local status and logs **Payment found after clearing**. Manual Lightning checks rotate through one cleared invoice per check. Automatic checks add no polling for cleared payments. An ambiguous match stays unresolved. These checks never resubmit a debit or restore a cleared lock.
+After clearing, use the same checks above to look for a late payment. A unique confirmed native Bitcoin transaction, a matching successful offboard or a paid Lightning hash corrects the local status and logs **Payment found after clearing**. Manual Lightning checks rotate through one cleared invoice per check. Automatic checks add no polling for cleared payments. After manual clearing, a later confirmed Bitcoin spend to a different script can be excluded from matching. An open attempt still requires strict reconciliation. An ambiguous match stays unresolved. These checks never resubmit a debit or restore a cleared lock.
 
 An older journal without pre-send evidence, a linked transaction or a conflicting history can still require manual investigation. Preserve the original data. Do not edit the database or reset the wallet to remove a lock. The dashboard cannot issue or approve a recovery ticket.
 
