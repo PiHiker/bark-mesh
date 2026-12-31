@@ -114,6 +114,22 @@ class RouteTest(unittest.IsolatedAsyncioTestCase):
         with patch.object(asyncio, "open_connection", side_effect=[OSError(), (reader, writer)]):
             self.assertEqual(await routes.through_tor("chain", [("a", 1), ("b", 2)]), (reader, writer))
 
+    def test_station_b_must_see_listeners_in_its_own_namespace(self):
+        from unittest.mock import mock_open
+        def listener(host, port):
+            addr = socket.inet_aton(routes.LOOP[host])[::-1].hex().upper()
+            return f"0: {addr}:{port:04X} remote 0A\n"
+        with patch.dict(os.environ, BM_NETWORK="signet", BM_EGRESS="tor", BM_TOR_ISOLATE="1"), \
+                patch.object(routes, "checked_host"), patch.object(socket, "create_connection") as connect:
+            regular = "header\n" + "".join(listener(host, 443) for host in routes.LOOP)
+            for missing in ("header\n", regular):
+                with patch("builtins.open", mock_open(read_data=missing)), \
+                        self.assertRaisesRegex(RuntimeError, "listener unavailable"):
+                    routes.check(broker=False)
+            with patch("builtins.open", mock_open(read_data=regular + listener("ark", 7443))):
+                routes.check(broker=False)
+            connect.assert_not_called()
+
     def test_private_numeric_only(self):
         for value in ("", "proxy.invalid:9050", "127.0.0.1:9050", "1.1.1.1:9050", "bad"):
             with self.assertRaises(ValueError):

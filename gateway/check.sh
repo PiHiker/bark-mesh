@@ -26,10 +26,13 @@ if os.environ.get("SIDE") != side or os.environ.get("LINK_MODE") != "hybrid":
     sys.exit("Unexpected station profile")
 if {name for _, name in socket.if_nameindex()} != {"lo"}:
     sys.exit("Unexpected network interface on station")
-from routes import checked_host, network, egress
+from routes import check, network, egress
 if side == "b":
-    checked_host("ark")
-    checked_host("chain")
+    # A healthy replacement route-b can be in a different network namespace.
+    try:
+        check(broker=False)
+    except (OSError, RuntimeError, ValueError):
+        sys.exit("B cannot see its local listeners. Check route-b and Station B together.")
 print(network(), "configured gateway route", egress())
 with open("/report/link.json") as f:
     report = json.load(f)

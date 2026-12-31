@@ -93,6 +93,8 @@ The **pending debits** count covers the entire journal, even when recent activit
 
 To time a round trip, run `./bm a probe` once and look for **Round trip verified** in the radio log. The elapsed time includes station processing and radio retries. The peer limits probe replies to one every 15 seconds. A probe checks the link between stations and makes no Ark request.
 
+After restarting or replacing the routing services, run `./bm verify` again. It checks the listeners from inside B as well as inside `route-b`. A replacement route can be healthy while B still uses an old network namespace. If B cannot see the listeners, pause new payments. Preserve the journals and check unresolved activity before recreating the affected services together. Verify the link again before resuming.
+
 `./bm verify` checks local isolation, configured routing and link freshness. It cannot confirm a Tor exit or prove a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
 
 **Payment timing.** After both histories agree, Chat and the expanded monitor entry show elapsed seconds from the payer submitting to Bark until both stations recorded verification. This includes any recovery delay. Pairing, negotiating an address and waiting for approval happen before this timer starts. The demo uses one host clock. Clock differences between separate hosts can skew the result. Simulations and older transfers without a start time omit the measurement.
