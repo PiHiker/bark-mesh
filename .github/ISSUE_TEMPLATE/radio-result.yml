@@ -4,7 +4,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Omit locations, dates and times of transfers, node IDs, serial numbers, addresses, packet contents, logs and screenshots.
+        Omit locations, dates and times of transfers, radio names, node IDs, serial numbers, addresses, packet contents, logs and screenshots.
   - type: dropdown
     id: scope
     attributes:
@@ -18,13 +18,13 @@ body:
   - type: input
     id: pair
     attributes:
-      label: Software version, radio model, firmware and modem preset
+      label: BarkMesh version, firmware build and modem preset
     validations:
       required: true
   - type: input
     id: tuning
     attributes:
-      label: Frame bytes, ACK window for each station, hop limit and approximate distance band
+      label: Frame bytes, ACK window for each station and hop limit
     validations:
       required: true
   - type: textarea

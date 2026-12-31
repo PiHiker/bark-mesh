@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
-  - name: Report a security concern privately
+  - name: How to report a concern privately
     url: https://github.com/PiHiker/bark-mesh/blob/HEAD/SECURITY.md
-    about: Read the private reporting instructions before sharing details.
+    about: Read SECURITY.md first. Keep vulnerability details out of issue forms.
