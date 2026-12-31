@@ -82,8 +82,10 @@ The preview gives both stations simulated wallets. For hardware, start with [the
 | Understand the radio link | [Compression](docs/compression.md) · [Radio tuning](docs/radio-tuning.md) · [Implementation](docs/implementation.md) |
 | Review or contribute | [Evidence and limits](docs/evidence.md) · [Offline tests](docs/testing.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
 
-## Project
+## Acknowledgments
 
-BarkMesh is an independent community project. It works with the [Bark](https://gitlab.com/ark-bitcoin/bark) wallet by Second and runs over [Meshtastic](https://meshtastic.org) radios. It is not affiliated with, sponsored by or endorsed by Second, Bark Technologies, Inc. or the Meshtastic project. All product names and trademarks belong to their owners.
+Thank you to the [Second](https://second.tech/) team for building the [Bark wallet](https://gitlab.com/ark-bitcoin/bark) and its tools for Ark payments, and to the [Meshtastic](https://meshtastic.org/) team and community for the open-source firmware that carries those payments over LoRa.
+
+BarkMesh is an independent community project. It is not affiliated with, sponsored by or endorsed by Second, Bark Technologies, Inc. or the Meshtastic project. All product names and trademarks belong to their owners.
 
 [MIT license](LICENSE)
