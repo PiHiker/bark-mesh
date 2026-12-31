@@ -104,8 +104,18 @@ The preview gives both stations simulated wallets. For hardware, start with [the
 
 ## Acknowledgments
 
-Thank you to the [Second](https://second.tech/) team for building the [Bark wallet](https://gitlab.com/ark-bitcoin/bark) and its tools for Ark payments, and to the [Meshtastic](https://meshtastic.org/) team and community for the open-source firmware that carries those payments over LoRa.
+Thank you to the projects that make BarkMesh possible:
 
-BarkMesh is an independent community project. It is not affiliated with, sponsored by or endorsed by Second, Bark Technologies, Inc. or the Meshtastic project. All product names and trademarks belong to their owners.
+- [Second](https://second.tech/) for the [Bark wallet](https://gitlab.com/ark-bitcoin/bark) and its Ark tools, and Burak for first proposing the Ark protocol.
+- [Meshtastic](https://meshtastic.org/) and its community for the open-source radio firmware.
+- [The Tor Project](https://www.torproject.org/) for the network our gateway uses by default.
+- [Go](https://go.dev/) for the TLS library behind our hybrid post-quantum key exchange.
+- [jsQR](https://github.com/cozmo/jsQR), [uqr](https://github.com/unjs/uqr) and [Project Nayuki](https://www.nayuki.io/) for the QR code tools in the dashboard.
+
+Our message packing draws on [SCHC header compression](https://www.rfc-editor.org/rfc/rfc8724.html) and the [Bech32](https://github.com/bitcoin/bips/blob/master/bip-0173.mediawiki) alphabet by Pieter Wuille and Greg Maxwell.
+
+**Related work:** [BTC Mesh](https://github.com/eddieoz/btcmesh) and [Meshtastic Bitcoin Core Bridge](https://github.com/BTCtoolshed/MeshtasticBitcoinCore_Bridge) broadcast Bitcoin transactions over Meshtastic. [LOS Mesh](https://github.com/jvxis/brln-os-light/blob/master/docs/LOS_MESH.md) explores Lightning payments over mesh. These are independent projects with different designs.
+
+BarkMesh is an independent community project. It is not affiliated with, sponsored by or endorsed by Second, Bark Technologies, Inc., the Meshtastic project or The Tor Project. All product names and trademarks belong to their owners.
 
 [MIT license](LICENSE)
