@@ -46,11 +46,23 @@ def history_digest(ids):
     return hashlib.sha256(json.dumps(sorted(ids), separators=(",", ":")).encode()).digest()
 
 
-def prior_txids(row):
-    raw = row["prior_txs"]
+def unpack_ids(raw):
     if not isinstance(raw, bytes) or len(raw) % 32:
         raise ValueError("Missing Bitcoin history snapshot")
-    return {raw[i:i+32].hex() for i in range(0, len(raw), 32)}
+    ids = {raw[i:i+32].hex() for i in range(0, len(raw), 32)}
+    if len(ids) * 32 != len(raw):
+        raise ValueError("Duplicate Bitcoin history entry")
+    return ids
+
+
+def prior_txids(row, current):
+    prior = unpack_ids(row["prior_txs"])
+    # A legacy snapshot has no evidence that any prior transaction could drop out.
+    raw = row["prior_unconfirmed"]
+    optional = unpack_ids(raw) if raw is not None else set()
+    if not optional <= prior or not prior - optional <= current.keys():
+        raise ValueError("Missing prior Bitcoin transactions")
+    return prior
 
 
 def matches(row, movement):
@@ -79,7 +91,7 @@ class Onchain:
         # Older rows lack evidence. Never infer a payment match from amount alone.
         columns = {col[1] for col in engine.db.execute("PRAGMA table_info(btc_payments)")}
         for name, kind in (("digest", "BLOB"), ("prior_id", "INTEGER"), ("movement", "INTEGER"),
-                           ("prior_txs", "BLOB"), ("prior_history", "BLOB")):
+                           ("prior_txs", "BLOB"), ("prior_unconfirmed", "BLOB"), ("prior_history", "BLOB")):
             if name not in columns:
                 engine.db.execute(f"ALTER TABLE btc_payments ADD COLUMN {name} {kind}")
         engine.db.execute("UPDATE btc_payments SET state='uncertain' WHERE state='sending'")
@@ -169,9 +181,14 @@ class Onchain:
             txs = chainproof.transactions(call)
             if len(unresolved) == 1:
                 row = unresolved[0]
-                txid = chainproof.matching_tx(row, prior_txids(row), txs)
+                try:
+                    prior = prior_txids(row, txs)
+                except ValueError:
+                    txid = None
+                else:
+                    txid = chainproof.matching_tx(row, prior, txs)
                 if txid and not db.execute("SELECT 1 FROM btc_payments WHERE txid=?", (txid,)).fetchone():
-                    db.execute("""UPDATE btc_payments SET state='confirmed',updated=?,txid=?,prior_txs=NULL
+                    db.execute("""UPDATE btc_payments SET state='confirmed',updated=?,txid=?,prior_txs=NULL,prior_unconfirmed=NULL
                         WHERE ticket=? AND state='uncertain'""", (self.e.now(), txid, row["ticket"]))
             for (txid,) in tracked:
                 if txid in txs and chainproof.confirmed(txs[txid]):
@@ -229,18 +246,22 @@ class Onchain:
         call = self.e.wallet.call
         movements = history(call) if source == "ark" else None
         prior = max(movements, default=0) if movements is not None else None
-        prior_txs = None
+        prior_txs = unconfirmed = None
         if source == "bitcoin":
-            prior_txs = b"".join(bytes.fromhex(k) for k in chainproof.transactions(call))
+            txs = chainproof.transactions(call)
+            prior_txs = b"".join(bytes.fromhex(k) for k in txs)
+            # Bark 0.9.3 explicitly reports null for unconfirmed transactions.
+            unconfirmed = b"".join(bytes.fromhex(k) for k, tx in txs.items()
+                                   if tx.get("confirmation", False) is None)
         if (any(r[k] != v for k, v in quote.items()) or self.e.now() >= r["expires"]
                 or not self.e.radio.ready()):
             raise ValueError("Fee, inputs or connection changed. Review again")
         ark = source == "ark"
         db = self.e.db
         db.execute("""INSERT INTO btc_payments (ticket,source,sats,state,updated,digest,prior_id,
-                        prior_txs,prior_history) VALUES (?,?,?,'sending',?,?,?,?,?)""",
+                        prior_txs,prior_unconfirmed,prior_history) VALUES (?,?,?,'sending',?,?,?,?,?,?)""",
                    (ticket, source, sats, self.e.now(), quote["digest"] if ark else chainproof.script_digest(dest),
-                    prior, prior_txs, history_digest(movements) if ark else None))
+                    prior, prior_txs, unconfirmed, history_digest(movements) if ark else None))
         self.e.publish_sending()
         try:
             result = self.e.wallet.call("wallet/send-onchain" if ark else "onchain/send",
@@ -257,6 +278,6 @@ class Onchain:
             raise RuntimeError("Submission uncertain. Check Bark before spending again") from None
         finally:
             self.e.wallet.report_due = 0
-        db.execute("""UPDATE btc_payments SET state='submitted',txid=?,movement=?,updated=?,prior_txs=NULL
+        db.execute("""UPDATE btc_payments SET state='submitted',txid=?,movement=?,updated=?,prior_txs=NULL,prior_unconfirmed=NULL
                       WHERE ticket=?""", (txid, ident, self.e.now(), ticket))
         return dict(network="signet", state="submitted", source=source, sats=sats)

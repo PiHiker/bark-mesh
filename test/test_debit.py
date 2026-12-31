@@ -11,8 +11,8 @@ from renewal import Renewal
 from station import command, demo_command
 
 
-def transaction(n=500, marker=1, witness=True):
-    script = b"\x51\x20" + bytes(32)
+def transaction(n=500, marker=1, witness=True, program=bytes(32)):
+    script = b"\x51\x20" + program
     version = bytes.fromhex("02000000")
     body = (b"\x01" + bytes([marker])*32 + bytes(4) + b"\x00" + bytes(4)
             + b"\x01" + n.to_bytes(8, "little") + bytes([len(script)]) + script)
@@ -25,11 +25,13 @@ def transaction(n=500, marker=1, witness=True):
 
 @patch.dict(os.environ, BM_NETWORK="signet", BM_EGRESS="tor", BM_ONCHAIN="1", BM_LIGHTNING="1", SIDE="a")
 class DebitTests(TestCase):
-    def refused(self, kind):
+    def refused(self, kind, *, prior=()):
         lightning = kind == "lightning"
         c = ln.LightningTests() if lightning else btc.ChainTests()
         c.setUp()
         self.addCleanup(c.doCleanups)
+        if prior:
+            c.transactions.extend(prior)
         self.c = c
         self.sent = 0
         self.calls = []
@@ -104,6 +106,48 @@ class DebitTests(TestCase):
                 self.approve("bitcoin")
             self.assertEqual(self.e.pending_debits(), 1)
         self.assertEqual(self.sent, 1)
+
+    def test_unrelated_confirmed_deposit_after_refusal(self):
+        self.refused("bitcoin")
+        self.when += 601
+        deposit = dict(transaction(400, program=b"x"*32), balance_change_sat=400)
+        deposit.pop("onchain_fee_sat")  # Unknown foreign inputs.
+        for change in (dict(confirmation=None), dict(balance_change_sat=True),
+                       dict(balance_change_sat=0), dict(balance_change_sat=401),
+                       dict(txid="ff"*32), dict(is_cpfp=True), dict(onchain_fee_sat=-1)):
+            self.c.transactions[1:] = [dict(deposit, **change)]
+            with self.assertRaises(ValueError):
+                self.approve("bitcoin")
+        self.c.transactions[1:] = [dict(transaction(), balance_change_sat=100)]
+        with self.assertRaises(ValueError):  # Positive net, but pays the reviewed script.
+            self.approve("bitcoin")
+        self.c.transactions[1:] = [deposit]
+        self.assertEqual(self.approve("bitcoin")["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.sent, 1)
+
+    def test_dropped_prior_unconfirmed_can_clear(self):
+        self.refused("bitcoin", prior=[dict(transaction(marker=4), confirmation=None)])
+        self.when += 601
+        self.c.transactions.pop()
+        self.assertIn("unconfirmed", command(self.e, ["debit-review", "bitcoin"])["warning"])
+        self.assertEqual(self.approve("bitcoin")["state"], "abandoned")
+
+    def test_dropped_prior_unconfirmed_allows_exact_match(self):
+        self.refused("bitcoin", prior=[dict(transaction(marker=4), confirmation=None)])
+        self.c.transactions[-1] = transaction()
+        self.assertEqual(self.e.onchain.status(scan=True)["activity"][0]["state"], "confirmed")
+        self.assertEqual(self.sent, 1)
+
+    def test_missing_confirmed_legacy_and_malformed_snapshots_stay_locked(self):
+        self.refused("bitcoin", prior=[dict(transaction(marker=4), confirmation=None)])
+        self.when += 601
+        self.c.transactions.clear()
+        for raw in (None, b"", b"x", bytes(32)):
+            self.e.db.execute("UPDATE btc_payments SET prior_unconfirmed=?", (raw,))
+            with self.assertRaises(ValueError):
+                self.approve("bitcoin")
+            self.assertTrue(self.e.renewal.busy())
 
     def test_native_failed_before_history(self):
         self.refused("bitcoin")

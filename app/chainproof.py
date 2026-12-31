@@ -84,10 +84,23 @@ def outputs(tx):
     return result
 
 
+def unrelated_deposit(row, tx):
+    """Exclude a positive net change that also pays the reviewed destination."""
+    change = tx.get("balance_change_sat")
+    fee = tx.get("onchain_fee_sat", 0)
+    if (type(change) is not int or change <= 0 or not confirmed(tx)
+            or tx.get("is_cpfp") is not False or type(fee) is not int or fee < 0):
+        return False
+    try:
+        payments = outputs(tx)
+    except ValueError:
+        return False
+    return (change <= sum(amount for amount, _ in payments)
+            and all(hashlib.sha256(script).digest() != row["digest"] for _, script in payments))
+
+
 def matching_tx(row, prior, current):
     """Only a unique new confirmed payment with an exact wallet debit counts."""
-    if not prior.issubset(current):
-        return None
     match = None
     for key in current.keys() - prior:
         tx = current[key]
@@ -95,6 +108,8 @@ def matching_tx(row, prior, current):
         if type(change) is not int:
             return None
         if change >= 0:
+            if not unrelated_deposit(row, tx):
+                return None
             continue
         fee = tx.get("onchain_fee_sat")
         if (match or not confirmed(tx) or tx.get("is_cpfp") is not False

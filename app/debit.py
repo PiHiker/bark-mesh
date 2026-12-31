@@ -1,7 +1,7 @@
 """Operator-only review of an unbound send. Never submit or repeat a debit."""
 import secrets
 
-from chainproof import confirmed as mined, transactions
+from chainproof import confirmed as mined, transactions, unrelated_deposit
 from onchain import history, history_digest, prior_txids
 from routes import network
 
@@ -36,8 +36,11 @@ def review(e, kind):
     ticket = secrets.token_hex(16)
     deadline = e.now() + 300
     e.debit_review = (ticket, network(), kind, dict(row), deadline)
+    warning = "Verify unpaid independently. Clearing syncs the wallet and only releases local tracking."
+    if kind == "bitcoin" and row["prior_unconfirmed"]:
+        warning += " Earlier unconfirmed transactions may have disappeared. Check replacements before clearing."
     return dict(ticket=ticket, expires=deadline, network=network(), source=kind, sats=row["sats"],
-                updated=row["updated"], warning="Verify unpaid independently. Clearing syncs the wallet and only releases local tracking.")
+                updated=row["updated"], warning=warning)
 
 
 def verify_history(row, moves):
@@ -75,7 +78,9 @@ def abandon(e, ticket, *, confirmed=False):
     if kind == "bitcoin":
         call("onchain/sync", {})
         txs = transactions(call)
-        if prior_txids(row) != txs.keys() or any(not mined(t) for t in txs.values()):
+        prior = prior_txids(row, txs)
+        if (any(not mined(t) for t in txs.values())
+                or any(not unrelated_deposit(row, txs[k]) for k in txs.keys() - prior)):
             raise ValueError("Bitcoin history changed or has unconfirmed transactions")
     else:
         verify_history(row, history(call))
@@ -95,7 +100,7 @@ def abandon(e, ticket, *, confirmed=False):
         sql = """UPDATE lightning SET state='abandoned',updated=?
                  WHERE hash=? AND role='pay' AND state='uncertain'"""
     else:
-        sql = """UPDATE btc_payments SET state='abandoned',updated=?,prior_txs=NULL
+        sql = """UPDATE btc_payments SET state='abandoned',updated=?,prior_txs=NULL,prior_unconfirmed=NULL
                  WHERE ticket=? AND state='uncertain' AND txid IS NULL AND movement IS NULL"""
     if e.db.execute(sql, (e.now(), row["ref"])).rowcount != 1:
         raise ValueError("Attempt changed")
