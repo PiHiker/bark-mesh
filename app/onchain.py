@@ -126,9 +126,13 @@ class Onchain:
             return
         movements = history(self.e.wallet.call)
         attempts = Counter(r["digest"] for r in rows)
+        active = Counter(r["digest"] for r in rows if r["state"] != "abandoned")
         for row in rows:
-            # Never bind a movement to two attempts with identical inputs.
-            if row["movement"] is None and attempts[row["digest"]] > 1:
+            # The Ark digest binds exact inputs, amount, fee and destination.
+            # One completed spend consumes those inputs once. If a cleared
+            # attempt overlaps it, reconcile only the single open row.
+            duplicate = row["movement"] is None and attempts[row["digest"]] > 1
+            if duplicate and (row["state"] == "abandoned" or active[row["digest"]] != 1):
                 continue
             ids = [i for i, m in movements.items() if i > row["prior_id"] and matches(row, m)]
             if len(ids) != 1 or row["movement"] not in (None, ids[0]):
@@ -164,7 +168,7 @@ class Onchain:
                 state = "failed"
             else:
                 continue
-            if row["state"] == "abandoned" and state != "settled":
+            if (duplicate or row["state"] == "abandoned") and state != "settled":
                 continue
             db.execute("""UPDATE btc_payments SET state=?,movement=?,txid=?,updated=?
                           WHERE ticket=?""", (state, ident, txid, self.e.now(), row["ticket"]))

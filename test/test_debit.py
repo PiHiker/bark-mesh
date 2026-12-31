@@ -305,6 +305,26 @@ class DebitTests(TestCase):
         self.assertEqual({r["state"] for r in activity}, {"abandoned", "uncertain"})
         self.assertTrue(self.e.renewal.busy())
 
+    def test_only_one_exact_completed_offboard_can_resolve_overlapping_attempts(self):
+        self.refused("ark")
+        self.when += 601
+        self.approve("ark")
+        review = self.e.onchain.prepare("ark", btc.DEST, 500)
+        with self.assertRaisesRegex(RuntimeError, "uncertain"):
+            self.e.onchain.pay(review["ticket"])
+        for moves in ([self.c.movement(id=6, status="pending")],
+                      [self.c.movement(id=6, input_vtxos=["other"])],
+                      [self.c.movement(id=6), self.c.movement(id=7)]):
+            self.history[1:] = moves
+            self.e.onchain.status()
+            self.assertTrue(self.e.renewal.busy())
+        self.history[1:] = [self.c.movement(id=6, metadata=dict(offboard_txid="aa"*32))]
+        for _ in range(2):
+            activity = self.e.onchain.status()["activity"]
+            self.assertCountEqual([r["state"] for r in activity], ["settled", "abandoned"])
+            self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.sent, 2)
+
     def test_late_offboard_after_clearing(self):
         self.refused("ark")
         self.when += 601
