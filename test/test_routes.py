@@ -96,6 +96,25 @@ class RouteTest(unittest.IsolatedAsyncioTestCase):
         for _,w in peers[1:]:
             self.assertEqual(w.write.call_args_list[1].args[0],routes.isolation_request("inbox"))
 
+    async def test_bridge_closes_both_streams_even_after_reset_without_replay(self):
+        client = Mock(wait_closed=AsyncMock(side_effect=ConnectionResetError))
+        upstream = Mock(wait_closed=AsyncMock())
+        connect = AsyncMock(return_value=(Mock(), upstream))
+        with patch.object(routes, "pump", AsyncMock(side_effect=ConnectionResetError)):
+            await routes.bridge(Mock(), client, connect)
+        connect.assert_awaited_once()
+        for stream in (client, upstream):
+            stream.close.assert_called_once()
+            stream.wait_closed.assert_awaited_once()
+        client.transport.abort.assert_called_once()
+        upstream.transport.abort.assert_not_called()
+
+    async def test_bridge_closes_client_when_broker_is_down(self):
+        client = Mock(wait_closed=AsyncMock())
+        await routes.bridge(Mock(), client, AsyncMock(side_effect=ConnectionRefusedError))
+        client.close.assert_called_once()
+        client.wait_closed.assert_awaited_once()
+
     async def test_no_direct_fallback(self):
         servers = [("test-a", 9050), ("test-b", 9050)]
         with patch.object(asyncio, "open_connection", side_effect=OSError) as connect:

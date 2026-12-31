@@ -171,9 +171,16 @@ async def bridge(reader, writer, connect):
     except* (OSError, asyncio.IncompleteReadError):
         pass
     finally:
-        writer.close()
-        if upstream is not None:
-            upstream.close()
+        streams = (writer,) if upstream is None else (writer, upstream)
+        for stream in streams:
+            stream.close()
+        for stream in streams:
+            try:
+                async with asyncio.timeout(1):
+                    await stream.wait_closed()
+            except OSError:
+                # The other end may have reset, or stopped reading buffered data.
+                stream.transport.abort()
 
 
 def path(service):
