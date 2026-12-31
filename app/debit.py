@@ -1,8 +1,10 @@
 """Operator-only review of an unbound send. Never submit or repeat a debit."""
+import re
 import secrets
 
 from chainproof import confirmed as mined, transactions, unrelated_deposit
 from onchain import history, history_digest, prior_txids
+from renewal import movement_ids
 from routes import network
 
 
@@ -43,24 +45,41 @@ def review(e, kind):
                 updated=row["updated"], warning=warning)
 
 
+def unrelated_movement(move, meta):
+    change = move.get("effective_balance_sat")
+    if type(change) is not int or move.get("sent_to") != [] or move.get("exited_vtxos") != []:
+        return False
+    subsystem = move.get("subsystem")
+    if not isinstance(subsystem, dict) or subsystem.get("name") in ("bark.offboard", "bark.lightning_send"):
+        return False
+    if move["status"] in ("failed", "canceled"):
+        return (subsystem in ({"name": "bark.arkoor", "kind": "receive"},
+                              {"name": "bark.lightning_receive", "kind": "receive"})
+                and change == 0 and move.get("input_vtxos") == [] and move.get("output_vtxos") == [])
+    if subsystem == {"name": "bark.round", "kind": "refresh"}:
+        # Bark 0.9.3 records the fee as the entire net debit and adds the
+        # funding txid and replacement outputs on successful completion.
+        fee, intended = move.get("offchain_fee_sat"), move.get("intended_balance_sat")
+        old, new = movement_ids(move, "input_vtxos"), movement_ids(move, "output_vtxos")
+        funding = meta.get("funding_txid")
+        return (type(fee) is int and fee >= 0 and change == -fee
+                and type(intended) is int and intended == 0 and move.get("received_on") == []
+                and isinstance(funding, str) and re.fullmatch("[0-9a-f]{64}", funding) is not None
+                and old and new and len(set(old + new)) == len(old) + len(new))
+    return (change > 0 and move.get("input_vtxos") == []
+            and isinstance(move.get("received_on"), list) and bool(move["received_on"]))
+
+
 def verify_history(row, moves):
     prior = row["prior_id"]
     if (type(prior) is not int or history_digest(i for i in moves if i <= prior) != row["prior_history"]
             or any(m.get("status") not in ("failed", "successful", "canceled") for m in moves.values())):
         raise ValueError("Missing or pending Bark history")
-    # New positive receipts may arrive during review. Reject every other
-    # change, including failed or ambiguous movements, for normal reconciliation.
     for ident, move in moves.items():
-        if ((move.get("metadata") or {}).get("payment_hash") == row["ref"]
-                or (ident > prior and move.get("subsystem", {}).get("name") in
-                    ("bark.offboard", "bark.lightning_send"))):
+        meta = move.get("metadata", {})
+        if not isinstance(meta, dict) or meta.get("payment_hash") == row["ref"]:
             raise ValueError("A related payment exists. Check Bark")
-        if ident > prior and not (
-            move.get("status") == "successful" and move.get("sent_to") == []
-            and move.get("input_vtxos") == [] and move.get("exited_vtxos") == []
-            and type(move.get("effective_balance_sat")) is int and move["effective_balance_sat"] > 0
-            and isinstance(move.get("received_on"), list) and move["received_on"]
-        ):
+        if ident > prior and not unrelated_movement(move, meta):
             raise ValueError("Movement since review. Reconcile in Bark")
 
 

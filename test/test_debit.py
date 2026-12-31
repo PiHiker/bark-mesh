@@ -175,6 +175,46 @@ class DebitTests(TestCase):
         self.assertFalse(self.e.renewal.busy())
         self.assertEqual(self.sent, 1)
 
+    def test_unrelated_receipts_and_completed_refresh(self):
+        self.refused("ark")
+        self.when += 601
+        receipt = dict(id=6, subsystem=dict(name="bark.arkoor", kind="receive"),
+                       status="failed", sent_to=[], exited_vtxos=[], input_vtxos=[],
+                       output_vtxos=[], received_on=[], effective_balance_sat=0)
+        refresh = dict(receipt, id=7, subsystem=dict(name="bark.round", kind="refresh"),
+                       status="successful", input_vtxos=["old"], output_vtxos=["new"],
+                       metadata=dict(funding_txid="ab"*32), intended_balance_sat=0,
+                       offchain_fee_sat=2, effective_balance_sat=-2)
+        for bad in (dict(receipt, input_vtxos=["spent"]), dict(receipt, sent_to=["recipient"]),
+                    dict(receipt, output_vtxos=["new"]), dict(receipt, effective_balance_sat=False),
+                    dict(receipt, exited_vtxos=["exit"]), dict(receipt, status="pending"),
+                    dict(receipt, subsystem=dict(name="bark.arkoor", kind="send")),
+                    dict(refresh, output_vtxos=["old"]), dict(refresh, metadata={}),
+                    dict(refresh, effective_balance_sat=-3), dict(refresh, offchain_fee_sat=True),
+                    dict(refresh, received_on=["other"]), dict(refresh, intended_balance_sat=-1)):
+            self.history[1:] = [bad]
+            with self.assertRaises(ValueError):
+                self.approve("ark")
+            self.assertTrue(self.e.renewal.busy())
+        self.history[1:] = [receipt, refresh, dict(receipt, id=8, status="canceled"),
+                            dict(receipt, id=9, status="successful", effective_balance_sat=2,
+                                 received_on=["address"], output_vtxos=["credit"])]
+        self.assertEqual(self.approve("ark")["state"], "abandoned")
+        self.assertFalse(self.e.renewal.busy())
+        self.assertEqual(self.sent, 1)
+
+    def test_failed_receive_with_same_hash_is_related(self):
+        self.refused("lightning")
+        self.when += 2*365*86400
+        self.history.append(dict(id=6, status="failed", sent_to=[], exited_vtxos=[],
+            subsystem=dict(name="bark.lightning_receive", kind="receive"),
+            input_vtxos=[], output_vtxos=[], effective_balance_sat=0,
+            metadata=dict(payment_hash=ln.KEY)))
+        with self.assertRaises(ValueError):
+            self.approve("lightning")
+        self.history[-1]["metadata"] = {}
+        self.assertEqual(self.approve("lightning")["state"], "abandoned")
+
     def test_strict_ticket_and_fresh_checks(self):
         self.refused("ark")
         self.when += 601
