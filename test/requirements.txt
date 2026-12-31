@@ -1,3 +1,5 @@
-# Offline suite, CPython 3.13 on Linux x86-64. Runtime images use Debian protobuf.
+# Offline suite, CPython 3.13 on Linux x86-64 and ARM64 (aarch64). Runtime images use Debian protobuf.
 -r ../gateway/requirements.txt
-protobuf==7.37.1 --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417
+protobuf==7.37.1 \
+    --hash=sha256:bd78ca54d30a0569dafd4230d20891906145c06a98343e83bf71b186fca81417 \
+    --hash=sha256:c494ba8431716cae99d878cf5c7bacb778e4037b0da3c9b060e93e799705801b

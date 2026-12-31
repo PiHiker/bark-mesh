@@ -2,9 +2,13 @@
 
 **For a fresh Signet pair.** For existing stations, follow the [upgrade notes](../CHANGELOG.md#upgrade-notes) and preserve the original configuration and identities.
 
-This walkthrough connects two Meshtastic radios to **one dedicated x86-64 Linux host**. Station A signs locally and reaches Ark over radio. Station B relays requests through Tor. You can verify the radio link without funding either wallet. For a simulation, use the [offline preview](setup.md) instead.
+This walkthrough connects two Meshtastic radios to **one dedicated 64-bit Linux host (x86-64 or ARM64)**. Station A signs locally and reaches Ark over radio. Station B relays requests through Tor. You can verify the radio link without funding either wallet. For a simulation, use the [offline preview](setup.md) instead.
 
 [Connect the radios](#connect-the-radios) · [Configure Tor](#1-choose-the-upstream-route) · [Create the pair](#2-prepare-fresh-signet-wallets-and-transport-identities) · [Open Chat and verify](#3-verify-the-radio-only-route) · [First payment](#optional-first-signet-payment)
+
+### Using a Mac
+
+Run the [offline preview](setup.md) directly in Terminal. For real radios, [Docker Desktop lacks direct USB passthrough](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#can-i-pass-through-a-usb-device-to-a-container). Use a 64-bit Linux VM with [USB sharing](https://docs.getutm.app/guest-support/sharing/usb/) for both radios. Choose ARM64 on Apple silicon or x86-64 on Intel. Follow the Linux steps below inside the VM to keep Station A isolated. This radio setup is untested on Mac hardware.
 
 ### Before you plug anything in
 
@@ -19,7 +23,9 @@ docker version
 docker compose version
 ```
 
-Look for `x86_64`, both Docker client and server versions, and a compatible Compose version. Resolve missing tools or Docker permission errors before continuing.
+Look for `x86_64` or `aarch64`, both Docker client and server versions, and a compatible Compose version. Resolve missing tools or Docker permission errors before continuing.
+
+ARM64 is experimental. On a Raspberry Pi 4 or 5, use a 64-bit OS. A successful container build alone cannot confirm USB access or radio payments on a Pi.
 
 If you already have the source, open its root directory. Otherwise run these commands once.
 
@@ -46,7 +52,7 @@ ls -l /dev/serial/by-id/
 
 The directory may be absent until the first radio connects. If a radio is missing, check the data cable, port and VM passthrough. If USB identifiers collide, try `ls -l /dev/serial/by-path/` and keep each radio on its assigned port. Keep paths, node numbers and fingerprints private.
 
-The station containers use serial group 20. Run `stat -Lc '%g %n' /dev/serial/by-id/*` (or use the by-path directory). If your devices require a different group, adjust `group_add` under `x-node` in your local `compose.yaml` to match the numeric group IDs before building.
+Check both numeric group IDs with `stat -Lc '%g %n' /dev/serial/by-id/*` (or use the by-path directory). The station containers default to group `20`. If both radios use another group, set `RADIO_GID` to that number in the next step. If the groups differ, configure each station’s `group_add` separately in your local Compose file.
 
 ### 1. Choose the upstream route
 

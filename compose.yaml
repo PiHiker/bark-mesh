@@ -41,7 +41,7 @@ x-node: &node
   <<: *limits
   image: barkmesh-gateway:trial
   build: {context: ., dockerfile: Dockerfile.gateway}
-  group_add: ["20"]
+  group_add: ["${RADIO_GID:-20}"]
   mem_limit: 160m
   command: ["station.py"]
 
