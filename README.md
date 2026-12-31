@@ -1,12 +1,43 @@
-# <img src="docs/mark.svg" width="50" alt=""> BarkMesh
+# <img src="docs/mark.svg" width="42" height="42" alt=""> BarkMesh
 
-**Send and receive Bitcoin over Meshtastic from a wallet with no Internet connection.** BarkMesh is a self-hosted experiment in off-grid payments using Ark, a Bitcoin Layer 2 protocol. Chat with the other station, request sats, or offer a gift for pickup.
+[![Offline checks](https://github.com/PiHiker/bark-mesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PiHiker/bark-mesh/actions/workflows/ci.yml)
+[![MIT license](docs/badges/license.svg)](LICENSE)
+[![Stock Meshtastic firmware](docs/badges/firmware.svg)](docs/radio-tuning.md)
+[![Hybrid TLS 1.3 with X25519MLKEM768](docs/badges/tls.svg)](docs/privacy.md)
 
-[Try the demo](#try-it-offline) · [Set up two radios](docs/operate.md) · [Lab results](docs/results/README.md) · [Protocol](PROTOCOL.md) · [Changelog](CHANGELOG.md)
+**Send and receive Bitcoin over stock Meshtastic radios.** BarkMesh lets an off-grid Bark wallet use Ark, a Bitcoin Layer 2 protocol, without an Internet connection of its own. The wallet keeps its private keys and signs locally. A paired **BarkMesh Tor gateway** connects to Ark over Tor by default and relays replies over encrypted LoRa.
 
-> **Start with Signet.** Mainnet testing is limited. Mainnet renewal remains unverified. Keep independent backups and a recovery plan.
+[Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
-[![Simulated monitor showing the gateway route and a verified 10-sat payment](docs/preview-monitor.png)](docs/preview-monitor.png)
+[![Bark wallet over encrypted LoRa to a paired Tor gateway that reaches Ark. Mainnet Ark bench results with an illustrative Short Turbo range estimate.](docs/barkmesh-gateway.png)](docs/barkmesh-gateway.png)
+
+## Initial Bitcoin Mainnet results
+
+Using two nearby radios, we [initialized a fresh Bark wallet over radio](docs/results/history.md#mainnet-wallet-initialization-over-two-radios), **received 21 sats and sent them back**. Only the gateway needed Internet access. It ran without a wallet.
+
+After several iterations on compression, proof caching and packet recovery, we timed [four sends and four separate receives on Short Turbo](docs/results/history.md#short-turbo-on-mainnet). These were our best local bench results.
+
+| Ark payment | Best time | What we measured |
+| --- | ---: | --- |
+| Send | **6.1 seconds** | From approval until Bark recorded the local debit |
+| Receive | **≈6 seconds** | From the gateway alert until Bark verified the credit |
+
+The receive timer excludes the wait for the alert. We don’t know when the sender paid.
+
+**Compression reduced one incoming Ark response by 97%.** Both stations already held part of the proof, so BarkMesh sent **1,610 bytes** for a 55,934-byte reply. The graphic shows a separate example. The [first funded inbox response](docs/results/mainnet-proofs.csv) shrank **69%**, from 96,470 to 29,951 bytes. Both figures measure individual messages before radio framing.
+
+### Potential Short Turbo range
+
+We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-tuning.md#short-turbo-range-estimate) under ideal conditions. We tested payments only at close range. The estimate assumes a direct 915 MHz link with clear line of sight and little interference. Over flat, open ground, both antennas would need about 20 m (66 ft) of elevation for the 10 km example or 33 m (108 ft) for 20 km.
+
+## How the wallet reaches Ark
+
+BarkMesh [compresses requests and replies](docs/compression.md), reuses shared proof data and retries missing fragments. The receiver reconstructs the original message. All of this runs on the stations, so neither radio needs custom firmware.
+
+Gateway mode requires a two-way radio link and mutually authenticated **hybrid post-quantum TLS 1.3**. The gateway can read or delay relayed requests, but it cannot sign for the wallet. [Trust and privacy](docs/privacy.md)
+
+> [!WARNING]
+> **Start with Signet.** BarkMesh is experimental. Mainnet renewal remains unverified. Keep independent backups. If a send is uncertain, [check the original payment](docs/debit-recovery.md) before acting.
 
 ## Try it offline
 
@@ -21,29 +52,13 @@ make preview
 2. On A, request **10 sats**. Switch to B, review the request and pay.
 3. Open the [monitor](http://127.0.0.1:18780/monitor). Look for **Verified**, with **1,010 sats on A** and **990 on B**.
 
-Press Ctrl+C to stop. [See the chat screen](docs/preview-chat.png) · [Run without Make](docs/setup.md) · [Use an AI assistant](docs/setup.md#using-an-ai-assistant)
+| Station monitor | Radio chat |
+| --- | --- |
+| [![Simulated monitor showing the gateway route and a verified 10-sat payment](docs/preview-monitor.png)](docs/preview-monitor.png) | [![Simulated chat and a 10-sat payment request received at the cabin](docs/preview-chat.png)](docs/preview-chat.png) |
 
-## How the wallet reaches Ark
+Press Ctrl+C to stop. [Run without Make](docs/setup.md) · [Use an AI assistant](docs/setup.md#using-an-ai-assistant)
 
-[![Gateway mode connects an off-grid cabin to Ark via a second radio. Mesh mode gives each wallet an upstream connection.](docs/gateway-route.svg)](docs/gateway-route.svg)
-
-**Gateway mode** keeps Station A on radio and loopback only. A signs locally. B relays selected requests to Ark and Esplora over Tor by default. A can receive from a compatible external Ark wallet and renew expiring outputs while connected to B. The external sender needs no radio.
-
-**Mesh mode** gives each wallet its own upstream connection. The radios carry chat, offers and receipts. Try it with `make preview-mesh`.
-
-Both stations require mutually authenticated TLS 1.3 with hybrid post-quantum key exchange. **B can read relayed requests** and can delay or withhold replies. Tor does not hide those requests from B. A radio acknowledgement only confirms transport progress. [Trust and privacy](docs/privacy.md)
-
-## How fast is it?
-
-**Mainnet Ark payments · December 21, 2026.** Station A created a wallet over radio, received **21 sats** and sent them back. In separate Medium Fast trials, A took **362 seconds** to record a send and **458 seconds** to verify a receive after starting an inbox check.
-
-On Short Turbo, the fastest send took **6.1 seconds** from approval to local debit. A separate receive took **about 6 seconds** from the gateway’s radio alert to verified credit. The sender’s payment time was unknown. Proof sizes and radio settings varied across trials.
-
-[![Mainnet Ark payments. Four Short Turbo sends took 24.5, 15.6, 15.4 and 6.1 seconds. Receives took 51 and 19 seconds from an inbox check, then about 20 and 6 seconds from a radio alert.](docs/results/short-turbo-mainnet.svg)](docs/results/README.md#mainnet-ark-payments)
-
-**Signet · December 22.** We measured the full wait from requesting 500 test sats at [ArkFaucet](https://arkfaucet.com/) to verified credit. Ark took **about 14 seconds** and Lightning took **about 38 seconds**.
-
-[Mainnet trials](docs/results/README.md#mainnet-ark-payments) · [Signet payments](docs/results/README.md#signet-payments) · [Full timeline](docs/results/history.md#measurement-log) · [Radio tests](docs/results/README.md#short-turbo-radio-tests)
+The preview gives both stations simulated wallets. For hardware, start with [the Gateway setup](docs/operate.md). The alternative [Mesh mode](docs/gateway-route.svg) gives each wallet its own upstream connection.
 
 ## Guides
 
