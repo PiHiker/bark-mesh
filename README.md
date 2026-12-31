@@ -7,7 +7,9 @@
 [![Gateway uses Tor by default](docs/badges/tor.svg)](docs/operate.md#1-choose-the-upstream-route)
 [![Hybrid TLS 1.3 with X25519MLKEM768](docs/badges/tls.svg)](docs/privacy.md)
 
-**Send and receive Bitcoin over stock Meshtastic radios.** At an off-grid cabin with no Internet service, a Bark wallet can reach a connected gateway by radio. BarkMesh carries two-way payments over Ark, a Bitcoin Layer 2 protocol. The wallet keeps its private keys and signs locally. The paired **BarkMesh Tor gateway** connects to Ark over Tor by default.
+**Send and receive bitcoin when your internet connection goes down.** If you can reach a trusted gateway over stock Meshtastic radios, your [Bark wallet](https://gitlab.com/ark-bitcoin/bark) can keep signing payments locally. Your keys stay on your device. Only the gateway needs internet access.
+
+BarkMesh carries requests and replies over encrypted LoRa. The gateway connects to Ark, a Bitcoin Layer 2 protocol, over Tor by default. [Who can see what](#privacy-and-trust)
 
 [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
@@ -17,14 +19,15 @@
 
 Using two nearby radios, we [initialized a fresh Bark wallet over radio](docs/results/history.md#mainnet-wallet-initialization-over-two-radios), **received 21 sats and sent them back**. Only the gateway needed Internet access. It ran without a wallet.
 
-After several iterations on compression, proof caching and packet recovery, we timed [four sends and four separate receives on Short Turbo](docs/results/history.md#short-turbo-on-mainnet). These were our best local bench results.
+We tested **eight separate Mainnet payments** on the Short Turbo preset as we changed compression, proof caching and packet recovery. The four sends took **6.1–24.5 seconds**. The receive tests used two different starting points.
 
-| Ark payment | Best time | What we measured |
-| --- | ---: | --- |
-| Send | **6.1 seconds** | From approval until Bark recorded the local debit |
-| Receive | **≈6 seconds** | From the gateway alert until Bark verified the credit |
+| What we timed | All observations in trial order |
+| --- | --- |
+| Send · approval to local debit | 24.5 s, 15.6 s, 15.4 s, **6.1 s** |
+| Receive · manual inbox check to verified credit | 51 s, 19 s |
+| Receive · gateway alert to verified credit | ≈20 s, **≈6 s** |
 
-The receive timer excludes the wait for the alert. We don’t know when the sender paid. [See all eight payments](docs/results/README.md#short-turbo-on-mainnet), including a receive that took **51 seconds** from a manual inbox check.
+We don’t know when the sender paid. Neither receive timer includes the wait before the check or alert. The fastest pair reused proof data. [Trial settings and retries](docs/results/short-turbo-mainnet.csv) · [Earlier, slower trials](docs/results/README.md#mainnet-ark-payments)
 
 **Compression reduced one incoming Ark response by 97%.** Both stations already held part of the proof, so BarkMesh sent **1,610 bytes** for a 55,934-byte reply. The graphic shows a separate example. The [first funded inbox response](docs/results/mainnet-proofs.csv) shrank **69%**, from 96,470 to 29,951 bytes. Both figures measure individual messages before radio framing.
 
@@ -45,13 +48,18 @@ We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-
 
 BarkMesh [compresses requests and replies](docs/compression.md), reuses shared proof data and retries missing fragments. The receiver reconstructs the original message. All of this runs on the stations, so neither radio needs custom firmware.
 
-Gateway mode requires a two-way link and mutually authenticated **TLS 1.3**. [Trust and privacy](docs/privacy.md)
+## Privacy and trust
 
-| What stays protected | What others can see |
-| --- | --- |
-| A signs locally. B never needs A’s spending keys. | B can read or delay relayed requests. Ark can link related operations. |
-| Hybrid post-quantum key exchange protects the radio session. Certificates and Bitcoin signatures use classical cryptography. | Radio observers can see packet timing and node numbers. |
-| Tor carries the gateway’s upstream traffic by default. | The gateway operator can see requests before they enter Tor. |
+BarkMesh requires a two-way radio link with mutually authenticated TLS 1.3. **Hybrid post-quantum protection applies to the radio session’s key exchange.** Certificate authentication and Bitcoin signatures use classical cryptography.
+
+| Who | What they can see | What stays private |
+| --- | --- | --- |
+| Nearby radio observer | Node numbers, timing and packet sizes | Application messages travel inside encrypted radio sessions. |
+| Trusted gateway | Relayed requests and replies, including mailbox activity. The gateway can delay or drop them. | The wallet keeps its signing keys on Station A. |
+| [Tor relays](https://support.torproject.org/about-tor/how-tor-works/overview/) | An entry relay sees the Tor client’s IP. An exit sees the destination and traffic timing. | Upstream TLS protects the request contents from the exit. |
+| Ark server | Requests it processes. It can link a mailbox read to later output registration. | With Tor enabled, the server sees the exit IP. The wallet signs locally. |
+
+The demo runs both stations on one host. Its administrator is trusted, and an unlocked dashboard can authorize payments. [Full trust model](docs/privacy.md)
 
 For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gateway), use **Ark** on Station A to pay and receive. The gateway can [request separate Tor circuits](docs/results/README.md#signet-with-separate-tor-streams) for mailbox reads and other Ark calls. This setting is opt-in.
 
