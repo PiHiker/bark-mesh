@@ -13,7 +13,7 @@
 
 BarkMesh adds the radio link. It carries Bark's requests and replies over encrypted LoRa to the gateway, which reaches the Ark server over Tor by default. [Who can see what](#privacy-and-trust)
 
-[Features](#features) · [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
+[Features](#features) · [What you need](#what-you-need) · [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
 [![Bark wallet over encrypted LoRa to a paired Tor gateway that reaches Ark. Mainnet Ark bench results with an illustrative Short Turbo range estimate.](docs/barkmesh-gateway.png)](docs/barkmesh-gateway.png)
 
@@ -100,6 +100,21 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 > [!WARNING]
 > **Start with Signet.** BarkMesh is experimental. Mainnet renewal remains unverified. Keep independent backups. If a send is uncertain, [check the original payment](docs/debit-recovery.md) before acting.
+
+## What you need
+
+| | Offline demo | Real radio pair |
+| --- | --- | --- |
+| Computer | One computer with a Unix-style shell | A dedicated x86-64 Linux PC or virtual machine |
+| Software | Python 3.13 with SQLite. GNU Make is optional. | Bash, Python 3, OpenSSL and Docker with BuildKit and Compose v2.24.4 or later |
+| Radios | None | Two compatible [Meshtastic](https://meshtastic.org/docs/hardware/devices/) radios connected by USB, set to the same region and modem preset |
+| Network | None after download | Internet access and a trusted Tor SOCKS5 proxy for the gateway |
+
+**Virtual machines work.** Our test VM had two CPU cores, 1–2 GiB of memory and a 16 GiB disk, with both radios passed through by USB. We have not measured the minimum.
+
+**Raspberry Pi is not supported yet.** The station image pins an x86-64 package, so it will not build on ARM as it stands. We have not tested BarkMesh on a Pi.
+
+**Both stations currently share one computer.** The [setup guide](docs/operate.md) covers a bench pair on a single host. Docker keeps Station A off the internet. Running the stations on separate computers is not documented yet.
 
 ## Try it offline
 
