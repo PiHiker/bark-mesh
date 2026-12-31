@@ -1,6 +1,6 @@
 # Tests
 
-For a quick check, run `make check` with Python 3.13 or `make test-ui` with Node.js. For the full suite, use Go 1.26, Python 3.13 with pip, OpenSSL, Node.js, Docker Compose v2.24.4 or later and the pinned Linux x86-64 wheels. With GCC available, the suite also builds the optional native encoder and checks it against Python. The radio tests use temporary identities and simulated serial queues.
+For a quick check, run `make check` with Python 3.13 or `make test-ui` with Node.js. For the full suite, use Go 1.26, Python 3.13 with pip, OpenSSL, Node.js, Docker Compose v2.24.4 or later and the pinned wheels for Linux x86-64 or ARM64. With GCC available, the suite also builds the optional native encoder and checks it against Python. The radio tests use temporary identities and simulated serial queues.
 
 ```sh
 mkdir -p output
