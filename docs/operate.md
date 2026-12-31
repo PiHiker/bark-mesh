@@ -4,6 +4,15 @@
 
 Use a dedicated Linux host with Bash, Docker BuildKit, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
 
+### Connect the radios
+
+Label the wallet radio **A** and the gateway radio **B**. If an agent is guiding you, it should pause after each step and wait for you to confirm what you see.
+
+1. **Prepare the host.** Close any serial console or Meshtastic app using the radios. On the Linux host, run `ls -l /dev/serial/by-id/` to see the starting list. The directory may appear only after you connect a device.
+2. **Connect A.** Attach the antenna before powering on. Plug A into a USB data port with a data cable and turn it on if needed. For a VM, pass A through to the guest. Repeat the command inside the system running BarkMesh. Keep the new path locally for `RADIO_A`.
+3. **Connect B.** Leave A connected. Repeat step 2 for B and keep its path for `RADIO_B`. Confirm two distinct devices are present. If either is missing, check the cable, USB port and VM passthrough before proceeding. If both radios have the same USB identifier, check `/dev/serial/by-path/` and keep each on its assigned port.
+4. **Check the pair.** Confirm both radios use the same region and modem preset and know each other's public identity. Close the configuration app before BarkMesh takes the ports. Keep device paths, node numbers and fingerprints out of chat.
+
 ### 1. Choose the upstream route
 
 ```sh

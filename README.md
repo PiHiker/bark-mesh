@@ -116,6 +116,28 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 **Both stations currently share one computer.** The [setup guide](docs/operate.md) covers a bench pair on a single host. Docker keeps Station A off the internet. Running the stations on separate computers is not documented yet.
 
+### Set up two radios with an AI agent
+
+For a fresh Signet pair, copy this into a coding agent with terminal access. You handle the hardware and keep the wallet details private. [Follow the steps yourself](docs/operate.md#connect-the-radios) or [try the offline demo](#try-it-offline) first.
+
+```text
+Guide me through setting up BarkMesh on Signet, one step at a time.
+Use my checkout or clone https://github.com/PiHiker/bark-mesh.
+Read AGENTS.md and docs/operate.md. Ask whether this is a new pair
+or an existing setup. For an existing pair, stop before provisioning.
+
+Check the Linux host and dependencies. Ask before installing anything.
+Ask me to attach A's antenna, plug A in by USB and turn it on.
+If I'm using a VM, guide me through USB passthrough. Wait for me to
+confirm Linux sees A. Repeat for B and confirm two distinct devices.
+Help me check the region, modem preset and pairing locally.
+
+Keep Tor enabled. Walk me through setup, ./bm doctor and ./bm verify.
+Explain each live step and wait for my approval before proceeding.
+I'll handle private settings, wallet creation and unlock codes myself.
+Finish with ./bm a probe. Stop at "Round trip verified", before funding.
+```
+
 ### Get free Signet sats
 
 Signet is a Bitcoin test network, and its coins have no monetary value. The offline demo needs none. For a real radio pair on Signet, get test sats from **[arkfaucet.com](https://arkfaucet.com/)**, a free faucet run by the BarkMesh maintainer.
@@ -132,26 +154,29 @@ The demo simulates both wallets and the radio link on one computer. No radios or
 
 ### Quick start with an AI agent
 
-Copy this into Claude Code, Codex or another coding agent that can use your terminal.
+Copy this into Claude Code, Codex or another coding agent with terminal access. The agent checks your setup. You make the simulated payment in your browser.
 
 ```text
-Help me try the BarkMesh offline demo: https://github.com/PiHiker/bark-mesh
+Walk me through my first offline BarkMesh payment, one step at a time.
+Use my checkout or clone https://github.com/PiHiker/bark-mesh.
+Read AGENTS.md and docs/setup.md. Check Python 3.13 and SQLite, then
+run make check. If GNU Make is missing, use the Python commands in
+docs/setup.md. Ask before installing anything.
 
-1. Clone the repository if I don't have it. Read AGENTS.md and docs/setup.md.
-2. Check that I have Python 3.13 with SQLite, then run "make check".
-   Without GNU Make, use the commands in docs/setup.md. Ask before installing anything.
-3. When the check ends in OK, tell me how to run "make preview" in my own terminal.
-   Don't ask for the one-time code it prints.
-4. Walk me through the simulated 10-sat payment. Station A should end with
-   1,010 sats and Station B with 990.
+If the check fails, help me fix the first error. Once it says OK, give
+me the command to run make preview or its Python equivalent in my own
+terminal. Link to http://127.0.0.1:18780/ and let me enter the one-time
+code in my browser. Never ask for it.
 
-Stay with the offline demo. Don't create a wallet, edit .env, start Docker
-or touch any radio.
+Guide me through requesting 10 simulated sats on A and paying once on B.
+Help me confirm Verified, 1,010 sats on A and 990 on B, then stop the
+preview with Ctrl+C. Stay offline after download. Leave Docker, .env,
+wallet files and radios alone.
 ```
 
 ### Run it yourself
 
-You need Git, Python 3.13 with SQLite and GNU Make.
+These commands use Git, Python 3.13 with SQLite and GNU Make. [Run without Make](docs/setup.md#start-the-preview).
 
 ```sh
 git clone https://github.com/PiHiker/bark-mesh.git
@@ -161,14 +186,15 @@ make preview
 ```
 
 1. Open [Chat](http://127.0.0.1:18780/) and enter the one-time code from your terminal.
-2. On A, request **10 sats**. Switch to B, review the request and pay.
-3. Open the [monitor](http://127.0.0.1:18780/monitor). Look for **Verified**, with **1,010 sats on A** and **990 on B**.
+2. On A, choose **Request**, enter **10** sats and select **Send request**.
+3. Switch to B, select **Review & pay**, check the amount and choose **Pay**.
+4. Open the [monitor](http://127.0.0.1:18780/monitor). Look for **Verified**, with **1,010 sats on A** and **990 on B**.
 
 | Station monitor | Radio chat |
 | --- | --- |
 | [![Simulated monitor showing the gateway route and a verified 10-sat payment](docs/preview-monitor.png)](docs/preview-monitor.png) | [![Simulated chat and a 10-sat payment request received at the cabin](docs/preview-chat.png)](docs/preview-chat.png) |
 
-Press Ctrl+C to stop. [Run without Make](docs/setup.md) · [More on AI assistants](docs/setup.md#using-an-ai-assistant)
+Press Ctrl+C to stop. [More on AI assistants](docs/setup.md#using-an-ai-assistant)
 
 The preview gives both stations simulated wallets. For hardware, start with [the Gateway setup](docs/operate.md). The alternative [Mesh mode](docs/gateway-route.svg) gives each wallet its own upstream connection.
 
