@@ -95,6 +95,8 @@ To time a round trip, run `./bm a probe` once and look for **Round trip verified
 
 After restarting or replacing the routing services, run `./bm verify` again. It checks the listeners from inside B as well as inside `route-b`. A replacement route can be healthy while B still uses an old network namespace. If B cannot see the listeners, pause new payments. Preserve the journals and check unresolved activity before recreating the affected services together. Verify the link again before resuming.
 
+In Gateway mode, `bark-a` shares `station-a`’s network. Both `station-b` and an optional `bark-b` share `route-b`’s network. If the service providing a network is replaced, recreate its dependents with it using the same saved data. Leave `bark-b` out on a relay-only gateway. A restart can leave the container ID unchanged, so a matching ID alone cannot verify the live network.
+
 `./bm verify` checks local isolation, configured routing and link freshness. It cannot confirm a Tor exit or prove a payment settled. Check both histories after a send. A progress bar tracks acknowledgements for the current record.
 
 **Payment timing.** After both histories agree, Chat and the expanded monitor entry show elapsed seconds from the payer submitting to Bark until both stations recorded verification. This includes any recovery delay. Pairing, negotiating an address and waiting for approval happen before this timer starts. The demo uses one host clock. Clock differences between separate hosts can skew the result. Simulations and older transfers without a start time omit the measurement.
