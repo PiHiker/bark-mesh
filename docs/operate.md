@@ -6,6 +6,10 @@ This walkthrough connects two Meshtastic radios to **one dedicated 64-bit Linux 
 
 [Connect the radios](#connect-the-radios) · [Configure Tor](#1-choose-the-upstream-route) · [Create the pair](#2-prepare-fresh-signet-wallets-and-transport-identities) · [Open Chat and verify](#3-verify-the-radio-only-route) · [First payment](#optional-first-signet-payment)
 
+### Using a Mac
+
+Run the [offline preview](setup.md) directly in Terminal. For real radios, [Docker Desktop lacks direct USB passthrough](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#can-i-pass-through-a-usb-device-to-a-container). Use a 64-bit Linux VM with [USB sharing](https://docs.getutm.app/guest-support/sharing/usb/) for both radios. Choose ARM64 on Apple silicon or x86-64 on Intel. Follow the Linux steps below inside the VM to keep Station A isolated. This radio setup is untested on Mac hardware.
+
 ### Before you plug anything in
 
 Use Bash on the Linux host or inside the Linux VM. You need Git, Python 3, OpenSSL, Docker with BuildKit, Compose v2.24.4 or later, and access to a trusted Tor SOCKS5 proxy. Check the host first.

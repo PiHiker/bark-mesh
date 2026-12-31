@@ -181,6 +181,8 @@ The demo runs both stations on one host. Its administrator is trusted, and an un
 | Radios | None | Two compatible [Meshtastic](https://meshtastic.org/docs/hardware/devices/) radios connected by USB, set to the same region and modem preset |
 | Network | None after download | Internet access and a trusted Tor SOCKS5 proxy for the gateway |
 
+**macOS.** Try the offline demo in Terminal with Python 3.13 and SQLite (`make check`, then `make preview`). For real radios, see [Linux VM setup on a Mac](docs/operate.md#using-a-mac).
+
 **Virtual machines work.** Our test VM had two CPU cores, 1–2 GiB of memory and a 16 GiB disk, with both radios passed through by USB. We have not measured the minimum.
 
 **Raspberry Pi 4 or 5 (experimental).** Use 64-bit Raspberry Pi OS (`aarch64`). The pinned base images and Python wheels include ARM64 builds. Native CI and physical Pi radio tests are pending.

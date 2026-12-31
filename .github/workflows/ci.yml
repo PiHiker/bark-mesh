@@ -99,3 +99,18 @@ jobs:
           docker compose --env-file .env.example build broker station-a
           docker run --rm --network none barkmesh-gateway:trial -c \
             'import ctypes, grpc, meshtastic, google.protobuf, platform; assert platform.machine() == "aarch64"; ctypes.CDLL("/app/_ranges.so")'
+
+  macos-preview:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '22'
+      - run: make check test-ui
