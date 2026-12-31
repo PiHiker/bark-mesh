@@ -53,3 +53,19 @@ For one **operator-initiated external Ark payment**, run `python3 test/radio_win
 Add `--bursts` to either command to see separate groups of packets. For example, `python3 test/radio_window.py --seconds 600 --bursts` can show periodic traffic during an idle test. Each group starts at the first observed counter change and ends after both stations publish fresh, unchanged idle counters. The offsets include monitor delay. A payment can span several groups or share one with a background check.
 
 The interval includes background activity. Its duration measures observation time. Use wallet history separately to verify credit. The tool initiates no payment or radio call. [Live counter check](results/signet-ack-2026-12-22.md#checking-the-radio-window-tool)
+
+## Short Turbo range estimate
+
+**Bench tests only.** The [Short Turbo Mainnet trials](results/history.md#short-turbo-on-mainnet) used nearby radios with zero forwarding hops. We have no measured field range for BarkMesh. The examples below describe possible direct paths under ideal conditions. They give neither a maximum distance nor a probability of completing a payment.
+
+Assume 915 MHz, a quiet channel, equal antenna heights over level open ground and no obstructions. [Meshtastic's radio settings](https://meshtastic.org/docs/overview/radio-settings/) list a nominal 140 dB link budget for Short Turbo at 22 dBm with zero antenna gain. Use settings permitted in your region.
+
+| Example path | Minimum antenna height at **each** end for the modeled clearance | Free-space loss | Nominal margin |
+| --- | ---: | ---: | ---: |
+| 3 km (1.9 mi) | 10 m (33 ft) | 101.2 dB | 38.8 dB |
+| 10 km (6.2 mi) | 20 m (66 ft) | 111.7 dB | 28.3 dB |
+| 20 km (12.4 mi) | 33 m (108 ft) | 117.7 dB | 22.3 dB |
+
+**How to reproduce the estimate.** For distance `d` in metres and wavelength `λ = 299792458 / 915000000` metres, free-space loss in dB is `20 log10(4πd / λ)`. Subtract that from 140 dB for the nominal margin before any other losses. To clear [60% of the first Fresnel zone](https://meshtastic.org/docs/software/android/user/map-and-waypoints/#line-of-sight) at the midpoint, use `0.6 √(λd / 4) + d² / (8R)` metres. The second term allows for Earth curvature with `R = 6,371,000 m` and no atmospheric refraction. Heights round up to whole metres.
+
+Trees, buildings, interference, antenna placement and cable losses can reduce range. Two hilltops across a valley may have more clearance than two rooftops. The [Meshtastic Site Planner](https://meshtastic.org/docs/software/site-planner/) can help estimate a particular path. A payment requires many packets to arrive in both directions. Receiving a beacon alone cannot establish payment reliability.
