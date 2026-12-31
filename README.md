@@ -68,9 +68,34 @@ For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gat
 
 ## Try it offline
 
-From the project root with Python 3.13, SQLite and GNU Make, run the following commands. The demo simulates both wallets and the radio link.
+The demo simulates both wallets and the radio link on one computer. No radios or real funds are needed.
+
+### Quick start with an AI agent
+
+Copy this into Claude Code, Codex or another coding agent that can use your terminal.
+
+```text
+Help me try the BarkMesh offline demo: https://github.com/PiHiker/bark-mesh
+
+1. Clone the repository if I don't have it. Read AGENTS.md and docs/setup.md.
+2. Check that I have Python 3.13 with SQLite, then run "make check".
+   Without GNU Make, use the commands in docs/setup.md. Ask before installing anything.
+3. When the check ends in OK, tell me how to run "make preview" in my own terminal.
+   Don't ask for the one-time code it prints.
+4. Walk me through the simulated 10-sat payment. Station A should end with
+   1,010 sats and Station B with 990.
+
+Stay with the offline demo. Don't create a wallet, edit .env, start Docker
+or touch any radio.
+```
+
+### Run it yourself
+
+You need Git, Python 3.13 with SQLite and GNU Make.
 
 ```sh
+git clone https://github.com/PiHiker/bark-mesh.git
+cd bark-mesh
 make check
 make preview
 ```
@@ -83,7 +108,7 @@ make preview
 | --- | --- |
 | [![Simulated monitor showing the gateway route and a verified 10-sat payment](docs/preview-monitor.png)](docs/preview-monitor.png) | [![Simulated chat and a 10-sat payment request received at the cabin](docs/preview-chat.png)](docs/preview-chat.png) |
 
-Press Ctrl+C to stop. [Run without Make](docs/setup.md) · [Use an AI assistant](docs/setup.md#using-an-ai-assistant)
+Press Ctrl+C to stop. [Run without Make](docs/setup.md) · [More on AI assistants](docs/setup.md#using-an-ai-assistant)
 
 The preview gives both stations simulated wallets. For hardware, start with [the Gateway setup](docs/operate.md). The alternative [Mesh mode](docs/gateway-route.svg) gives each wallet its own upstream connection.
 
