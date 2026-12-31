@@ -7,7 +7,7 @@
 [![Gateway uses Tor by default](docs/badges/tor.svg)](docs/operate.md#1-choose-the-upstream-route)
 [![Hybrid TLS 1.3 with X25519MLKEM768](docs/badges/tls.svg)](docs/privacy.md)
 
-**Send and receive Bitcoin over stock Meshtastic radios.** BarkMesh lets an off-grid Bark wallet use Ark, a Bitcoin Layer 2 protocol, without an Internet connection of its own. The wallet keeps its private keys and signs locally. A paired **BarkMesh Tor gateway** connects to Ark over Tor by default and relays replies over encrypted LoRa.
+**Send and receive Bitcoin over stock Meshtastic radios.** At an off-grid cabin with no Internet service, a Bark wallet can reach a connected gateway by radio. BarkMesh carries two-way payments over Ark, a Bitcoin Layer 2 protocol. The wallet keeps its private keys and signs locally. The paired **BarkMesh Tor gateway** connects to Ark over Tor by default.
 
 [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
@@ -24,7 +24,7 @@ After several iterations on compression, proof caching and packet recovery, we t
 | Send | **6.1 seconds** | From approval until Bark recorded the local debit |
 | Receive | **≈6 seconds** | From the gateway alert until Bark verified the credit |
 
-The receive timer excludes the wait for the alert. We don’t know when the sender paid.
+The receive timer excludes the wait for the alert. We don’t know when the sender paid. [See all eight payments](docs/results/README.md#short-turbo-on-mainnet), including a receive that took **51 seconds** from a manual inbox check.
 
 **Compression reduced one incoming Ark response by 97%.** Both stations already held part of the proof, so BarkMesh sent **1,610 bytes** for a 55,934-byte reply. The graphic shows a separate example. The [first funded inbox response](docs/results/mainnet-proofs.csv) shrank **69%**, from 96,470 to 29,951 bytes. Both figures measure individual messages before radio framing.
 
@@ -45,7 +45,13 @@ We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-
 
 BarkMesh [compresses requests and replies](docs/compression.md), reuses shared proof data and retries missing fragments. The receiver reconstructs the original message. All of this runs on the stations, so neither radio needs custom firmware.
 
-Gateway mode requires a two-way radio link and mutually authenticated **hybrid post-quantum TLS 1.3**. The gateway can read or delay relayed requests, but it cannot sign for the wallet. [Trust and privacy](docs/privacy.md)
+Gateway mode requires a two-way link and mutually authenticated **TLS 1.3**. [Trust and privacy](docs/privacy.md)
+
+| What stays protected | What others can see |
+| --- | --- |
+| A signs locally. B never needs A’s spending keys. | B can read or delay relayed requests. Ark can link related operations. |
+| Hybrid post-quantum key exchange protects the radio session. Certificates and Bitcoin signatures use classical cryptography. | Radio observers can see packet timing and node numbers. |
+| Tor carries the gateway’s upstream traffic by default. | The gateway operator can see requests before they enter Tor. |
 
 For a [gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gateway), use **Ark** on Station A to pay and receive. The gateway can [request separate Tor circuits](docs/results/README.md#signet-with-separate-tor-streams) for mailbox reads and other Ark calls. This setting is opt-in.
 
@@ -83,6 +89,10 @@ The preview gives both stations simulated wallets. For hardware, start with [the
 | Explore optional features | [BOLT11 and on-chain Signet tests](docs/experimental-rails.md) · [Gateway fee](docs/payments.md#optional-1-sat-gateway-fee) |
 | Understand the radio link | [Compression](docs/compression.md) · [Radio tuning](docs/radio-tuning.md) · [Implementation](docs/implementation.md) |
 | Review or contribute | [Evidence and limits](docs/evidence.md) · [Offline tests](docs/testing.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) |
+
+## What’s next
+
+[The roadmap](ROADMAP.md) focuses on independent setup, measured radio range, verified multi-hop payments and recovery after interruptions. [Review the evidence](docs/evidence.md) or [report a radio test](CONTRIBUTING.md).
 
 ## Acknowledgments
 

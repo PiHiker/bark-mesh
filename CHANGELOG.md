@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 30, 2026
 
+- Added all eight [Short Turbo Mainnet timings](docs/evidence.md#evidence-by-question) to the evidence guide and a [roadmap](ROADMAP.md) for independent testing.
 - Verified [Signet payments with Tor stream isolation](docs/results/README.md#signet-with-separate-tor-streams) over two nearby radios. The full receive took 26.38 seconds including the faucet wait. A separate send took 6.17 seconds from confirmation to local debit.
 - Fixed a [payment check](docs/payments.md#pay-or-receive-from-another-ark-wallet) that could block spending and renewal before a send reached Bark. A lost reply after submission still requires reconciliation. Existing uncertain payments stay protected.
 - Added separate [setup steps for a wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway). Invalid relay settings stop startup. The dashboard hides peer payments when B has no wallet. B ignores incoming payment messages and still handles chat and probes.

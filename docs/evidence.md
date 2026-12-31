@@ -15,7 +15,9 @@ BarkMesh tests whether a Bitcoin wallet can stay on a device with no Internet ro
 | Can Station A start with only a radio route? | [One fresh Mainnet wallet](results/history.md#mainnet-wallet-initialization-over-two-radios) initialized in 98.4 seconds after pairing. A received and returned 21 sats. The return recovered from a USB interruption. | An empty-wallet scan does not measure recovery of a used wallet. The owner recorded this outcome. It has no independent replication here. |
 | How long did peer payments take? | [18 paired Signet transfers](results/payments.csv) from offer to verification by both stations. Median 37 s on Medium Fast (14) and 112.5 s on Long Fast (4). | Close-range tests with different acknowledgement settings. [Four later trials](results/renewal-payments.csv) included 61 s and 67 s returns. |
 | Can a wallet receive promptly after a wakeup? | In [four Short Turbo Signet observations](results/signet-2026-12-22.csv), Ark took 5.353 s from wake to credit and 7.901 s from send submission to local debit. Lightning took about 28 s and 51 s on its own settlement clocks. | One observation per direction and rail. Receive timing omits the wait before wakeup. Sender timing does not measure remote collection. |
-| What happens with larger proofs? | [Two Mainnet observations](results/mainnet-timing.csv) took 458 s from inbox check to credit and 362 s from submission to local debit. | Different payloads and settings. A fast Signet sample cannot predict Mainnet latency. |
+| How fast were the [eight Short Turbo Mainnet payments](results/short-turbo-mainnet.csv)? | Four sends took **24.5, 15.6, 15.4 and 6.1 s** from confirmation to local debit. Two receives took **51 and 19 s** from inbox check to credit. Two more took **about 20 and 6 s** from gateway alert to credit. | One payment per direction per setup. The receive timers exclude any wait before the check or alert. Cache state and acknowledgement settings changed. |
+| Can B relay without its own wallet? | In a [Signet test with Tor stream isolation](results/README.md#signet-with-separate-tor-streams), A verified a credit 26.38 s after requesting funds and recorded a separate debit 6.17 s after confirmation. | The receive included a manual check. We observed distinct local connections. Tor circuit IDs and the recipient’s return credit were unverified. |
+| What happens with larger proofs? | [Two Medium Fast Mainnet observations](results/mainnet-timing.csv) took 458 s from inbox check to credit and 362 s from submission to local debit. | Different payloads and settings. A fast Signet sample cannot predict Mainnet latency. |
 | Can A maintain expiring funds? | [One automatic Signet renewal](results/history.md#automatic-renewal-over-two-radios) replaced nine outputs and advanced earliest expiry by 135 blocks. | Mainnet renewal remains unverified. Monitoring and independent recovery are still required. |
 | Does compression help? | [Two constructed mailbox replies](results/mailbox-gaps-2026-12-23.md) each fell from 62 to 36 data fragments over physical radios. | The payloads deliberately contained reusable data. The count excludes acknowledgements and retries. No funds moved. |
 | Did a radio actually forward through another node? | [Nine Long Fast exchanges](results/long-fast-hops-2026-12-23.md) all arrived directly. Two relays worked in simulation. | Allowing extra hops does not prove they occurred. Range and physical multi-hop payment reliability remain open. |
@@ -34,6 +36,10 @@ def rows(name):
     with (Path("docs/results") / (name + ".csv")).open(newline="") as stream:
         return list(csv.DictReader(stream))
 
+for p in rows("short-turbo-mainnet"):
+    prefix = "≈" if p["receive_precision"] == "approximate" else ""
+    print(p["stage"], "send to local debit", p["send_to_debit_s"], "s,",
+          p["receive_start"], "to credit", prefix + p["receive_to_credit_s"], "s")
 payments = rows("payments")
 for preset in ("Medium Fast", "Long Fast"):
     times = [int(p["offer_s"]) for p in payments if p["preset"] == preset]
