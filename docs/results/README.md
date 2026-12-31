@@ -62,6 +62,20 @@ The receive includes **17.03 s** waiting for the faucet and **9.34 s** for a man
 
 Neither radio needed a retry. This single pair of payments tested the route. We did not measure automatic detection, inspect Tor circuit IDs or compare performance with isolation disabled.
 
+### When the first Tor proxy is unavailable
+
+**December 30 · Signet connection checks.** In a separate test process, we simulated a failure before the first proxy could open a connection. The backup then had to complete the SOCKS handshake and verify the upstream TLS certificate. We checked the inbox, other Ark calls, chain queries and faucet in both proxy orders.
+
+| First connection | Successful backup checks |
+| --- | ---: |
+| Simulated refusal | 7 of 8 |
+| Simulated refusal, fresh connections | 8 of 8 |
+| Simulated timeout | 8 of 8 |
+
+**23 of 24 checks passed.** One chain connection failed in the first round. Its cause remains unknown. Each check opened a new connection. The test sent no payment and measured neither recovery of an established stream nor the time to detect a real proxy outage. The broker stops if all configured proxies fail.
+
+[Run the separate offline restart drill](../testing.md#gateway-restart-drill) with simulated proxies and wallet listeners.
+
 ## Which times can I compare?
 
 Compare runs that start and stop at the same events. For example, both Mainnet gateway alerts started the same timer, so compare **≈20 seconds with ≈6 seconds**. The 19-second receive started at an inbox check. Only the Signet faucet tests measured the full wait from requesting funds to receiving them.
