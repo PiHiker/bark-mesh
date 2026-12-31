@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 30, 2026
 
+- Moved the [offline demo](README.md#try-it-offline) ahead of the feature list and added browser steps, expected balances and [startup troubleshooting](docs/setup.md#troubleshooting).
 - Added separate AI walkthroughs for the [offline payment demo](README.md#quick-start-with-an-ai-agent) and [connecting two Signet radios](docs/operate.md#connect-the-radios), including USB passthrough for a VM.
 - Split the [eight Mainnet observations](docs/evidence.md#mainnet-results-on-stock-radios) by timer and documented [what each participant can see](README.md#privacy-and-trust).
 - Recorded [backup Tor connection checks](docs/results/README.md#when-the-first-tor-proxy-is-unavailable) on Signet. After a simulated first connection failure, the backup completed TLS in 23 of 24 checks.

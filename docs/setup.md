@@ -4,31 +4,62 @@
 
 ## Start the preview
 
-Clone the repository or download and extract the source. Open a terminal in the directory containing `bm` and `Makefile`. The commands below use a POSIX shell.
+### 1. Open the project
+
+Use a terminal and browser on the same computer. The commands below use a POSIX shell. If you already have a checkout, open the folder containing `bm` and `Makefile` and skip the download.
 
 ```sh
-python3 --version
+git clone https://github.com/PiHiker/bark-mesh.git
+cd bark-mesh
+```
+
+Without Git, [download the ZIP](https://github.com/PiHiker/bark-mesh/archive/refs/heads/main.zip), extract it and open a terminal in the extracted `bark-mesh-main` folder. You can disconnect from the internet once you have the source.
+
+### 2. Check Python and SQLite
+
+```sh
+python3 -c 'import sys, sqlite3; print("Python", sys.version.split()[0], "SQLite", sqlite3.sqlite_version)'
+```
+
+Look for `Python 3.13.x` and a SQLite version. If your system calls this interpreter `python3.13`, use the Python commands below with `python3.13` in place of `python3`. The Makefile always calls `python3`.
+
+### 3. Check the demo, then start it
+
+**With GNU Make**, run the check first.
+
+```sh
 make check
+```
+
+When the last line is `OK`, start the preview in the same terminal.
+
+```sh
 make preview
 ```
 
-The check should finish with `OK`. The preview stays in the foreground. Keep the one-time code in your terminal and enter it in [Chat](http://127.0.0.1:18780/). You can also open the [read-only monitor](http://127.0.0.1:18780/monitor).
-
-**Without GNU Make**, run the same check and preview directly.
+**Without GNU Make**, use these two commands instead. Run the second only after the first ends in `OK`.
 
 ```sh
-PYTHONPATH=app:test PREVIEW_GATEWAY=1 python3 -m unittest test_demo test_dashboard
-PYTHONPATH=app PREVIEW_GATEWAY=1 python3 test/preview.py
+PYTHONPATH=app:test BM_NETWORK=signet BM_EGRESS=tor PREVIEW_PROGRESS= PREVIEW_GATEWAY=1 python3 -m unittest test_demo test_dashboard
+PYTHONPATH=app BM_NETWORK=signet BM_EGRESS=tor PREVIEW_PROGRESS= PREVIEW_GATEWAY=1 python3 test/preview.py
 ```
+
+The terminal prints `Offline fixture at http://127.0.0.1:18780/` and an eight-digit test code. **Leave it running.** The waiting terminal means the preview is serving the page. Enter the code only in the local browser. Keep it out of messages, screenshots and URLs.
+
+### 4. Open Chat
+
+Open **[http://127.0.0.1:18780/](http://127.0.0.1:18780/)**. Click **Unlock** at the top right, enter all eight digits within five minutes and click **Unlock** again. The button changes to **Lock**. One session controls both simulated stations for an hour.
+
+If you see **Station monitor**, open [Chat](http://127.0.0.1:18780/) without `/monitor`. The [monitor](http://127.0.0.1:18780/monitor) only shows activity. Port `8780` belongs to a separate live deployment.
 
 ## Verify your first simulated payment
 
-1. Leave the preview on **Signet**. Both stations start with 1,000 simulated sats. Expand the route to see A using the radio link and B acting as the gateway.
-2. On **A**, choose **Request**, enter **10** sats and select **Send request**.
-3. Switch to **B**. Select **Review & pay**, check the amount and choose **Pay**.
-4. Look for **Verified**. A should have **1,010** sats and B **990**. Check the same payment in the monitor.
+1. Stay on **Signet**. Check that **Station A** and **Station B** each show **1,000 sats**. A says **Mesh only** and B says **Mesh + Tor**. Both routes are simulated.
+2. Select **Station A** → **Request**. Enter `10` and click **Send request**. This asks B to pay A. Both balances should still be 1,000.
+3. Click **Station B** at the top. Find the request marked **Needs approval**, select **Review & pay**, confirm the amount and click **Pay 10 sats** once.
+4. Look for **✓ Verified** in Chat and check the [monitor](http://127.0.0.1:18780/monitor). A should show **1,010 sats** and B **990**. If you still see **Needs approval**, check which station is selected before creating another request.
 
-Stop the preview with **Ctrl+C**. Its state is temporary. Run `make preview-mesh` to compare the mode where both wallets have their own simulated upstream connection. The two previews use the same port, so run one at a time.
+**Stop or reset.** Press **Ctrl+C** in the terminal. This discards the simulated session. Start the preview again for a fresh code and two balances of 1,000. To compare Mesh mode, stop Gateway mode first and run `make preview-mesh`. Both use the same port.
 
 ## Using an AI assistant
 
@@ -65,6 +96,10 @@ Changing the wallet mode leaves the upstream policy in place. Both modes require
 
 | Symptom | Next step |
 | --- | --- |
+| `make: command not found` or Make syntax errors | Use the [two Python commands](#3-check-the-demo-then-start-it) instead. |
+| No rule to make target `check` | Run `ls bm Makefile`. If either file is missing, open the project root and try again. |
+| Browser says connection refused | Check that the terminal is still running and use port `18780` on the same computer. A phone’s `127.0.0.1` points to the phone. |
+| No chat or payment controls | Open [Chat](http://127.0.0.1:18780/) and unlock it. A LAN monitor may be read-only even at its root URL. |
 | `No module named dashboard` | Run from the repository root with the `PYTHONPATH` shown above. |
 | `No module named _sqlite3` | Use a Python build with SQLite support. |
 | Port already in use | Check whether your previous preview is still running. Stop that preview in its original terminal. |
