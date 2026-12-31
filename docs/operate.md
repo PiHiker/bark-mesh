@@ -2,16 +2,51 @@
 
 **For a fresh Signet pair.** For existing stations, follow the [upgrade notes](../CHANGELOG.md#upgrade-notes) and preserve the original configuration and identities.
 
-Use a dedicated Linux host with Bash, Docker BuildKit, Docker Compose v2.24.4 or later and two compatible Meshtastic radios. Both radios must know each other's public identity, support PKI and use compatible regional and modem settings. Follow local radio rules. The example uses serial group 20. Adjust it to match your host.
+This walkthrough connects two Meshtastic radios to **one dedicated x86-64 Linux host**. Station A signs locally and reaches Ark over radio. Station B relays requests through Tor. You can verify the radio link without funding either wallet. For a simulation, use the [offline preview](setup.md) instead.
+
+[Connect the radios](#connect-the-radios) · [Configure Tor](#1-choose-the-upstream-route) · [Create the pair](#2-prepare-fresh-signet-wallets-and-transport-identities) · [Open Chat and verify](#3-verify-the-radio-only-route) · [First payment](#optional-first-signet-payment)
+
+### Before you plug anything in
+
+Use Bash on the Linux host or inside the Linux VM. You need Git, Python 3, OpenSSL, Docker with BuildKit, Compose v2.24.4 or later, and access to a trusted Tor SOCKS5 proxy. Check the host first.
+
+```sh
+uname -m
+git --version
+python3 --version
+openssl version
+docker version
+docker compose version
+```
+
+Look for `x86_64`, both Docker client and server versions, and a compatible Compose version. Resolve missing tools or Docker permission errors before continuing.
+
+If you already have the source, open its root directory. Otherwise run these commands once.
+
+```sh
+git clone https://github.com/PiHiker/bark-mesh.git
+cd bark-mesh
+```
+
+Run each step from the folder containing `bm` and `compose.yaml`. Stop on errors. If this installation already has station data, identities or wallets, skip provisioning and follow the [upgrade notes](../CHANGELOG.md#upgrade-notes).
 
 ### Connect the radios
 
 Label the wallet radio **A** and the gateway radio **B**. If an agent is guiding you, it should pause after each step and wait for you to confirm what you see.
 
-1. **Prepare the host.** Close any serial console or Meshtastic app using the radios. On the Linux host, run `ls -l /dev/serial/by-id/` to see the starting list. The directory may appear only after you connect a device.
-2. **Connect A.** Attach the antenna before powering on. Plug A into a USB data port with a data cable and turn it on if needed. For a VM, pass A through to the guest. Repeat the command inside the system running BarkMesh. Keep the new path locally for `RADIO_A`.
-3. **Connect B.** Leave A connected. Repeat step 2 for B and keep its path for `RADIO_B`. Confirm two distinct devices are present. If either is missing, check the cable, USB port and VM passthrough before proceeding. If both radios have the same USB identifier, check `/dev/serial/by-path/` and keep each on its assigned port.
-4. **Check the pair.** Confirm both radios use the same region and modem preset and know each other's public identity. Close the configuration app before BarkMesh takes the ports. Keep device paths, node numbers and fingerprints out of chat.
+Use two PKI-capable Meshtastic radios. Close serial consoles and other apps using the radios. Run this command once before plugging them in and again after connecting **each** radio.
+
+```sh
+ls -l /dev/serial/by-id/
+```
+
+1. **Connect A.** Attach the antenna before powering on. Plug A into USB with a data cable and turn it on if needed. For a VM, pass A through to the guest. Wait for a new entry on the system running BarkMesh. Record its full path locally for `RADIO_A`.
+2. **Connect B.** Leave A connected. Repeat with B, including USB passthrough. Record the second path for `RADIO_B`. Confirm the paths point to two different serial devices.
+3. **Check the pair.** Use the Meshtastic app to confirm both radios have the correct region for your location, the same modem preset and each other's public identity. Close the app before BarkMesh takes the ports. Follow local radio rules.
+
+The directory may be absent until the first radio connects. If a radio is missing, check the data cable, port and VM passthrough. If USB identifiers collide, try `ls -l /dev/serial/by-path/` and keep each radio on its assigned port. Keep paths, node numbers and fingerprints private.
+
+The station containers use serial group 20. Run `stat -Lc '%g %n' /dev/serial/by-id/*` (or use the by-path directory). If your devices require a different group, adjust `group_add` under `x-node` in your local `compose.yaml` to match the numeric group IDs before building.
 
 ### 1. Choose the upstream route
 
@@ -20,7 +55,11 @@ umask 077
 test -e .env || cp .env.example .env
 ```
 
-Set the two local USB paths in `.env`. Review the [settings reference](settings.md) for the defaults. Use one of the following upstream policies.
+Open `.env` locally in your editor. Fill in `RADIO_A` and `RADIO_B` with the paths you recorded. Leave `NODE_A`, `NODE_B`, `PIN_A` and `PIN_B` blank until the identity check below. Keep automatic renewal off during setup.
+
+**Choose B’s role now.** Set `BM_RELAY_ONLY=1` for one wallet on A with B acting only as a gateway. Keep `BM_RELAY_ONLY=0` for two wallets if you want station-to-station payments like the offline demo. [All settings](settings.md)
+
+**Keep `BM_EGRESS=tor` for this walkthrough.** Set `TOR_SOCKS` to a trusted Tor proxy reachable from the broker, then save the file. Use a private IPv4 address reachable from the broker. Its own `127.0.0.1` cannot reach a proxy on the host. If you have no proxy yet, pause here. The offline preview works without one.
 
 | Setting | Behavior |
 | --- | --- |
@@ -39,48 +78,77 @@ Start in Gateway mode so A has only its radio route from the first wallet scan. 
 
 ```sh
 ./bm network signet gateway
+```
+
+Check for `signet · gateway (Gateway mode)`. Only continue on a fresh pair. The following commands build the images and create the paired transport identities **once**.
+
+```sh
 sudo install -d -m 0700 -o 10001 -g 10001 data/{a,b}/{wallet,state,report} data/transport
 ./bm compose build broker station-a
 docker run --rm --network none --read-only --cap-drop ALL \
   -v "$PWD/data/transport:/pair" --entrypoint /usr/local/bin/mesh-tls \
   barkmesh-gateway:trial provision /pair
+```
+
+**Identify A, then B.** The second command starts B’s network route. Keep the printed values on the host.
+
+```sh
 ./bm compose run --rm --no-deps -T station-a identify.py
 ./bm compose up -d --no-build route-b
 ./bm compose run --rm --no-deps -T station-b identify.py
 ```
 
-Provision once. Never overwrite an existing pair. Enter each radio's own node number and public identity fingerprint in `NODE_A`, `PIN_A`, `NODE_B` and `PIN_B` in `.env`. Compose supplies the opposite pin to each peer. Keep the output private. Close other serial applications.
+Enter each radio’s **own** values in `.env`. Compose supplies the opposite pin to each peer. Use the `Pin` from `identify.py`. TLS certificate pairing is handled separately by the provision command.
 
-Run **`./bm doctor`** before starting the stations. It requires Python 3 and OpenSSL on the host. It checks Compose, device paths, the format of the two radio identities, public certificate dates and cross-pinning, and whether the configured proxies accept a SOCKS5 handshake. It never opens a wallet, reads a private key or transmits on the radios. It cannot verify the Tor exit or the actual radio identities.
+| Output | Station A | Station B |
+| --- | --- | --- |
+| `Node` (8 hex digits) | `NODE_A` | `NODE_B` |
+| `Pin` (64 lowercase hex digits) | `PIN_A` | `PIN_B` |
 
-In Tor mode, the setup check warns if only some proxies respond and fails if none respond. It prints counts only. A missing OpenSSL installation is reported separately from certificate expiry.
+Save the file and run the setup check as an operator with access to the setup files.
 
-Choose **one** setup below. These commands create **fresh Signet wallets only**. Skip creation for an existing wallet. Wait for radio pairing and the listed Bark daemons to start before creating wallets.
+```sh
+./bm doctor
+```
+
+Expect `Network signet` and `PASS` for identities, devices, profiles and certificates. Resolve any `FAIL` before starting the stations. A proxy warning means only some proxies responded. The check tests the SOCKS5 handshake. It cannot verify a Tor exit or the physical radio identities. It never opens a wallet, reads a private key or transmits on the radios.
+
+**Choose only the matching section below.** Wallet creation is a one-time operator action for fresh Signet wallets. If creation times out or a wallet already exists, stop and check its state before proceeding.
 
 #### One wallet and a relay-only gateway
 
-Use this setup for an off-grid wallet that pays and receives from external Ark addresses. Set `BM_RELAY_ONLY=1` in `.env` **before** running `./bm doctor`. Only Station B in Gateway mode accepts this setting. Use `0` or `1`. Other values stop startup.
+With `BM_RELAY_ONLY=1`, only A has a wallet. A can pay and receive from external Ark addresses.
 
 ```sh
 ./bm compose up -d --no-build station-b station-a bark-a
+./bm compose ps
+```
+
+Wait for Station A to become healthy and the selected Bark services to be running. The first radio pairing can take time. Once ready, create the wallet on A.
+
+```sh
 ./bm compose exec -T station-a python3 -B -c 'from bark import Bark; Bark().create()'
 ```
 
 Leave `bark-b` stopped. The flag controls Station B and does not stop a running daemon. Use the named services above. An unrestricted Compose start can launch both daemons.
 
-After [verification](#3-verify-the-radio-only-route), look for **Relay only** on B. Use **Ark** on A to [pay or receive from another wallet](payments.md#pay-or-receive-from-another-ark-wallet). Chat and probes work both ways. B ignores peer payments, including gifts and requests.
+**Skip the two-wallet section and [verify the route](#3-verify-the-radio-only-route).** Look for **Relay only** on B. Use **Ark** on A to [pay or receive from another wallet](payments.md#pay-or-receive-from-another-ark-wallet). Chat and probes work both ways. B ignores peer payments, including gifts and requests.
 
 #### Two wallets
 
-Keep `BM_RELAY_ONLY=0` for payments, gifts and requests between the two stations.
+Use this branch for `BM_RELAY_ONLY=0` to test payments, gifts and requests between stations.
 
 ```sh
 ./bm compose up -d --no-build station-b station-a bark-b bark-a
+./bm compose ps
+```
+
+Wait for Station A to become healthy and the selected Bark services to be running. The first radio pairing can take time. Once ready, create B’s wallet first, then A’s.
+
+```sh
 ./bm compose exec -T station-b python3 -B -c 'from bark import Bark; Bark().create()'
 ./bm compose exec -T station-a python3 -B -c 'from bark import Bark; Bark().create()'
 ```
-
-For optional Signet funding on an empty B wallet, run `./bm compose exec -T station-b python3 -B fund.py --request-1000-signet` once after creating it. This requests funds from [ArkFaucet](https://arkfaucet.com/) and discloses a new test address to the service. Check wallet history after an uncertain result. The faucet is disabled on Mainnet.
 
 ### 3. Verify the radio-only route
 
@@ -89,18 +157,46 @@ Finish pending actions before switching. The gateway overlay removes A's upstrea
 ```sh
 ./bm compose up -d --no-build dashboard
 ./bm verify
+```
+
+Look for `hybrid TLS` on **both** stations and the final line beginning `Both stations are loopback-only`. If verification fails, stop before funding and check `./bm compose ps` and `./bm doctor`.
+
+**Open the dashboard.** Generate a one-time code in your private terminal.
+
+```sh
 ./bm demo
 ```
 
-Open [Chat](http://127.0.0.1:8780/) or the [read-only monitor](http://127.0.0.1:8780/monitor) on the host. The one-time code lasts five minutes and opens a one-hour session controlling both stations. The monitor displays balances and activity while locked. Keep the dashboard on loopback.
+Open [Chat](http://127.0.0.1:8780/) or the [read-only monitor](http://127.0.0.1:8780/monitor) on the host. In Chat, select **Unlock**, enter the code within five minutes and select **Unlock** again. The session controls both stations for an hour. If the code expires, run `./bm demo` again. The monitor displays balances and activity while locked. Keep the dashboard on loopback.
 
-Expand the route to see Mesh or Gateway mode, radio retries and reconnections. The dashboard accepts only loopback Host names. For remote administration, use a trusted tunnel and open the dashboard through localhost.
+**Using a headless host or VM?** If you already have SSH access, run the following on your browser computer, replacing `user@host` with your SSH destination. Leave the tunnel running and open [Chat](http://127.0.0.1:8780/) on that computer. Keep the dashboard bound to loopback.
+
+```sh
+ssh -N -o ExitOnForwardFailure=yes -L 127.0.0.1:8780:127.0.0.1:8780 user@host
+```
+
+If the host itself runs a monitor-only service, a tunnel to that service will still show only the monitor. The full dashboard serves Chat at `/` and the monitor at `/monitor`.
+
+**Test the link before funding.** From the project directory on the Linux host, send one radio probe.
+
+```sh
+./bm a probe
+```
+
+Open [Monitor](http://127.0.0.1:8780/monitor) → **Radio log** and look for **Round trip verified**. This checks both directions without making an Ark request or moving funds. The elapsed time includes station processing and radio retries. The peer limits probe replies to one every 15 seconds.
+
+#### Optional first Signet payment
+
+- **One wallet.** Follow [Get free Signet sats](../README.md#get-free-signet-sats) to receive a deposit on A through B. Confirm the credit on A.
+- **Two wallets.** To repeat the request where B pays A, fund **B** first. For a new, empty B wallet with no history, the operator can run `./bm compose exec -T station-b python3 -B fund.py --request-1000-signet` once. This sends a new test address to [ArkFaucet](https://arkfaucet.com/). Wait for B to show spendable funds before requesting a payment.
+
+In the two-wallet setup, open [Chat](http://127.0.0.1:8780/) and confirm **Signet**. On **A**, select **Request**, enter `10` and choose **Send request**. On **B**, select **Review & pay** and check the amount before choosing **Pay 10 sats** once. Wait for **Verified**. Check the original wallet history if a faucet request or payment times out. Never repeat a payment to clear an uncertain result.
+
+#### Monitor the running pair
 
 `./bm status` prints both stations' latest dashboard reports, including their ages, traffic, signal and recorded renewal expiry. It makes no radio or wallet calls. A stale balance or historical renewal record cannot establish today's spendable balance or earliest expiry. Use `./bm a status` only when a fresh wallet check is needed. It may generate radio traffic.
 
 The **pending debits** count covers the entire journal, even when recent activity fills the screen. An oversized packet warning means the receiver ignored frames larger than its configured limit. Check that both stations use the same `BM_FRAME_BYTES` and run `./bm doctor`.
-
-To time a round trip, run `./bm a probe` once and look for **Round trip verified** in the radio log. The elapsed time includes station processing and radio retries. The peer limits probe replies to one every 15 seconds. A probe checks the link between stations and makes no Ark request.
 
 #### Check the pair after a restart
 

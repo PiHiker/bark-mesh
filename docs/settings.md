@@ -12,8 +12,8 @@ A value of `0` disables a switch and `1` enables it. The word *empty* denotes an
 | `RADIO_B` | `/dev/radio-b` | Replace with B's stable serial path. |
 | `NODE_A` | `empty` | A's own eight hexadecimal digits, without the leading exclamation mark. |
 | `NODE_B` | `empty` | B's own eight hexadecimal digits. |
-| `PIN_A` | `empty` | A's own transport certificate fingerprint, 64 lowercase hexadecimal digits. |
-| `PIN_B` | `empty` | B's own fingerprint. Compose supplies each peer with the opposite pin. |
+| `PIN_A` | `empty` | A's own Meshtastic public key fingerprint from `identify.py`, 64 lowercase hexadecimal digits. |
+| `PIN_B` | `empty` | B's own Meshtastic public key fingerprint from `identify.py`. Compose supplies each peer with the opposite pin. |
 | `BM_EGRESS` | `tor` | Fail closed when proxies fail. Only `direct` opts out of Tor. Both routes require hybrid TLS on radio. |
 | `TOR_SOCKS` | `empty` | Required for Tor. Comma-separated trusted private IPv4 and port pairs. |
 | `BM_TOR_ISOLATE` | `0` | Experimental stream separation. Requires Tor listeners with IsolateSOCKSAuth. |
