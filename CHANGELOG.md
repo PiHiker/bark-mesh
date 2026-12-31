@@ -8,6 +8,9 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 30, 2026
 
+- Fixed a [payment check](docs/payments.md#pay-or-receive-from-another-ark-wallet) that could block spending and renewal before a send reached Bark. A lost reply after submission still requires reconciliation. Existing uncertain payments stay protected.
+- Added separate [setup steps for a wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway). Invalid relay settings stop startup. The dashboard hides peer payments when B has no wallet. B ignores incoming payment messages and still handles chat and probes.
+
 - Updated the [Mainnet overview](README.md#initial-bitcoin-mainnet-results) with the Tor gateway diagram, [tested Meshtastic builds](README.md#tested-meshtastic-firmware), payment timing definitions and two examples of proof compression.
 - Added a [Short Turbo range estimate](docs/radio-tuning.md#short-turbo-range-estimate) with antenna heights and terrain assumptions. All payment tests used nearby radios.
 

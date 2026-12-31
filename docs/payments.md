@@ -1,5 +1,7 @@
 # What travels over the radio in Gateway mode?
 
+**Does B say Relay only?** Use [Ark on Station A](#pay-or-receive-from-another-ark-wallet) for external payments. Paying B directly, picking up a gift or requesting a payment from B requires a second wallet.
+
 Imagine paying Station B from an off-grid cabin. Station A has a Bark wallet and a Meshtastic radio, but no Internet connection.
 
 1. **Ask for an address.** A sends the offer over Meshtastic. B's wallet returns a fresh Ark address.
@@ -58,6 +60,8 @@ read -r -p 'Recipient Signet address? ' recipient
 read -r -p 'Review ticket? ' ticket
 ./bm a confirm-send "$ticket"
 ```
+
+BarkMesh checks the network, amount and destination before recording a possible debit. A failed check creates no pending debit. A peer offer can still reserve funds until it expires. If you lose the reply, check the original payment in history before acting. A timeout alone cannot tell you where the operation stopped. Upgrading leaves earlier unresolved entries intact.
 
 #### If a Mainnet external send is uncertain
 

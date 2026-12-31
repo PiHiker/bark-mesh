@@ -46,9 +46,24 @@ Run **`./bm doctor`** before starting the stations. It requires Python 3 and Ope
 
 In Tor mode, the setup check warns if only some proxies respond and fails if none respond. It prints counts only. A missing OpenSSL installation is reported separately from certificate expiry.
 
-For **fresh Signet wallets only**, start the radios and both daemons. Keep A in Gateway mode from the start. Wait for radio pairing and both daemon processes before creating either wallet. Skip creation for an existing wallet.
+Choose **one** setup below. These commands create **fresh Signet wallets only**. Skip creation for an existing wallet. Wait for radio pairing and the listed Bark daemons to start before creating wallets.
 
-For a gateway that only relays requests, set `BM_RELAY_ONLY=1` in `.env` before starting B. In the commands below, omit `bark-b` from `compose up` and skip B's `Bark().create()` command. B then reports **Relay only**, skips wallet checks and rejects wallet actions. A keeps its own Bark wallet. Use this setting only for a B station with no wallet; leave it at `0` when B also sends or receives payments.
+#### One wallet and a relay-only gateway
+
+Use this setup for an off-grid wallet that pays and receives from external Ark addresses. Set `BM_RELAY_ONLY=1` in `.env` **before** running `./bm doctor`. Only Station B in Gateway mode accepts this setting. Use `0` or `1`. Other values stop startup.
+
+```sh
+./bm compose up -d --no-build station-b station-a bark-a
+./bm compose exec -T station-a python3 -B -c 'from bark import Bark; Bark().create()'
+```
+
+Leave `bark-b` stopped. The flag controls Station B and does not stop a running daemon. Use the named services above. An unrestricted Compose start can launch both daemons.
+
+After [verification](#3-verify-the-radio-only-route), look for **Relay only** on B. Use **Ark** on A to [pay or receive from another wallet](payments.md#pay-or-receive-from-another-ark-wallet). Chat and probes work both ways. B ignores peer payments, including gifts and requests.
+
+#### Two wallets
+
+Keep `BM_RELAY_ONLY=0` for payments, gifts and requests between the two stations.
 
 ```sh
 ./bm compose up -d --no-build station-b station-a bark-b bark-a
