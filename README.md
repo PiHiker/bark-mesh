@@ -1,8 +1,10 @@
 # <img src="docs/mark.svg" width="42" height="42" alt=""> BarkMesh
 
+[![Experimental project](docs/badges/status.svg)](SECURITY.md)
 [![Offline checks](https://github.com/PiHiker/bark-mesh/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/PiHiker/bark-mesh/actions/workflows/ci.yml)
 [![MIT license](docs/badges/license.svg)](LICENSE)
-[![Stock Meshtastic firmware](docs/badges/firmware.svg)](docs/radio-tuning.md)
+[![Stock Meshtastic firmware](docs/badges/firmware.svg)](#tested-meshtastic-firmware)
+[![Gateway uses Tor by default](docs/badges/tor.svg)](docs/operate.md#1-choose-the-upstream-route)
 [![Hybrid TLS 1.3 with X25519MLKEM768](docs/badges/tls.svg)](docs/privacy.md)
 
 **Send and receive Bitcoin over stock Meshtastic radios.** BarkMesh lets an off-grid Bark wallet use Ark, a Bitcoin Layer 2 protocol, without an Internet connection of its own. The wallet keeps its private keys and signs locally. A paired **BarkMesh Tor gateway** connects to Ark over Tor by default and relays replies over encrypted LoRa.
