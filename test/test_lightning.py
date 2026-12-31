@@ -201,6 +201,37 @@ class LightningTests(unittest.TestCase):
         self.e.lightning.check()
         self.wallet.call.assert_called_once_with("wallet/ark-info")
 
+    @patch.dict(os.environ, BM_LIGHTNING_AUTO="1")
+    def test_incomplete_payment_journal_rolls_back_before_submission(self):
+        import sqlite3
+        for table in ("lightning_attempt", "lightning_watch"):
+            with self.subTest(table=table):
+                self.e.db.execute(f"""CREATE TEMP TRIGGER interrupt BEFORE INSERT ON {table}
+                    BEGIN SELECT RAISE(ABORT, 'interrupted write'); END""")
+                ticket = self.e.lightning.prepare(INV)["ticket"]
+                with self.assertRaisesRegex(sqlite3.IntegrityError, "interrupted write"):
+                    self.e.lightning.pay(ticket)
+                self.assertEqual(self.sent, 0)
+                self.e.db.close()
+                self.open()
+                self.assertFalse(self.e.external_pending())
+                for name in ("lightning", "lightning_attempt", "lightning_watch"):
+                    self.assertIsNone(self.e.db.execute(f"SELECT 1 FROM {name}").fetchone())
+
+    @patch.dict(os.environ, BM_LIGHTNING_AUTO="1")
+    def test_interrupted_after_commit_preserves_recovery_evidence(self):
+        ticket = self.e.lightning.prepare(INV)["ticket"]
+        self.e.publish = Mock(side_effect=SystemExit)
+        with self.assertRaises(SystemExit):
+            self.e.lightning.pay(ticket)
+        self.assertEqual(self.sent, 0)
+        self.e.db.close()
+        self.open()
+        row = self.e.db.execute("""SELECT state,chain,observed FROM lightning
+            JOIN lightning_attempt USING(hash) JOIN lightning_watch USING(hash)""").fetchone()
+        self.assertEqual(tuple(row), ("uncertain", "signet", 0))
+        self.assertTrue(self.e.external_pending())
+
     def test_pay_once_and_reconcile(self):
         review = command(self.e,["ln-review",INV])
         self.assertEqual((review["sats"],review["fee"]),(21,2))

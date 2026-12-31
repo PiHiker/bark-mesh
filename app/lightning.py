@@ -135,12 +135,15 @@ class Lightning:
         prior = max(history, default=-1)
         if (fee!=review["fee"] or self.e.now()>=review["expires"] or not self.e.radio.ready()):
             raise ValueError("Review the invoice and fees again")
-        self.e.db.execute("INSERT INTO lightning VALUES (?,'pay',?,'sending',?)",
-                          (key,sats,self.e.now()))
-        self.e.db.execute("""INSERT INTO lightning_attempt
-            (hash,prior_id,prior_history,expires,chain,observed) VALUES (?,?,?,?,?,0)""",
-            (key,prior,history_digest(history),expiry,network()))
-        self.arm(key)
+        # Persist the debit and its recovery evidence together before contacting Bark.
+        with self.e.db:
+            self.e.db.execute("BEGIN IMMEDIATE")
+            self.e.db.execute("INSERT INTO lightning VALUES (?,'pay',?,'sending',?)",
+                              (key,sats,self.e.now()))
+            self.e.db.execute("""INSERT INTO lightning_attempt
+                (hash,prior_id,prior_history,expires,chain,observed) VALUES (?,?,?,?,?,0)""",
+                (key,prior,history_digest(history),expiry,network()))
+            self.arm(key)
         self.auto_due = self.auto_scan = 0
         self.e.publish_sending()
         state = "uncertain"
