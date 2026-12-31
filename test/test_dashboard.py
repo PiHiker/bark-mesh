@@ -11,6 +11,19 @@ from dashboard import ASSETS, ThreadingHTTPServer, Viewer, read_side
 
 
 class DashboardTest(unittest.TestCase):
+    def test_stale_peer_actions_stop_before_contacting_a_wallet_free_pair(self):
+        from dashboard import station_action
+        with patch("dashboard.read_side", return_value={"relay_only": True}), \
+                patch("dashboard.socket.socket") as client:
+            for action in ("send", "gift", "request", "pickup", "approve", "resend-request"):
+                with self.assertRaisesRegex(ValueError, "no wallet"):
+                    station_action("a", {"action": action})
+            client.assert_not_called()
+            client.return_value.__enter__.return_value.makefile.return_value.readline.return_value = b"{}"
+            for action in ("chat", "review-send", "check-receipt", "receive-address"):
+                self.assertEqual(station_action("a", {"action": action}), {})
+
+
     def test_scheduled_renewal_summary_shows_target_separately_from_expiry(self):
         from ctl import station_summary
         report = {"renewal":dict(state="scheduled", scheduled_height=426, expiry=450, auto_enabled=True)}

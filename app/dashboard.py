@@ -47,6 +47,10 @@ def read_side(side, root=Path("/reports")):
 def station_action(side, payload):
     if side not in ("a", "b"):
         raise ValueError("Select a station")
+    # A dialog can outlive a change of gateway profile.
+    if (payload.get("action") in ("send", "gift", "request", "pickup", "approve", "resend-request")
+            and (read_side("b") or {}).get("relay_only") is True):
+        raise ValueError("Station B has no wallet. Use Ark on Station A")
     with socket.socket(socket.AF_UNIX) as client:
         # Allow the station to finish even when a proof spans many radio blocks.
         client.settimeout(2140 if os.getenv("BM_LARGE_RPC")=="1" else 610)

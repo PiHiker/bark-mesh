@@ -192,6 +192,22 @@ test("unlock and amount dialogs need no renewal details",()=>{
   assert.match(view.renewalDetails({state:"scheduled",auto_enabled:true}),/Scheduled/);
 });
 
+test("wallet-free gateway keeps external Ark and renewal on A only",()=>{
+  const source=fs.readFileSync(require.resolve("../app/web/demo.js"),"utf8");
+  const controls={};
+  const view={data:{network:"signet",b:{relay_only:true}},side:"a",$:id=>controls[id]??={}};
+  vm.runInNewContext(source.slice(source.indexOf("function walletTools("),source.indexOf("function render(")),view);
+  for (const side of ["a","b"]) {
+    view.side=side;
+    assert.match(view.walletTools(),/Chat/);
+    for (const id of ["send","request","gift"]) assert.equal(controls[id].hidden,true);
+    for (const id of ["ark","renew"]) assert.equal(controls[id].hidden,side==="b");
+  }
+  view.data.b.relay_only=false;
+  view.walletTools();
+  for (const control of Object.values(controls)) assert.equal(control.hidden,false);
+});
+
 test("missing balances never imply a wallet-free relay",()=>{
   const relay={relay_only:true,transport:{role:"gateway"},balance:null};
   assert.equal(scope.relayOnly(relay),true);

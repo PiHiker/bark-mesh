@@ -104,6 +104,7 @@ function requestCard(p,match) {
   if(mine && waiting && p.sats<=100 && (payer?.state==="sent" || expired)) {
     op="check-receipt"; button="Check receipt";
   }
+  if(data.b?.relay_only && !(side==="a" && op==="check-receipt")) return {status,action:""};
   const action=op?`<button data-id="${p.id}" data-op="${op}">${esc(button)}</button>`:"";
   return {status,action:deadline+action};
 }
@@ -128,7 +129,7 @@ function payment(p,peer) {
     status=me?"Payment failed · ask for a fresh address":"Payment failed · use a fresh address";
   } else if (!verified && p.kind==="request") {
     ({status,action}=requestCard(p,match));
-  } else if (!verified && p.expires>data.now && p.sats<=100) {
+  } else if (!data.b?.relay_only && !verified && p.expires>data.now && p.sats<=100) {
     if (p.state==="available") {
       action=`<button data-id="${p.id}" data-op="pickup">Pick up gift</button>`;
     } else if (match?.state==="available" && mine) {
@@ -140,9 +141,19 @@ function payment(p,peer) {
   const card=`<div class="pay"><i class="${p.kind}"><svg><use href="#i-${p.kind}"/></svg></i><b>${sats(p.sats)}</b><span>${desc}</span>${action}</div>`;
   return line(mine,p.updated,card,status);
 }
+function walletTools() {
+  const relay=data.b?.relay_only===true;
+  const noWallet=relay && side==="b";
+  for(const id of ["send","request","gift"]) $(id).hidden=relay;
+  $("renew").hidden=noWallet;
+  $("ark").hidden=noWallet || !["signet","mainnet"].includes(data.network);
+  if(relay) return noWallet ? "Chat with Station A. This gateway has no wallet." :
+    "Chat with the gateway or use Ark to send and receive.";
+  return "Send a message, request a payment or drop a gift.";
+}
 function render() {
   if (!data) return;
-  $("ark").hidden=!["signet","mainnet"].includes(data.network);
+  const empty=walletTools();
   $("btc").hidden=data.network!=="signet" || !data[side]?.onchain_enabled || relayOnly(data[side]);
   showTransfer($("btcProgress"),busy && $("btcDialog").open && online?data:null,busy);
   $("ln").hidden=!data[side]?.lightning_enabled || relayOnly(data[side]);
@@ -211,7 +222,7 @@ function render() {
     const delivered=peer.messages?.some(n=>n.direction==="rx" && n.id===m.id && n.body===m.body);
     items.push({at:m.at,html:line(mine,m.at,esc(m.body),mine?(delivered?"Delivered":"Sent to radio"):"Received")});
   }
-  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || '<div class="empty">Send a message, request a payment or drop a gift.</div>';
+  const html=items.sort((a,b)=>a.at-b.at).map(v=>v.html).join("") || `<div class="empty">${empty}</div>`;
   const thread=$("thread");
   if (html!==lastView) {
     const bottom=thread.scrollHeight-thread.scrollTop-thread.clientHeight<70 || !lastView;
