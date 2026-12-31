@@ -8,7 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## December 30, 2026
 
-- Updated the [Mainnet overview](README.md#initial-bitcoin-mainnet-results) with the Tor gateway diagram, payment timing definitions and two examples of proof compression.
+- Updated the [Mainnet overview](README.md#initial-bitcoin-mainnet-results) with the Tor gateway diagram, [tested Meshtastic builds](README.md#tested-meshtastic-firmware), payment timing definitions and two examples of proof compression.
 - Added a [Short Turbo range estimate](docs/radio-tuning.md#short-turbo-range-estimate) with antenna heights and terrain assumptions. All payment tests used nearby radios.
 
 ## December 24, 2026

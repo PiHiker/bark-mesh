@@ -26,6 +26,15 @@ The receive timer excludes the wait for the alert. We don’t know when the send
 
 **Compression reduced one incoming Ark response by 97%.** Both stations already held part of the proof, so BarkMesh sent **1,610 bytes** for a 55,934-byte reply. The graphic shows a separate example. The [first funded inbox response](docs/results/mainnet-proofs.csv) shrank **69%**, from 96,470 to 29,951 bytes. Both figures measure individual messages before radio framing.
 
+### Tested Meshtastic firmware
+
+Both radios ran stock firmware. The Short Turbo payment results above used **Meshtastic 2.8.3 Alpha**.
+
+| Firmware build | What we tested |
+| --- | --- |
+| `2.7.26.54e0d8d` | [Baseline transfers](docs/results/firmware-radio.csv) before the firmware upgrade |
+| `2.8.3.65961e2` (Alpha) | [Medium Fast and Short Turbo comparison](docs/results/preset-radio.csv), then Short Turbo Mainnet payments with 219-byte frames and zero relay hops |
+
 ### Potential Short Turbo range
 
 We [estimate a direct link could span **10–20 km (6–12 miles)**](docs/radio-tuning.md#short-turbo-range-estimate) under ideal conditions. We tested payments only at close range. The estimate assumes a direct 915 MHz link with clear line of sight and little interference. Over flat, open ground, both antennas would need about 20 m (66 ft) of elevation for the 10 km example or 33 m (108 ft) for 20 km.
