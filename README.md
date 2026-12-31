@@ -11,9 +11,29 @@
 
 BarkMesh carries requests and replies over encrypted LoRa. The gateway connects to Ark, a Bitcoin Layer 2 protocol, over Tor by default. [Who can see what](#privacy-and-trust)
 
-[Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
+[Features](#features) · [Try it offline](#try-it-offline) · [Set up two radios](docs/operate.md) · [How it works](PROTOCOL.md) · [Lab results](docs/results/README.md) · [Changelog](CHANGELOG.md)
 
 [![Bark wallet over encrypted LoRa to a paired Tor gateway that reaches Ark. Mainnet Ark bench results with an illustrative Short Turbo range estimate.](docs/barkmesh-gateway.png)](docs/barkmesh-gateway.png)
+
+## Features
+
+- **Pay and get paid over radio.** Send and receive on Ark from a wallet with no internet route of its own.
+- **Keep your keys.** The wallet signs on your station. The gateway cannot sign for it.
+- **Stock Meshtastic radios.** No custom firmware is needed.
+- **Tor by default.** The gateway stops if every configured Tor proxy fails.
+- **Encrypted, authenticated link.** Paired stations use TLS 1.3 with a [hybrid post-quantum key exchange](docs/privacy.md).
+- **[Gateway without a wallet](docs/operate.md#one-wallet-and-a-relay-only-gateway).** Station B can relay without holding any funds.
+- **[Less radio traffic](docs/compression.md).** Compression, shared proof data and selective retries keep messages small.
+- **[Protection against double payment](docs/debit-recovery.md).** If a reply is lost, BarkMesh checks the original payment and never resends it automatically.
+- **[Renew expiring funds](#renew-funds-over-radio).** Swap Ark funds for later-expiring ones over the radio.
+- **[Dashboard](docs/payments.md).** Chat, payment requests, gifts, QR codes and a live station monitor.
+
+| What works where | Signet (test bitcoin) | Mainnet (real bitcoin) |
+| --- | --- | --- |
+| Ark send and receive | Tested over radio | Tested over radio with small amounts |
+| Renewal | Tested over radio | Available, not verified |
+| [Lightning invoices](docs/experimental-rails.md#lightning-on-signet) | Experimental, tested over radio | Not verified |
+| [On-chain bitcoin](docs/experimental-rails.md#bitcoin-on-signet) | Experimental, tested over radio | Disabled |
 
 ## Initial Bitcoin Mainnet results
 
