@@ -45,3 +45,57 @@ class PackingTest(unittest.TestCase):
         for n in range(len(wire)):
             with self.assertRaises(ValueError):
                 p.unpack(field(wire[:n]),4096)
+
+
+class RelayPackingTest(unittest.TestCase):
+    def setUp(self):
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        import arkrelay
+        self.r = arkrelay
+        self.enterContext(patch.dict(os.environ,BM_NETWORK="signet",BM_LIGHTNING="1",BM_EGRESS="tor"))
+        self.meta = {"x-user-agent":"barkd/0.9.3","pver":"6"}
+        self.link = SimpleNamespace(ln_pack=True,slim=True)
+        self.raw = field(b"lntbs1u1"+b"q"*224)+b"\x10\x64"
+
+    def test_packed_send_requires_negotiation(self):
+        r = self.r
+        raw = field(b"lntbs1u1"+b"q"*430)+b"\x22\x21"+bytes(33)
+        for compact in (True,False):
+            plain = r.encode(r.INVOICE_SEND, raw, self.meta,protocol=3,compact=compact)
+            with r.radio_encoding(self.link):
+                packed = r.encode(r.INVOICE_SEND, raw, self.meta,protocol=3,compact=compact)
+                self.assertLess(len(packed),len(plain))
+                self.assertEqual(r.decode(packed,protocol=3),r.decode(plain,protocol=3))
+                with self.assertRaises(ValueError):
+                    r.decode(packed,protocol=2)
+                with self.assertRaises(ValueError):
+                    r.decode(packed[:4],protocol=3)
+            with self.assertRaises(ValueError):
+                r.decode(packed,protocol=3)
+
+    def test_reply_paths_are_scoped(self):
+        r = self.r
+        for method in r.LIGHTNING:
+            raw = field(self.raw)+b"\x12\x01x" if method==r.INVOICE_PREPARE else self.raw
+            with r.radio_encoding(self.link):
+                op,wire = r.encode_reply(method,raw,None,protocol=3)
+                if method in r.INVOICE_REPLIES:
+                    self.assertEqual(op,r.FRESH_RESULT)
+                    self.assertLess(r.fragments(len(wire)),r.fragments(len(raw)))
+                else:
+                    self.assertEqual((op,wire),(r.RESULT,raw))
+                self.assertEqual(r.decode_reply(method,op,wire,None,protocol=3),raw)
+            if op==r.FRESH_RESULT:
+                with self.assertRaises(ValueError):
+                    r.decode_reply(method,op,wire,None,protocol=3)
+
+    def test_single_frame_and_no_fragment_gain_keep_old_bytes(self):
+        r = self.r
+        for n in (120,295):
+            raw = field(b"lntbs1u1"+b"q"*n)
+            plain = r.encode(r.INVOICE_SEND,raw,self.meta,protocol=3,compact=True)
+            with r.radio_encoding(self.link):
+                self.assertEqual(r.encode(r.INVOICE_SEND,raw,self.meta,protocol=3,compact=True),plain)
+                self.assertEqual(r.encode_reply(r.INVOICE_REPLIES[0],raw,None,protocol=3),(r.RESULT,raw))

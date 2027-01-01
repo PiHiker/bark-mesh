@@ -1435,6 +1435,41 @@ class RelayTest(unittest.TestCase):
                 self.assertTrue(link.connected.wait(5) and link.session_proofs)
                 self.assertIsNone(link.cache_pair)
 
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_packed_invoices_through_both_relay_workers(self):
+        import grpc
+        import arkrelay as r
+        from unittest.mock import Mock, patch
+        from test_lnpack import field
+        ctx = Mock()
+        meta = {"x-user-agent":"barkd/0.9.3","pver":"6"}
+        ctx.invocation_metadata.return_value = tuple(meta.items())
+        with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor", BM_LIGHTNING_PACK="1",
+                        BM_SLIM_HEADER="1", BM_LIGHTNING_AUTO="0"), \
+                patch.object(grpc,"secure_channel") as server, \
+                patch.object(r,"checked_host",return_value="fixture.invalid"):
+            self.pair(window=12,piggyback="ab")
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5) and link.ln_pack)
+            self.drain_acks()
+            rpc = server.return_value.__enter__.return_value.unary_unary.return_value
+            r.attach(self.b)
+            handler = r.LocalArk(self.a)
+            invoice = field(b"lntbs1u1"+b"q"*430)+b"\x22\x21"+bytes(33)
+            for name in (r.INVOICE_SEND,*r.INVOICE_REPLIES):
+                body = field(invoice) if name==r.INVOICE_PREPARE else invoice
+                send = name==r.INVOICE_SEND
+                request,reply = (body,b"") if send else (b"",body)
+                rpc.return_value = reply
+                link = self.a if send else self.b
+                start = link.next_tx
+                fn = handler.service(Mock(method=name)).unary_unary
+                self.assertEqual(fn(request,ctx),reply)
+                rpc.assert_called_with(request,metadata=list(meta.items()),timeout=30)
+                self.drain_acks()
+                self.assertEqual(link.next_tx-start,2)
+            self.assertEqual(rpc.call_count,4)
+
     def test_invoice_packing_negotiation_preserves_profile(self):
         from unittest.mock import patch
         with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor", BM_LIGHTNING_PACK="1",

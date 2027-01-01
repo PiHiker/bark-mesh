@@ -18,6 +18,7 @@ import zlib
 import grpc
 import mailwatch
 import lnwatch
+import lnpack
 import proofcpu
 
 from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, FRESH_RESULT, LIMIT, RPC_LIMIT, CHUNK, MESSAGE, ReconnectingLink
@@ -43,13 +44,17 @@ METHOD_BY_CODE = dict(enumerate(METHODS, 1))
 METHOD_BY_CODE.update(enumerate(ROUND_METHODS, 22))
 METHOD_CODE = {name: code for code, name in METHOD_BY_CODE.items()}
 # Plain method 15 carries a one-byte BOLT11 submethod after the metadata.
-# Never feed Lightning messages to compression, proof dictionaries or RPC caches.
+# Only the invoice field can be recoded. No Lightning proof dictionaries or RPC caches.
 LIGHTNING_CODE = 15
 LIGHTNING = tuple(ARK+name for name in (
     "RequestLightningPayHtlcCosign", "InitiateLightningPayment",
     "CheckLightningPayment", "RequestLightningPayHtlcRevocation",
     "StartLightningReceive", "CheckLightningReceive", "PrepareLightningReceiveClaim",
     "ClaimLightningReceive", "CancelLightningReceive"))
+INVOICE_SEND = ARK+"InitiateLightningPayment"
+INVOICE_PREPARE = ARK+"PrepareLightningReceiveClaim"
+INVOICE_REPLIES = (lnwatch.START, lnwatch.RECEIVE, INVOICE_PREPARE)
+PACKED_SEND = 0x80 | LIGHTNING.index(INVOICE_SEND)
 # Plain 29 only. DELTA|29 remains a registration reference.
 OFFBOARD_CODE = 29
 OFFBOARD = tuple(ARK+m for m in ("GetOffboardFeeRate","PrepareOffboard","FinishOffboard"))
@@ -651,6 +656,7 @@ class RecentRegistrations:
         return result
 
 
+_invoice_pack = ContextVar("invoice_pack", default=False)
 _fragment_budget = ContextVar("fragment_budget", default=None)
 
 
@@ -658,10 +664,12 @@ _fragment_budget = ContextVar("fragment_budget", default=None)
 def radio_encoding(link):
     # Resolve after negotiation for each call. gRPC workers serve multiple sessions.
     token = _fragment_budget.set(CHUNK+8 if getattr(link, "slim", False) is True else CHUNK)
+    invoice = _invoice_pack.set(getattr(link, "ln_pack", False) is True)
     history = session_proofs.set(getattr(link, "session_proofs", False) is True)
     try:
         yield
     finally:
+        _invoice_pack.reset(invoice)
         session_proofs.reset(history)
         _fragment_budget.reset(token)
 
@@ -872,6 +880,11 @@ def restore_compact_mailbox(data, sources):
 def encode_reply(method, raw, recent, *, protocol=2, mailbox_sources=None, compact=False):
     if len(raw) > reply_limit(method):
         raise RequestTooLarge("Oversize upstream response")
+    if (method in INVOICE_REPLIES and protocol == 3 and _invoice_pack.get()
+            and lightning_enabled() and fragments(len(raw)) > 1):
+        packed = lnpack.pack(raw, nested=method==INVOICE_PREPARE)
+        if packed and fragments(len(packed)) < fragments(len(raw)):
+            return FRESH_RESULT, packed
     if method == READ and len(raw) >= CHUNK:
         payments, pure = recent.incoming.extract(raw)
         if pure and mailbox_sources and len(raw) > LIMIT:
@@ -935,6 +948,9 @@ def mailbox_codec(op, data, sources):
 def decode_reply(method, op, data, recent, *, protocol=2, mailbox_sources=None, compact=False):
     if len(data) > RPC_LIMIT:
         raise ValueError("Oversize reply")
+    if (op == FRESH_RESULT and method in INVOICE_REPLIES and protocol == 3
+            and _invoice_pack.get() and lightning_enabled()):
+        return lnpack.unpack(data, reply_limit(method), nested=method==INVOICE_PREPARE)
     if protocol == 3 and op == FRESH_RESULT and method == READ and mailbox_sources:
         if RPC_LIMIT > LIMIT and data.startswith((RANGE_HEADER,RANGE_PACKED,RANGE_FINE)):
             raw = restore_ranges(data,recent.range_sources(mailbox_sources),reply_limit(method))
@@ -1067,6 +1083,11 @@ def encode(method, payload, metadata, recent=None, *, protocol=2, compact=False)
             payload = reference
     request = META.pack(index, version, len(agent)) + agent + payload
     request = compact_rpc(request) if compact else request
+    if method == INVOICE_SEND and _invoice_pack.get() and fragments(len(request)) > 1:
+        packed = lnpack.pack(payload[1:])
+        overhead = len(request)-len(payload)
+        if packed and fragments(overhead+1+len(packed)) < fragments(len(request)):
+            request = request[:overhead] + bytes([PACKED_SEND]) + packed
     if len(request) > RPC_LIMIT:
         raise RequestTooLarge("Request cannot fit the radio limit")
     return request
@@ -1101,6 +1122,9 @@ def decode(data, recent=None, *, protocol=2):
             raise ValueError("Invalid offboard RPC")
         return OFFBOARD[payload[0]],payload[1:],metadata
     if ln:
+        if payload and payload[0] == PACKED_SEND and _invoice_pack.get():
+            raw = lnpack.unpack(payload[1:], RPC_LIMIT-META.size-size-1)
+            return INVOICE_SEND, raw, metadata
         if not payload or payload[0] >= len(LIGHTNING):
             raise ValueError("Unknown Lightning RPC")
         return LIGHTNING[payload[0]], payload[1:], metadata
