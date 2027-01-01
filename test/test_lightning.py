@@ -315,6 +315,41 @@ class LightningTests(unittest.TestCase):
             command(self.e,["ln-review",INV])
         self.wallet.call.assert_not_called()
 
+    def test_mainnet_receive_survives_restart_and_needs_manual_sync(self):
+        os.environ.update(BM_NETWORK="mainnet", BM_LIGHTNING_AUTO="1")
+        self.invoice = MAIN
+        def submit(action, n, value=None, **extra):
+            return demo_command(self.e, dict(action=action, network="mainnet",
+                nonce=f"{n:032x}", value=value, **extra))
+
+        info = submit("ln-invoice", 1, 21)
+        self.assertEqual((info["invoice"], info["network"], info["fee"]), (MAIN, "mainnet", 2))
+        self.assertIsNone(snapshot(self.e, 0)["lightning_auto"])
+        self.assertEqual(self.e.db.execute("SELECT count(*) FROM lightning_watch").fetchone()[0], 0)
+        self.e.db.close()
+        self.open()
+        self.assertEqual(command(self.e, ["ln-status"])[0]["state"], "waiting")
+        with self.assertRaises(ValueError):
+            submit("ln-sync", 2)
+        with self.assertRaises(ValueError):
+            command(self.e, ["ln-sync"])
+        def syncs():
+            return sum(c.args[0]=="wallet/sync" for c in self.wallet.call.call_args_list)
+        self.assertEqual(syncs(), 0)
+        self.assertEqual(submit("ln-sync", 3, confirm="MAINNET")[0]["state"], "settled")
+        self.assertEqual(command(self.e, ["ln-sync", "--confirm-mainnet"])[0]["state"], "settled")
+        self.assertEqual(syncs(), 1)
+        self.assertEqual(self.sent, 0)
+        for secret in (MAIN, KEY, "sensitive"):
+            self.assertNotIn(secret, json.dumps(snapshot(self.e, 0)))
+
+    def test_reject_signet_invoice_returned_to_mainnet_station(self):
+        os.environ["BM_NETWORK"] = "mainnet"
+        with self.assertRaisesRegex(ValueError, "this network"):
+            command(self.e, ["ln-invoice", "21"])
+        self.assertEqual(self.e.lightning.activity(), [])
+        self.assertEqual(self.sent, 0)
+
     def test_mainnet_and_demo_limits(self):
         os.environ["BM_NETWORK"]="mainnet"
         self.invoice = MAIN
