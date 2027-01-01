@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## January 1, 2027
 
+- Documented [manual Mainnet Lightning settlement](docs/experimental-rails.md#lightning-on-mainnet) and tested receive recovery after a simulated restart. Automatic Lightning checks remain Signet-only.
 - Lightning receive now shows the network, requested sats, estimated fee and net amount. The dashboard hides expired invoice text and QR codes while keeping settlement checks available.
 
 ## December 31, 2026

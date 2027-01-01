@@ -44,4 +44,21 @@ Start with `BM_LIGHTNING=1 make preview` for a simulation. For a radio test, upd
 
 For a new invoice, B waits over Tor for Ark to report a change. A matching encrypted radio hint wakes A to check and claim the payment. A starts checking pending sends immediately. Only Bark's local result changes a payment to paid or settled. A checks again after 30 seconds for an outstanding send or 120 seconds for an unpaid invoice if needed. Checks are bounded to 15 minutes from creation or submission, with an earlier cutoff for expiring invoices. If a wait ends or the link reconnects, use `ln-sync` for any unresolved payment after that window.
 
-If a renewal check is due, run `./bm a refresh-status` before reviewing a new payment. After a timeout or uncertain result, check status and sync the existing payment. **Do not pay again.** A missing reply can follow settlement. An uncertain send also blocks new renewals. For a refused send with no movement, see [operator review after invoice expiry](debit-recovery.md). Monitor expiry and preserve the original journal. Mainnet Lightning remains unverified. Use Signet for testing.
+If a renewal check is due, run `./bm a refresh-status` before reviewing a new payment. After a timeout or uncertain result, check status and sync the existing payment. **Do not pay again.** A missing reply can follow settlement. An uncertain send also blocks new renewals. For a refused send with no movement, see [operator review after invoice expiry](debit-recovery.md). Monitor expiry and preserve the original journal. Start on Signet.
+
+## Lightning on Mainnet
+
+**Experimental.** The [radio payment results](results/README.md#short-turbo-on-signet) for Lightning are from Signet. The Mainnet tests so far cover simulated invoice handling, restart recovery and confirmation, plus a live radio pairing and TLS connections through Tor. Mainnet Lightning settlement over radio remains unverified.
+
+Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separate network state. Both stations need `BM_LIGHTNING=1`, `BM_EGRESS=tor` and `BM_LIGHTNING_AUTO=0`. Keep the dashboard private. The gateway can see invoice details and claim preimages. Never share a dashboard code, payment ticket or screenshot of an invoice.
+
+### Receive on Station A
+
+1. Check that the unlocked dashboard shows **Mainnet**, both radios are paired and A has no pending debit. Select **A → Lightning → Receive** and enter 1–100 whole sats.
+2. Choose **Create invoice**, check the estimated fee, net amount and expiry, then select **Show QR code**. Use the invoice only once. The CLI equivalent for a 100-sat invoice is `./bm a ln-invoice 100`.
+3. **As soon as the payer starts**, select **Check**, confirm the wallet-wide sync and choose **Sync and check**. The payer may still be waiting for A to claim the payment. The CLI equivalent is `./bm a ln-sync --confirm-mainnet`. Sync can advance other pending wallet operations.
+4. Look for **settled** on A and verify the credit. `./bm a ln-status` checks existing activity without initiating a wallet-wide sync. If the result is uncertain, check the original invoice and [reconcile the payment](debit-recovery.md) before taking further action.
+
+### Pay a Mainnet invoice
+
+Select **Lightning → Pay** and review a fixed-amount Mainnet BOLT11 invoice (`lnbc`). Check the destination, amount, fee, total debit and expiry before confirming once. The CLI uses `./bm a ln-review "$INVOICE"` and then `./bm a ln-pay "$TICKET" --confirm-mainnet`. Keep the ticket private. Wait for **paid**. If the response is lost, check the existing payment and sync as needed. **Never resend to resolve a timeout.**
