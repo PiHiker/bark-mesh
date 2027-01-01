@@ -2,7 +2,7 @@
 
 Station A had no Internet connection. It signed payments locally and used a radio to reach Station B, which connected to Ark over Tor. The two radios were close together on a bench.
 
-[Mainnet](#mainnet-ark-payments) · [Signet](#signet-payments) · [Radio tests](#short-turbo-radio-tests) · [Full timeline](history.md#measurement-log)
+[Mainnet Ark](#mainnet-ark-payments) · [Mainnet Lightning](#mainnet-lightning-receive) · [Signet](#signet-payments) · [Radio tests](#short-turbo-radio-tests) · [Full timeline](history.md#measurement-log)
 
 ## Mainnet Ark payments
 
@@ -26,6 +26,17 @@ Each row shows two separate payments. Sends end when A records the debit. Receiv
 | Reused proof data | **6.1 s** | **≈6 s** from alert |
 
 **Why did the last receive take less time?** Both stations already had part of the proof. B sent 1,610 bytes instead of 15,444 in the previous trial. We also changed how often the radios acknowledged packets. With one payment per direction at each stage, we can’t separate the effects of those changes. [Short Turbo data](short-turbo-mainnet.csv) · [Timing details](history.md#short-turbo-on-mainnet)
+
+## Mainnet Lightning receive
+
+**January 1, 2027.** Station A reported the first BOLT11 invoice as **settled** over the radio link. Station B relayed requests over Tor without running a wallet. The operator initiated a manual wallet-wide sync.
+
+| Lab operation | Elapsed time |
+| --- | ---: |
+| Request the invoice | 1.31 s |
+| Run the manual sync and check settlement | 66.33 s |
+
+We measured each operation from the start of its local service to completion. The balance changed before the dashboard marked the invoice **settled**. We did not capture when the payer initiated payment or when the balance first changed. **End-to-end payment time is unknown.** Mainnet Lightning sends and automatic wakeups remain unverified.
 
 ## Signet payments
 

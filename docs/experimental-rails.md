@@ -48,7 +48,7 @@ If a renewal check is due, run `./bm a refresh-status` before reviewing a new pa
 
 ## Lightning on Mainnet
 
-**Experimental.** The [radio payment results](results/README.md#short-turbo-on-signet) for Lightning are from Signet. The Mainnet tests so far cover simulated invoice handling, restart recovery and confirmation, plus a live radio pairing and TLS connections through Tor. Mainnet Lightning settlement over radio remains unverified.
+**Experimental.** Station A verified [one Mainnet Lightning receive](results/README.md#mainnet-lightning-receive) with a manual check. Mainnet Lightning sends remain unverified. The gateway can watch Lightning invoices and wake A on [Signet](#lightning-on-signet) only. The Ark mailbox watch does not track Lightning invoices.
 
 Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separate network state. Both stations need `BM_LIGHTNING=1`, `BM_EGRESS=tor` and `BM_LIGHTNING_AUTO=0`. Keep the dashboard private. The gateway can see invoice details and claim preimages. Never share a dashboard code, payment ticket or screenshot of an invoice.
 
