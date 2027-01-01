@@ -1435,6 +1435,33 @@ class RelayTest(unittest.TestCase):
                 self.assertTrue(link.connected.wait(5) and link.session_proofs)
                 self.assertIsNone(link.cache_pair)
 
+    def test_invoice_packing_negotiation_preserves_profile(self):
+        from unittest.mock import patch
+        with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor", BM_LIGHTNING_PACK="1",
+                        BM_PROOF_CACHE="1", BM_SLIM_HEADER="1"):
+            self.pair(window=12,piggyback="ab")
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+                self.assertTrue(link.ln_pack and link.slim and link.piggyback and link.wide)
+                self.assertIsNotNone(link.cache_pair)
+
+    def test_invoice_packing_requires_both_helpers(self):
+        from unittest.mock import patch
+        launch = subprocess.Popen
+        def helper(args, **kwargs):
+            if args[1] == "b":
+                kwargs["env"].pop("BARKMESH_LN_PACK")
+            return launch(args, **kwargs)
+
+        with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor", BM_LIGHTNING_PACK="1",
+                        BM_PROOF_CACHE="1", BM_SLIM_HEADER="1"), patch.object(subprocess,"Popen",side_effect=helper):
+            self.pair(window=12,piggyback="ab")
+            for link in (self.a,self.b):
+                self.assertTrue(link.connected.wait(5))
+                self.assertFalse(link.ln_pack)
+                self.assertTrue(link.slim and link.piggyback and link.wide)
+                self.assertIsNotNone(link.cache_pair)
+
     def test_session_proofs_need_both_helpers(self):
         from unittest.mock import patch
         launch = subprocess.Popen

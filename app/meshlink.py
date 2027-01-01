@@ -14,7 +14,7 @@ import mailwatch
 import lnwatch
 from protocol import pack_message, unpack_message
 from radio import FRAME_BYTES
-from routes import network, wire_prefix
+from routes import network, wire_prefix, lightning_enabled
 
 HEADER = struct.Struct("!3s8sIB")
 SLIM_HEADER = struct.Struct("!4s3sB")
@@ -144,6 +144,8 @@ class MeshLink:
         self.ln_waits = None
         self.mailwatch = mailwatch.Receiver() if relay and side == "a" and mailwatch.enabled() else None
         self.subscription = mailwatch.Subscription(self) if relay and side == "b" and mailwatch.enabled() else None
+        self.offer_ln_pack = relay and os.getenv("BM_LIGHTNING_PACK") == "1" and lightning_enabled()
+        self.ln_pack = False
         self.offer_cache = relay and os.getenv("BM_PROOF_CACHE", "0") == "1"
         self.cache_pair = None
         self.offer_slim = slim_header_enabled(os.getenv("BM_SLIM_HEADER", "0"))
@@ -191,6 +193,7 @@ class MeshLink:
                                                    BARKMESH_MAILBOX_COMPACT="1" if relay else "0",
                                                    BARKMESH_PIGGYBACK="1" if piggyback else "0",
                                                    BARKMESH_SLIM_ACK="1" if piggyback and self.offer_slim else "0",
+                                                   BARKMESH_LN_PACK="1" if self.offer_ln_pack else "0",
                                                    BARKMESH_PROOF_CACHE="1" if self.offer_cache else "0",
                                                    BARKMESH_SESSION_PROOFS="1" if relay else "0",
                                                    BARKMESH_WIDE_WINDOW="1" if self.window > 4 else "0",
@@ -260,7 +263,7 @@ class MeshLink:
                     proof_cache=self.cache_pair is not None,
                     mailbox_compression=self.mailbox_compression,
                     lightning_waits=self.ln_waits.metrics() if self.ln_waits else None,
-                    lightning_notices=self.ln_notices,
+                    lightning_notices=self.ln_notices, lightning_pack=self.ln_pack,
                     mailbox_timing=self.mailwatch.metrics() if self.mailwatch else None,
                     prefetch=self.subscription.metrics() if self.subscription else None,
                     mailbox_watch=(self.mailwatch.status() if self.mailwatch else
@@ -702,6 +705,11 @@ class MeshLink:
 
     def _decode(self):
         ready = exact(self.app, 1)[0]
+        if ready == 2:
+            if not self.offer_ln_pack:
+                raise ConnectionError("Unexpected invoice negotiation")
+            self.ln_pack = True
+            ready = exact(self.app, 1)[0]
         if ready == 0:
             if not self.offer_cache:
                 raise ConnectionError("Unexpected proof cache negotiation")
@@ -711,7 +719,7 @@ class MeshLink:
             self.cache_pair = exact(self.app, 32)
         proofs = bool(ready & 0x04)
         ready &= ~0x04
-        if ((proofs and (ready & 0x60) != 0x60) or
+        if ((self.ln_pack and ready == 1) or (proofs and (ready & 0x60) != 0x60) or
                 ready not in (1, 3, 0x83, 0x43, 0xc3, 0x63, 0xe3,
                           0x13, 0x93, 0x53, 0xd3, 0x73, 0xf3,
                           0x0b, 0x8b, 0x4b, 0xcb, 0x6b, 0xeb,

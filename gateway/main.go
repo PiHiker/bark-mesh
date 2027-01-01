@@ -127,6 +127,10 @@ func config(dir string) (*tls.Config, error) {
 		if os.Getenv("BARKMESH_SLIM_ACK") == "1" && os.Getenv("BARKMESH_SLIM_HEADER") == "1" && os.Getenv("BARKMESH_PIGGYBACK") == "1" {
 			protocols = append([]string{protocols[0] + "a"}, protocols...)
 		}
+		// Only a matching preferred v3 profile can negotiate invoice packing.
+		if os.Getenv("BARKMESH_LN_PACK") == "1" {
+			protocols = append([]string{protocols[0] + "i"}, protocols...)
+		}
 	}
 	identity, err := tls.LoadX509KeyPair(filepath.Join(dir, "cert.pem"), filepath.Join(dir, "identity.pem"))
 	if err != nil {
@@ -180,6 +184,8 @@ func run(side, dir string, wire, app net.Conn) error {
 	if negotiated != "barkmesh/2" && !strings.HasPrefix(negotiated, "barkmesh/3") {
 		return errors.New("wrong relay protocol")
 	}
+	invoices := strings.HasSuffix(negotiated, "i")
+	negotiated = strings.TrimSuffix(negotiated, "i")
 	if strings.HasSuffix(negotiated, "a") {
 		features |= 0x80
 		negotiated = strings.TrimSuffix(negotiated, "a")
@@ -232,6 +238,10 @@ func run(side, dir string, wire, app net.Conn) error {
 		pair.Write(cfg.Certificates[0].Certificate[0])
 		pair.Write(st.PeerCertificates[0].Raw)
 		header = pair.Sum([]byte{0, ready})
+	}
+	if invoices {
+		// Local-only prefix. The optional disk cache header follows unchanged.
+		header = append([]byte{2}, header...)
 	}
 	if _, err = app.Write(header); err != nil {
 		return err

@@ -44,6 +44,7 @@ See [radio tuning](radio-tuning.md) and [proof reuse](compression.md) for compat
 | `BM_AUTO_RENEW_SIGNET` | `0` | Authorizes recurring Signet renewals and associated fees on Gateway A. Disabling leaves submitted rounds to verify. |
 | `BM_GATEWAY_FEE_ADDRESS` | `empty` | Set on A to offer a separate, optional one-sat gateway payment. Keep the payout address private. |
 | `BM_LIGHTNING` | `0` | Experimental BOLT11 over Tor. Enable on both stations. [Mainnet](experimental-rails.md#lightning-on-mainnet) defaults to manual settlement checks. |
+| `BM_LIGHTNING_PACK` | `0` | Both Tor Gateway peers. Opt into packing BOLT11 text when it saves at least one radio fragment. Requires Lightning and updated TLS helpers. |
 | `BM_LIGHTNING_AUTO` | `0` | Both Tor Gateway peers. `1` enables Signet checks. `receive` offers [one Mainnet sync per approved invoice](experimental-rails.md#lightning-on-mainnet). |
 | `BM_ONCHAIN` | `0` | Experimental Signet Bitcoin over Tor. Both stations must opt in. |
 

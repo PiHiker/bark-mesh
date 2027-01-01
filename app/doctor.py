@@ -58,6 +58,9 @@ def radio_profile_ok(stations):
         lightning = env.get("BM_LIGHTNING","0")
         if lightning not in ("0","1") or (lightning == "1" and env.get("BM_EGRESS","tor") != "tor"):
             raise ValueError("Lightning requires Tor and BM_LIGHTNING=0 or 1")
+        pack = env.get("BM_LIGHTNING_PACK", "0")
+        if pack not in ("0", "1") or (pack=="1" and (lightning!="1" or env.get("LINK_MODE")!="hybrid")):
+            raise ValueError("BM_LIGHTNING_PACK requires Lightning in Tor Gateway mode")
         auto = env.get("BM_LIGHTNING_AUTO","0")
         modes = {"signet":"1", "mainnet":"receive"}
         if auto!="0" and (lightning!="1" or env.get("LINK_MODE")!="hybrid"
@@ -67,7 +70,7 @@ def radio_profile_ok(stations):
         if btc not in ("0","1") or (btc=="1" and (env.get("BM_NETWORK","signet")!="signet"
                 or env.get("BM_EGRESS","tor")!="tor")):
             raise ValueError("BM_ONCHAIN requires Signet and Tor")
-        sizes.add((btc,frame_bytes(env.get("BM_FRAME_BYTES", "200")),large,cache,watch,lightning,auto))
+        sizes.add((btc,frame_bytes(env.get("BM_FRAME_BYTES", "200")),large,cache,watch,lightning,auto,pack))
         hop_limit(env.get("BM_HOP_LIMIT", "1"))
         ack_window(env.get("BM_ACK_WINDOW", "1"))
         piggyback_enabled(env.get("BM_PIGGYBACK", "0"))
