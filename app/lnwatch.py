@@ -2,6 +2,7 @@
 import hashlib
 import os
 import threading
+import time
 
 from routes import lightning_enabled, network
 
@@ -39,12 +40,12 @@ def token(key):
 
 
 class Waits:
-    """One bounded Tor long poll per hash on this authenticated session."""
+    """One bounded Tor watch per hash on this authenticated session."""
     def __init__(self, link):
         self.link = link
         self.lock = threading.Lock()
         self.pending = {}
-        self.counts = dict(started=0, completed=0, errors=0, written=0)
+        self.counts = dict(started=0, completed=0, errors=0, written=0, retries=0)
 
     def cancel(self):
         # Cancel outside the lock since a callback may run synchronously.
@@ -70,11 +71,45 @@ class Waits:
             if not self.link.ready() or ident in self.pending or len(self.pending)>=12:
                 return
             target = RECEIVE if method==START else CHECK
-            future = channel.unary_unary(target).future(
-                payload[:34]+b"\x10\x01", metadata=metadata, timeout=TTL)
+            rpc = channel.unary_unary(target)
+            request = payload[:34]+b"\x10\x01"
+            deadline = time.monotonic()+TTL
+            future = rpc.future(request, metadata=metadata, timeout=TTL)
             self.pending[ident] = future
             self.counts["started"] += 1
-        future.add_done_callback(lambda f: self.done(ident,f,method))
+        if method==START and mainnet_receive():
+            future.add_done_callback(lambda f: self.receive_done(
+                ident, f, rpc, request, metadata, deadline))
+        else:
+            future.add_done_callback(lambda f: self.done(ident,f,method))
+
+    def receive_done(self, ident, future, rpc, request, metadata, deadline):
+        # Retry only the read-only CheckLightningReceive. Reuse the Tor channel,
+        # original deadline and slot. Neither invoice creation nor sync is retried.
+        try:
+            error = future.exception()
+            unavailable = error is not None and error.code().name=="UNAVAILABLE"
+        except Exception:
+            unavailable = False
+        if unavailable:
+            retry = None
+            with self.lock:
+                if self.pending.get(ident) is not future:
+                    return
+                remaining = deadline-time.monotonic()
+                if remaining>0 and self.link.ready():
+                    try:
+                        retry = rpc.future(request, metadata=metadata,
+                                           timeout=remaining, wait_for_ready=True)
+                    except Exception:
+                        pass  # Report the original failure through done().
+                    else:
+                        self.pending[ident] = retry
+                        self.counts["retries"] += 1
+            if retry is not None:
+                retry.add_done_callback(lambda f: self.done(ident,f,START))
+                return
+        self.done(ident, future, START)
 
     def done(self, ident, future, method):
         with self.lock:

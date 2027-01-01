@@ -1219,7 +1219,7 @@ class RelayTest(unittest.TestCase):
                 if mode=="receive":
                     self.assertEqual(fn(request,ctx),rpc.return_value)
                     if i:
-                        self.assertEqual(rpc.future.call_count,1)
+                        self.assertEqual(rpc.future.call_count,2)
                         self.assertEqual(self.b.ln_waits.metrics()["started"],1)
                         continue
                     rpc.future.assert_not_called()
@@ -1231,6 +1231,14 @@ class RelayTest(unittest.TestCase):
                 channel.unary_unary.assert_called_with(lnwatch.RECEIVE if not i else method)
                 rpc.future.assert_called_with(request+b"\x10\x01",metadata=meta,timeout=900)
                 self.assertTrue(self.a.ln_ready.empty())
+                if mode=="receive":
+                    error = RuntimeError()
+                    error.code = Mock(return_value=grpc.StatusCode.UNAVAILABLE)
+                    retry = rpc.future.return_value = Future()
+                    wait.set_exception(error)
+                    self.assertEqual(self.b.ln_waits.metrics()["retries"],1)
+                    self.assertTrue(self.a.ln_ready.empty())
+                    wait = retry
                 wait.set_result(b"private")
                 self.assertEqual(self.a.ln_ready.get(timeout=4),lnwatch.token(key))
                 self.assertEqual(self.a.report()["lightning_notices"],i+1)

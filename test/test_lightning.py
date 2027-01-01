@@ -404,6 +404,56 @@ class LightningTests(unittest.TestCase):
         self.e.lightning.after_mailbox()
         self.wallet.call.assert_not_called()
 
+    def test_gateway_retries_only_mainnet_receive_wait_with_remaining_time(self):
+        from concurrent.futures import Future
+        self.mainnet_watch()
+        waits = lnwatch.Waits(self.radio)
+        channel = Mock()
+        rpc = channel.unary_unary.return_value
+        first, second = Future(), Future()
+        rpc.future.side_effect = [first, second]
+        payload = b"\x0a\x20"+bytes.fromhex(KEY)
+        error = RuntimeError()
+        error.code = Mock()
+        error.code.return_value.name = "UNAVAILABLE"
+        with patch("lnwatch.time.monotonic",return_value=100) as clock:
+            waits.start(channel,lnwatch.START,payload+b"extra",[],b"")
+            clock.return_value = 115
+            first.set_exception(error)
+        channel.unary_unary.assert_called_once_with(lnwatch.RECEIVE)
+        rpc.future.assert_called_with(payload+b"\x10\x01",metadata=[],timeout=885,wait_for_ready=True)
+        self.assertEqual(waits.metrics()["retries"],1)
+        self.assertEqual(waits.metrics()["active"],1)
+        second.set_exception(error)
+        self.assertEqual(waits.metrics()["errors"],1)
+        self.assertEqual(waits.metrics()["active"],0)
+        self.assertEqual(rpc.future.call_count,2)
+        self.radio.write.assert_not_called()
+
+    def test_gateway_receive_wait_never_extends_or_revives_a_session(self):
+        from concurrent.futures import Future
+        self.mainnet_watch()
+        for mode in ("closed","expired","denied","cancelled"):
+            waits = lnwatch.Waits(self.radio)
+            self.radio.ready.return_value = True
+            channel = Mock()
+            f = channel.unary_unary.return_value.future.return_value = Future()
+            error = RuntimeError()
+            error.code = Mock()
+            error.code.return_value.name = "PERMISSION_DENIED" if mode=="denied" else "UNAVAILABLE"
+            with patch("lnwatch.time.monotonic",return_value=0) as clock:
+                waits.start(channel,lnwatch.START,b"\x0a\x20"+bytes.fromhex(KEY),[],b"")
+                if mode=="cancelled":
+                    waits.cancel()
+                else:
+                    clock.return_value = 901 if mode=="expired" else 4
+                    self.radio.ready.return_value = mode!="closed"
+                    f.set_exception(error)
+            self.assertEqual(waits.metrics()["retries"],0)
+            self.assertEqual(waits.metrics()["active"],0)
+            self.assertEqual(channel.unary_unary.return_value.future.call_count,1)
+        self.radio.write.assert_not_called()
+
     def test_late_hint_reads_settled_receipt_before_sync(self):
         demo_command(self.e,self.mainnet_watch())
         self.state = "settled"
