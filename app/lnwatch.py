@@ -1,4 +1,4 @@
-"""Signet-only, short-lived settlement hints. No invoice or preimage storage."""
+"""Short-lived settlement hints. No invoice or preimage storage."""
 import hashlib
 import os
 import threading
@@ -12,9 +12,25 @@ CHECK = "/bark_server.ArkService/CheckLightningPayment"
 RECEIVE = "/bark_server.ArkService/CheckLightningReceive"
 
 
+def mainnet_receive():
+    return (os.getenv("BM_LIGHTNING_AUTO") == "receive" and network() == "mainnet"
+            and os.getenv("LINK_MODE") == "hybrid" and lightning_enabled())
+
+
 def enabled():
-    return (os.getenv("BM_LIGHTNING_AUTO") == "1" and network() == "signet"
-            and lightning_enabled())
+    return mainnet_receive() or (os.getenv("BM_LIGHTNING_AUTO") == "1"
+            and network() == "signet" and lightning_enabled())
+
+
+# The station handles wallet commands serially. Its local gRPC relay runs
+# on a separate thread during the invoice call. Never mark a manual invoice.
+issuing = threading.Event()
+
+
+def requested(method):
+    if mainnet_receive():
+        return method==START and issuing.is_set()
+    return method in (START,CHECK) and enabled()
 
 
 def token(key):
@@ -42,7 +58,7 @@ class Waits:
             return dict(self.counts,active=len(self.pending))
 
     def start(self, channel, method, payload, metadata, response):
-        if not enabled() or method not in (START,CHECK):
+        if not enabled() or method not in (START,CHECK) or (method==CHECK and mainnet_receive()):
             return
         # Bark 0.9.3 field 1 is the 32-byte payment hash. Only watch a
         # pending outgoing payment, never an already final response.
@@ -62,8 +78,9 @@ class Waits:
 
     def done(self, ident, future, method):
         with self.lock:
-            if self.pending.pop(ident,None) is not future:
+            if self.pending.get(ident) is not future:
                 return
+            del self.pending[ident]
         try:
             result = future.result()
             if method==CHECK and result==b"\x0a\x00":

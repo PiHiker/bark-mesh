@@ -81,7 +81,9 @@ def snapshot(e, balance, full=False):
                 lightning_enabled=lightning_enabled() and not getattr(e,"relay_only",False),
                 lightning=e.lightning.activity(),
                 lightning_auto=dict(checks=e.lightning.auto_checks,wakes=e.lightning.auto_wakes,
-                                    checking=e.lightning.checking)
+                                    checking=e.lightning.checking,
+                                    receive_only=lnwatch.mainnet_receive(),
+                                    armed=e.lightning.watching(), last_receive_ms=e.lightning.last_receive_ms)
                     if lnwatch.enabled() and os.getenv("LINK_MODE")=="hybrid" and os.getenv("SIDE")=="a" else None,
                 pending_debits=e.pending_debits(),
                 pending_round=pending if type(pending) is int and pending >= 0 else None,
@@ -239,7 +241,9 @@ def demo_command(e, request):
           and value["source"] in ("ark","bitcoin") and isinstance(value["address"],str)
           and type(value["sats"]) is int and 330<=value["sats"]<=500):
         args = [action,value["source"],value["address"],str(value["sats"])]
-    elif action=="ln-invoice" and type(value) is int and 1<=value<=100:
+    elif action in ("ln-invoice","ln-invoice-watch") and type(value) is int and 1<=value<=100:
+        if action=="ln-invoice-watch" and (chain!="mainnet" or confirm!="WATCH MAINNET"):
+            raise ValueError("Confirm one automatic wallet-wide Mainnet sync")
         args = [action,str(value)]
     elif action in ("ln-review","ln-pay","btc-pay") and isinstance(value,str):
         args = [action,value]
@@ -280,6 +284,8 @@ def demo_command(e, request):
         return e.renewal.preview(browser=True)
     if action == "renew":
         return e.renewal.start(ticket=value)
+    if action=="ln-invoice-watch":
+        return e.lightning.invoice(value,limit=100,watch=True)
     if action=="ln-review":
         return e.lightning.prepare(value,limit=100)
     if action=="ln-pay":

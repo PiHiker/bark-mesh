@@ -1,5 +1,7 @@
 """Fixed-amount BOLT11 through local Barkd. Only Bark signs or settles."""
 from datetime import datetime
+import os
+import time
 import queue
 import lnwatch
 import re
@@ -49,6 +51,8 @@ class Lightning:
         self.auto_seen = {}
         self.auto_checks = self.auto_wakes = 0
         self.checking = False
+        self.receive_once = None
+        self.last_receive_ms = None
         self.review = None
         engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning (
             hash TEXT PRIMARY KEY, role TEXT NOT NULL, sats INTEGER NOT NULL,
@@ -84,21 +88,38 @@ class Lightning:
             raise ValueError("Check the Lightning fee estimate")
         return fee
 
-    def invoice(self, amount, limit=500):
+    def invoice(self, amount, limit=500, *, watch=False):
         if type(amount) is not int or not 1<=amount<=limit:
             raise ValueError(f"Use 1–{limit} sats")
         self.require()
+        if watch and (not lnwatch.mainnet_receive() or os.getenv("SIDE")!="a"
+                      or self.e.gateway or self.watching() or not self.idle()):
+            raise ValueError("One automatic check requires idle Mainnet Station A in receive mode")
         fee = self.estimate("receive",amount)
-        reply = self.e.wallet.call("lightning/receives/invoice",{"amount_sat":amount})
+        if watch:
+            lnwatch.issuing.set()
+        try:
+            reply = self.e.wallet.call("lightning/receives/invoice",{"amount_sat":amount})
+        finally:
+            if watch:
+                lnwatch.issuing.clear()
         sats, key, expiry = parse_invoice(self.e.wallet,reply["invoice"],self.e.now(),limit)
         if sats!=amount or reply["payment_hash"]!=key:
             raise ValueError("Bark invoice details did not match")
         self.e.db.execute("INSERT INTO lightning VALUES (?,'receive',?,'waiting',?)",
                           (key,sats,self.e.now()))
+        if watch:
+            # Bind permission to this process, paired session and invoice only.
+            deadline = min(expiry, self.e.now()+lnwatch.TTL)
+            self.receive_once = (key, deadline, time.monotonic()+lnwatch.TTL, self.e.radio.current)
+            self.last_receive_ms = None
         self.arm(key,expiry)
         self.auto_scan = 0
         self.auto_due = min(self.auto_due or self.e.now()+120,self.e.now()+120)
-        return dict(invoice=reply["invoice"],sats=sats,fee=fee,expires=expiry,network=network())
+        info = dict(invoice=reply["invoice"],sats=sats,fee=fee,expires=expiry,network=network())
+        if watch:
+            info["watch_until"] = deadline
+        return info
 
     def preflight(self, invoice, limit, expected=None):
         self.require()
@@ -220,17 +241,65 @@ class Lightning:
         self.e.wallet.report_due = 0
 
     def arm(self,key,expiry=None):
-        if lnwatch.enabled():
+        if lnwatch.enabled() and network()=="signet":
             deadline = self.e.now()+lnwatch.TTL
             self.e.db.execute("DELETE FROM lightning_watch WHERE deadline<=?",(self.e.now(),))
             self.e.db.execute("INSERT INTO lightning_watch VALUES (?,?)",
                               (key,min(deadline,expiry) if expiry else deadline))
+
+    def idle(self):
+        return self.e.pending_debits()==0 and self.e.wallet.pending_round==0
+
+    def watching(self):
+        if self.receive_once:
+            key, deadline, until, link = self.receive_once
+            if (self.e.now()>=deadline or time.monotonic()>=until
+                    or not self.e.radio.ready() or link is not self.e.radio.current):
+                self.receive_once = None
+        return self.receive_once is not None
+
+    def receive_hint(self):
+        e = self.e
+        armed = self.watching()
+        for _ in range(12):
+            try:
+                ident = e.radio.current.ln_ready.get_nowait()
+            except queue.Empty:
+                break
+            if not armed or ident!=lnwatch.token(bytes.fromhex(self.receive_once[0])):
+                continue
+            key = self.receive_once[0]
+            self.receive_once = None  # Consume before any RPC, even on failure.
+            row = e.db.execute("""SELECT sats FROM lightning WHERE hash=?
+                AND role='receive' AND state='waiting'""", (key,)).fetchone()
+            if not row or not self.idle() or e.gateway or os.getenv("SIDE")!="a":
+                return False
+            start = time.monotonic()
+            self.require()
+            self.auto_checks += 1
+            self.auto_wakes += 1
+            self.checking = True
+            try:
+                e.record("Lightning receive wakeup")
+                e.publish_sending()
+                e.wallet.call("wallet/sync", {})
+                state = self.status(key, "receive", row["sats"])
+                self.update(key, state)
+                if state=="settled":
+                    self.last_receive_ms = round((time.monotonic()-start)*1000)
+            finally:
+                self.checking = False
+                e.wallet.report_due = 0
+            return True
+        return False
 
     def tick(self):
         """Offline station only. A hint can schedule sync, never a payment."""
         e = self.e
         if not lnwatch.enabled() or getattr(e,"relay_only",False) or not e.radio.ready():
             return False
+        if lnwatch.mainnet_receive():
+            return self.receive_hint()
         now = e.now()
         notices = e.radio.current.ln_ready
         if now < self.auto_scan and notices.empty():
@@ -292,6 +361,7 @@ class Lightning:
             ORDER BY role='pay' DESC, rowid<=? DESC, rowid DESC LIMIT 12""",
             (self.receive_cursor,)).fetchall()
         if sync and rows:
+            self.receive_once = None
             # Manual-mode Barkd drives HTLCs only during wallet-wide sync.
             self.e.wallet.call("wallet/sync",{})
         for row in rows:

@@ -315,6 +315,133 @@ class LightningTests(unittest.TestCase):
             command(self.e,["ln-review",INV])
         self.wallet.call.assert_not_called()
 
+    def mainnet_watch(self):
+        os.environ.update(BM_NETWORK="mainnet", BM_LIGHTNING_AUTO="receive", LINK_MODE="hybrid")
+        self.invoice = MAIN
+        self.wallet.pending_round = 0
+        self.radio.current.ln_ready = queue.Queue()
+        self.hint = lnwatch.token(bytes.fromhex(KEY))
+        return dict(action="ln-invoice-watch", network="mainnet", value=21,
+                    nonce="b"*32, confirm="WATCH MAINNET")
+
+    def test_receive_needs_explicit_single_use_permission(self):
+        req = self.mainnet_watch()
+        for flag in (None, "MAINNET"):
+            with self.assertRaises(ValueError):
+                demo_command(self.e,dict(req,confirm=flag))
+        self.wallet.call.assert_not_called()
+        demo_command(self.e,dict(req,action="ln-invoice",confirm=None))
+        self.radio.current.ln_ready.put(self.hint)
+        self.now += 200
+        self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(lnwatch.requested(lnwatch.START))
+        self.assertEqual(self.state,"unknown")
+
+    def test_mainnet_wake_verifies_one_receipt(self):
+        req = self.mainnet_watch()
+        def observe(path,body=None):
+            self.assertEqual(lnwatch.requested(lnwatch.START),path=="lightning/receives/invoice")
+            self.assertFalse(lnwatch.requested(lnwatch.CHECK))
+            return self.rest(path,body)
+        self.wallet.call.side_effect = observe
+        info = demo_command(self.e,req)
+        self.assertEqual(info["watch_until"],self.now+900)
+        with self.assertRaises(ValueError):
+            demo_command(self.e,req)
+        with self.assertRaises(ValueError):
+            self.e.lightning.invoice(21,watch=True)
+        self.assertTrue(snapshot(self.e,0)["lightning_auto"]["armed"])
+        self.now += 125
+        q = self.radio.current.ln_ready
+        q.put(0)
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.state,"unknown")
+        q.put(self.hint)
+        q.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        status = snapshot(self.e,0)
+        self.assertFalse(status["lightning_auto"]["armed"])
+        self.assertIsNotNone(status["lightning_auto"]["last_receive_ms"])
+        self.assertEqual(sum(c.args[0]=="wallet/sync" for c in self.wallet.call.call_args_list),1)
+        self.assertEqual(self.sent,0)
+        for secret in (MAIN, KEY, "sensitive"):
+            self.assertNotIn(secret,json.dumps(status))
+
+    def test_mainnet_hint_timeout_does_not_retry(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.radio.current.ln_ready.put(self.hint)
+        self.radio.current.ln_ready.put(self.hint)
+        def fail(path,body=None):
+            if path=="wallet/sync":
+                raise TimeoutError
+            return self.rest(path,body)
+        self.wallet.call.side_effect = fail
+        with self.assertRaises(TimeoutError):
+            self.e.lightning.tick()
+        self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.checking)
+        self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertEqual(self.sent,0)
+
+    def test_mainnet_hint_is_not_proof(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.radio.current.ln_ready.put(self.hint)
+        def mismatch(path,body=None):
+            if path=="lightning/receives/"+KEY:
+                return dict(payment_hash=KEY,state="settled",amount_sat=20)
+            return self.rest(path,body)
+        self.wallet.call.side_effect = mismatch
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+        self.assertIsNone(self.e.lightning.last_receive_ms)
+
+    def test_mainnet_watch_expires_without_timer_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.now += lnwatch.TTL
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertEqual(self.state,"unknown")
+
+    def test_mainnet_watch_stops_on_reconnect(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.radio.current = Mock(ln_ready=queue.Queue())
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertEqual(self.state,"unknown")
+
+    def test_mainnet_watch_does_not_survive_restart(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.e.db.close()
+        self.open()
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.state,"unknown")
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+
+    def test_mainnet_pending_blocks_wake(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.radio.current.ln_ready.put(self.hint)
+        with patch.object(self.e,"pending_debits",return_value=1):
+            self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertEqual(self.state,"unknown")
+        self.assertEqual(self.sent,0)
+
+    def test_mainnet_watch_rejects_wrong_scope(self):
+        self.mainnet_watch()
+        for key,bad in (("BM_NETWORK","signet"),("BM_LIGHTNING_AUTO","1"),("SIDE","b"),
+                        ("LINK_MODE","direct"),("BM_EGRESS","direct")):
+            with patch.dict(os.environ,{key:bad}), self.assertRaises(ValueError):
+                self.e.lightning.invoice(21,watch=True)
+        self.wallet.pending_round = 1
+        with self.assertRaises(ValueError):
+            self.e.lightning.invoice(21,watch=True)
+        self.assertFalse(lnwatch.issuing.is_set())
+
     def test_mainnet_receive_survives_restart_and_needs_manual_sync(self):
         os.environ.update(BM_NETWORK="mainnet", BM_LIGHTNING_AUTO="1")
         self.invoice = MAIN

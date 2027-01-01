@@ -1187,13 +1187,20 @@ class RelayTest(unittest.TestCase):
 
     @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
     def test_signet_lightning_long_poll_wakes_over_link(self):
+        self.lightning_wait("signet","1")
+
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_mainnet_lightning_receive_only_over_link(self):
+        self.lightning_wait("mainnet","receive")
+
+    def lightning_wait(self,chain,mode):
         import grpc, arkrelay as r, lnwatch
         from concurrent.futures import Future
         from unittest.mock import Mock, patch
         ctx = Mock()
         meta = [("x-user-agent","barkd/0.9.3"),("pver","6")]
         ctx.invocation_metadata.return_value = tuple(meta)
-        with patch.dict(os.environ,BM_NETWORK="signet",BM_LIGHTNING="1",BM_EGRESS="tor",BM_LIGHTNING_AUTO="1"), patch.object(
+        with patch.dict(os.environ,BM_NETWORK=chain,LINK_MODE="hybrid",BM_LIGHTNING="1",BM_EGRESS="tor",BM_LIGHTNING_AUTO=mode), patch.object(
                 grpc,"secure_channel") as server, patch.object(r,"checked_host",return_value="fixture.invalid"):
             self.pair(window=4)
             for link in (self.a,self.b):
@@ -1209,7 +1216,18 @@ class RelayTest(unittest.TestCase):
                 rpc.return_value = b"invoice" if not i else b"\x0a\x00"
                 rpc.future.return_value = wait
                 fn = handler.service(Mock(method=method)).unary_unary
-                self.assertEqual(fn(request,ctx),rpc.return_value)
+                if mode=="receive":
+                    self.assertEqual(fn(request,ctx),rpc.return_value)
+                    if i:
+                        self.assertEqual(rpc.future.call_count,1)
+                        self.assertEqual(self.b.ln_waits.metrics()["started"],1)
+                        continue
+                    rpc.future.assert_not_called()
+                    lnwatch.issuing.set()
+                try:
+                    self.assertEqual(fn(request,ctx),rpc.return_value)
+                finally:
+                    lnwatch.issuing.clear()
                 channel.unary_unary.assert_called_with(lnwatch.RECEIVE if not i else method)
                 rpc.future.assert_called_with(request+b"\x10\x01",metadata=meta,timeout=900)
                 self.assertTrue(self.a.ln_ready.empty())

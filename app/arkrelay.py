@@ -2061,7 +2061,7 @@ class LocalArk(grpc.GenericRpcHandler):
                     self.recent.offer(self.link)
                 request = encode(method, payload, metadata, self.recent,
                                  protocol=self.link.protocol, compact=True)
-                if method in (lnwatch.START,lnwatch.CHECK) and lnwatch.enabled():
+                if lnwatch.requested(method):
                     request = b"\x8f"+request[1:]
                 raw_size = len(payload)+META.size+len(metadata["x-user-agent"])
                 if len(request) > RPC_LIMIT:

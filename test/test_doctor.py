@@ -30,6 +30,16 @@ class DoctorTests(unittest.TestCase):
             with patch.dict("os.environ", env), self.assertRaisesRegex(ValueError, "RELAY_ONLY|Relay-only"):
                 station.run()
 
+    def test_mainnet_lightning_receive_profile(self):
+        env = dict(BM_NETWORK="mainnet",BM_LIGHTNING="1",BM_LIGHTNING_AUTO="receive",LINK_MODE="hybrid")
+        a = {"environment":env}
+        self.assertTrue(doctor.radio_profile_ok([a,a]))
+        self.assertFalse(doctor.radio_profile_ok([a,{"environment":dict(env,BM_LIGHTNING_AUTO="0")}]))
+        for key,bad in (("BM_NETWORK","signet"),("BM_EGRESS","direct"),("LINK_MODE","direct"),
+                        ("BM_LIGHTNING","0"),("BM_LIGHTNING_AUTO","1")):
+            with self.assertRaises(ValueError):
+                doctor.radio_profile_ok([a,{"environment":dict(env,**{key:bad})}])
+
     def test_auto_lightning_requires_paired_signet_gateway(self):
         env = dict(BM_LIGHTNING="1",BM_LIGHTNING_AUTO="1",LINK_MODE="hybrid")
         a = {"environment":env}
