@@ -53,6 +53,7 @@ class Lightning:
         self.checking = False
         self.receive_once = None
         self.last_receive_ms = None
+        self.mailbox_checks = ()
         self.review = None
         engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning (
             hash TEXT PRIMARY KEY, role TEXT NOT NULL, sats INTEGER NOT NULL,
@@ -113,6 +114,7 @@ class Lightning:
             deadline = min(expiry, self.e.now()+lnwatch.TTL)
             self.receive_once = (key, deadline, time.monotonic()+lnwatch.TTL, self.e.radio.current)
             self.last_receive_ms = None
+            self.mailbox_checks = ()
         self.arm(key,expiry)
         self.auto_scan = 0
         self.auto_due = min(self.auto_due or self.e.now()+120,self.e.now()+120)
@@ -265,9 +267,15 @@ class Lightning:
         # mailbox sync. Read only this invoice locally, even if B's wait failed.
         if not self.watching() or not lnwatch.mainnet_receive():
             return
+        # The local claim may commit just after the mailbox call returns.
+        now = time.monotonic()
+        self.mailbox_checks = (now+1, now+5)
+        self.local_receipt()
+
+    def local_receipt(self):
         key = self.receive_once[0]
         row = self.e.db.execute("""SELECT sats FROM lightning WHERE hash=?
-            AND role='receive' AND state='waiting'""", (key,)).fetchone()
+            AND role='receive' AND state IN ('waiting','uncertain')""", (key,)).fetchone()
         if not row:
             return
         try:
@@ -276,10 +284,15 @@ class Lightning:
             return  # A missing local receipt must not interrupt Ark reconciliation.
         if state=="settled":
             self.update(key, state)
+            return True
 
     def receive_hint(self):
         e = self.e
         armed = self.watching()
+        if armed and self.mailbox_checks and time.monotonic() >= self.mailbox_checks[0]:
+            self.mailbox_checks = self.mailbox_checks[1:]
+            if self.local_receipt():
+                return True
         for _ in range(12):
             try:
                 ident = e.radio.current.ln_ready.get_nowait()
@@ -295,6 +308,10 @@ class Lightning:
                 return False
             start = time.monotonic()
             self.require()
+            # A delayed alert can follow a successful mailbox claim.
+            if self.status(key, "receive", row["sats"])=="settled":
+                self.update(key, "settled")
+                return True
             self.auto_checks += 1
             self.auto_wakes += 1
             self.checking = True

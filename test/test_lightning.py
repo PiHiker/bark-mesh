@@ -404,6 +404,32 @@ class LightningTests(unittest.TestCase):
         self.e.lightning.after_mailbox()
         self.wallet.call.assert_not_called()
 
+    def test_late_hint_reads_settled_receipt_before_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.state = "settled"
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        self.assertFalse(self.e.lightning.watching())
+        self.assertEqual(self.e.lightning.auto_checks,0)
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_lagging_mailbox_claim_rechecks_locally(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.wallet.call.reset_mock()
+        with patch("lightning.time.monotonic",return_value=100) as clock:
+            self.e.lightning.after_mailbox()
+            self.assertFalse(self.e.lightning.tick())
+            clock.return_value = 101
+            self.assertFalse(self.e.lightning.tick())
+            self.state = "settled"
+            clock.return_value = 105
+            self.assertTrue(self.e.lightning.tick())
+            self.assertFalse(self.e.lightning.tick())
+        self.assertEqual([c.args[0] for c in self.wallet.call.call_args_list],
+                         ["lightning/receives/"+KEY]*3)
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+
     def test_mainnet_hint_timeout_does_not_retry(self):
         demo_command(self.e,self.mainnet_watch())
         self.radio.current.ln_ready.put(self.hint)
