@@ -705,7 +705,7 @@ class MeshLink:
 
     def _decode(self):
         ready = exact(self.app, 1)[0]
-        if ready == 2:
+        if ready == 4:
             if not self.offer_ln_pack:
                 raise ConnectionError("Unexpected invoice negotiation")
             self.ln_pack = True

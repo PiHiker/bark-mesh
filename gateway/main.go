@@ -241,7 +241,7 @@ func run(side, dir string, wire, app net.Conn) error {
 	}
 	if invoices {
 		// Local-only prefix. The optional disk cache header follows unchanged.
-		header = append([]byte{2}, header...)
+		header = append([]byte{4}, header...)
 	}
 	if _, err = app.Write(header); err != nil {
 		return err
