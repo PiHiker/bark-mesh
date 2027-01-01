@@ -236,6 +236,8 @@ class Lightning:
         return "waiting"
 
     def update(self,key,state):
+        if state=="settled" and self.receive_once and self.receive_once[0]==key:
+            self.receive_once = None
         self.e.db.execute("UPDATE lightning SET state=?,updated=? WHERE hash=? AND state!=?",
                           (state,self.e.now(),key,state))
         self.e.wallet.report_due = 0
@@ -257,6 +259,23 @@ class Lightning:
                     or not self.e.radio.ready() or link is not self.e.radio.current):
                 self.receive_once = None
         return self.receive_once is not None
+
+    def after_mailbox(self):
+        # Bark may claim an incoming Lightning payment during the regular
+        # mailbox sync. Read only this invoice locally, even if B's wait failed.
+        if not self.watching() or not lnwatch.mainnet_receive():
+            return
+        key = self.receive_once[0]
+        row = self.e.db.execute("""SELECT sats FROM lightning WHERE hash=?
+            AND role='receive' AND state='waiting'""", (key,)).fetchone()
+        if not row:
+            return
+        try:
+            state = self.status(key, "receive", row["sats"])
+        except Exception:
+            return  # A missing local receipt must not interrupt Ark reconciliation.
+        if state=="settled":
+            self.update(key, state)
 
     def receive_hint(self):
         e = self.e

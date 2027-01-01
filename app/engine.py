@@ -249,6 +249,7 @@ class Engine:
         if waiting:
             self.db.execute("INSERT OR REPLACE INTO inbox_poll VALUES (1,?)", (self.now()+300,))
         self.wallet.sync()
+        self.lightning.after_mailbox()
         if waiting:
             self.reconcile_external(receipts=True)
 

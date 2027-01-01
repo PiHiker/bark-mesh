@@ -369,6 +369,41 @@ class LightningTests(unittest.TestCase):
         for secret in (MAIN, KEY, "sensitive"):
             self.assertNotIn(secret,json.dumps(status))
 
+    def test_mailbox_claim_reconciles_without_second_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.wallet.call.reset_mock()
+        def receive(path,body=None):
+            if path=="wallet/sync/mailbox":
+                self.state = "settled"
+                return {"checkpoint":1}
+            return self.rest(path,body)
+        self.wallet.call.side_effect = receive
+        self.e.sync_mailbox()
+        self.assertEqual([c.args[0] for c in self.wallet.call.call_args_list],
+                         ["wallet/ark-info","wallet/sync/mailbox","lightning/receives/"+KEY])
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        self.assertFalse(self.e.lightning.watching())
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.auto_checks,0)
+        self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertEqual(self.sent,0)
+
+    def test_mailbox_needs_exact_local_receipt(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.wallet.last_balance = 321
+        for result in (TimeoutError(),dict(state="settled",payment_hash=KEY,amount_sat=22),
+                        dict(state="settled",payment_hash="ab"*32,amount_sat=21),
+                        dict(state="waiting",payment_hash=KEY,amount_sat=21)):
+            self.wallet.call.side_effect = [result]
+            self.e.lightning.after_mailbox()
+            self.assertTrue(self.e.lightning.watching())
+            self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+        self.now += lnwatch.TTL
+        self.wallet.call.reset_mock()
+        self.e.lightning.after_mailbox()
+        self.wallet.call.assert_not_called()
+
     def test_mainnet_hint_timeout_does_not_retry(self):
         demo_command(self.e,self.mainnet_watch())
         self.radio.current.ln_ready.put(self.hint)
