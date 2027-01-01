@@ -34,7 +34,18 @@ function updateWait() {
     $("lnSubmit").disabled=busy || delayed || (!$("lnConsent").hidden && !$("lnConfirm").checked);
     const expired=reviewExpired(lnReview);
     if(expired) $("lnSubmit").disabled=true;
-    $("lnSubmit").textContent=expired?"Review expired · close and review again":delayed?"Wait "+wait+"s":$("lnSubmit").dataset.label;
+    if(expired && lnMode==="copy") {
+      if($("lnText").value) {
+        receiveQR($("lnText"),false);
+        $("lnText").value="";
+        $("lnText").hidden=true;
+        $("lnHelp").textContent="If payment started, choose Check to verify settlement before requesting another invoice.";
+        $("lnResult").textContent="";
+      }
+      $("lnSubmit").textContent="Invoice expired";
+    } else {
+      $("lnSubmit").textContent=expired?"Review expired · close and review again":delayed?"Wait "+wait+"s":$("lnSubmit").dataset.label;
+    }
   }
   if($("outside").open) {
     updateInbox(wait);
@@ -448,7 +459,7 @@ for (const [id,kind,result] of [["arkAddress","ark","arkResult"],["lnText","ligh
 
 function lnPanel(step,info=null) {
   lnMode=step;
-  lnReview=step==="pay"?info:null;
+  lnReview=step==="pay"?info:step==="copy"?{expires:info.expires}:null;
   const syncing=step==="sync", paying=step==="pay", copying=step==="copy";
   const tab=syncing?"lnCheck":step==="invoice"||copying?"lnReceive":"lnSend";
   for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).setAttribute("aria-pressed",id===tab);
@@ -460,8 +471,8 @@ function lnPanel(step,info=null) {
   $("lnAmount").value="";
   $("lnHelp").textContent=paying?
     "Pay "+sats(info.sats)+" plus an estimated "+sats(info.fee)+" fee. Estimated debit "+sats(info.sats+info.fee)+". Check the full invoice."+deadline(info):
-    copying?"Share this invoice. Estimated net "+sats(info.sats-info.fee)+
-      (data[lnSide]?.lightning_auto?". Station A checks automatically for 15 minutes. Keep it online.":". After payment, choose Check to claim it.")+deadline(info,"Invoice"):
+    copying?currency()+" · "+sats(info.sats)+" requested. Estimated fee "+sats(info.fee)+", net "+sats(info.sats-info.fee)+"."+
+      (lnNetwork==="signet" && data[lnSide]?.lightning_auto?" Keep Station A online for automatic checks.":" As soon as the payer starts, choose Check and approve Sync and check. The payer may still be waiting.")+deadline(info,"Invoice"):
 
     syncing?(data[lnSide]?.lightning_auto?"Automatic checks are on. ":"")+"Run a wallet-wide sync to advance pending Lightning payments and claims. This can also advance other pending Bark operations and use radio airtime.":
     step==="invoice"?"Enter the invoice amount in whole sats. Fees reduce the amount you receive.":
@@ -498,6 +509,7 @@ $("lnForm").onsubmit=async e=>{
   if(busy || $("lnSubmit").disabled || !data?.unlocked || side!==lnSide || data.network!==lnNetwork) return;
   const step=lnMode, text=$("lnText").value.trim(), amount=$("lnAmount").value;
   if(step==="copy") {
+    if(reviewExpired(lnReview)) return updateWait();
     $("lnText").select();
     try {await navigator.clipboard.writeText(text);$("lnResult").textContent="Copied.";}
     catch {$("lnResult").textContent="Select and copy the invoice above.";}

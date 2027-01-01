@@ -1,10 +1,14 @@
 # BarkMesh changelog
 
-[December 31](#december-31-2026) · [December 30](#december-30-2026) · [December 24](#december-24-2026) · [December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
+[January 1](#january-1-2027) · [December 31](#december-31-2026) · [December 30](#december-30-2026) · [December 24](#december-24-2026) · [December 23](#december-23-2026) · [December 22](#december-22-2026) · [December 21](#december-21-2026) · [December 20](#december-20-2026) · [Upgrade notes](#upgrade-notes) · [Lab results](docs/results/history.md#lab-results) · [Implementation notes](docs/implementation.md#implementation-notes)
 
 Unreleased development milestones, newest first. Dates mark when changes landed or tests were recorded. The v2 and v3 labels refer to the radio protocol.
 
 **Upgrading an existing pair?** Finish pending operations and [update both stations together](#upgrade-notes). Older gateways cannot answer the new bundled chain query.
+
+## January 1, 2027
+
+- Lightning receive now shows the network, requested sats, estimated fee and net amount. The dashboard hides expired invoice text and QR codes while keeping settlement checks available.
 
 ## December 31, 2026
 
