@@ -467,14 +467,18 @@ function lnPanel(step,info=null) {
   $("lnText").readOnly=step!=="review";
   $("lnText").value=info?.invoice||"";
   receiveQR($("lnText"),copying);
+  const auto=data[lnSide]?.lightning_auto;
+  $("lnWatch").checked=false;
+  $("lnWatchOption").hidden=step!=="invoice" || lnNetwork!=="mainnet" ||
+    lnSide!=="a" || !auto?.receive_only || auto.armed || auto.checking;
   $("lnAmount").hidden=step!=="invoice";
   $("lnAmount").value="";
   $("lnHelp").textContent=paying?
     "Pay "+sats(info.sats)+" plus an estimated "+sats(info.fee)+" fee. Estimated debit "+sats(info.sats+info.fee)+". Check the full invoice."+deadline(info):
     copying?currency()+" · "+sats(info.sats)+" requested. Estimated fee "+sats(info.fee)+", net "+sats(info.sats-info.fee)+"."+
-      (lnNetwork==="signet" && data[lnSide]?.lightning_auto?" Keep Station A online for automatic checks.":" As soon as the payer starts, choose Check and approve Sync and check. The payer may still be waiting.")+deadline(info,"Invoice"):
+      (info.watch_until?" Keep both stations connected. A will check once on a gateway alert within 15 minutes. If the alert is missed, choose Check.":lnNetwork==="signet" && auto?" Keep Station A online for automatic checks.":" As soon as the payer starts, choose Check and approve Sync and check. The payer may still be waiting.")+deadline(info,"Invoice"):
 
-    syncing?(data[lnSide]?.lightning_auto?"Automatic checks are on. ":"")+"Run a wallet-wide sync to advance pending Lightning payments and claims. This can also advance other pending Bark operations and use radio airtime.":
+    syncing?(auto?.armed?"A manual sync cancels the one-time watch. ":auto && !auto.receive_only?"Automatic checks are on. ":"")+"Run a wallet-wide sync to advance pending Lightning payments and claims. This can also advance other pending Bark operations and use radio airtime.":
     step==="invoice"?"Enter the invoice amount in whole sats. Fees reduce the amount you receive.":
     "Paste a fixed-amount BOLT11 invoice for 1–100 whole sats.";
   $("lnConsent").hidden=lnNetwork!=="mainnet" || !(paying || syncing);
@@ -520,6 +524,10 @@ $("lnForm").onsubmit=async e=>{
   }
   const payload={side:lnSide,network:lnNetwork,action:"ln-"+step,nonce:nonce(),
     value:step==="pay"?lnReview?.ticket:step==="review"?text:step==="invoice"?+amount:null};
+  if(step==="invoice" && !$("lnWatchOption").hidden && $("lnWatch").checked) {
+    payload.action="ln-invoice-watch";
+    payload.confirm="WATCH MAINNET";
+  }
   if(lnNetwork==="mainnet" && ["pay","sync"].includes(step)) {
     if(!$("lnConfirm").checked) return;
     payload.confirm="MAINNET";
