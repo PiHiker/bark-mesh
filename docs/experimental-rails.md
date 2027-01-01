@@ -48,7 +48,7 @@ If a renewal check is due, run `./bm a refresh-status` before reviewing a new pa
 
 ## Lightning on Mainnet
 
-**Experimental.** Station A verified [one Mainnet Lightning receive](results/README.md#mainnet-lightning-receive) with a manual check. Mainnet Lightning sends remain unverified. The Ark mailbox watch does not track Lightning invoices.
+**Experimental.** Station A verified [one Mainnet Lightning receive](results/README.md#mainnet-lightning-receive) with a manual check. Mainnet Lightning sends remain unverified. Bark can also claim a Lightning payment while processing an Ark mailbox notification.
 
 Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separate network state. Both stations need `BM_LIGHTNING=1` and `BM_EGRESS=tor`. The default `BM_LIGHTNING_AUTO=0` keeps checks manual. Keep the dashboard private. The gateway can see invoice details and claim preimages. Never share a dashboard code, payment ticket or screenshot of an invoice.
 
@@ -57,6 +57,8 @@ Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separ
 Set `BM_LIGHTNING_AUTO=receive` on both upgraded Gateway peers. The dashboard then offers an unchecked box on Station A for each new invoice. Checking it authorizes **one wallet-wide Mainnet sync**. Sync can advance other pending Bark operations. The CLI and unchecked invoices stay manual. The Signet setting `1` cannot enable this on Mainnet.
 
 B waits over Tor for up to 15 minutes and sends an encrypted radio alert if Ark reports a change. A requires a matching, unexpired watch on the same radio session and no outstanding debit or pending round. Only a matching local Bark receipt with the expected amount counts as settled. The gateway can trigger the approved check early or withhold its alert. There is no automatic send, retry or periodic sync.
+
+After an existing mailbox sync, A checks the watched invoice locally. If Bark already settled it, A closes the watch without another radio call or wallet-wide sync. A balance increase alone cannot confirm a specific invoice.
 
 If the link reconnects, A restarts, the window closes or the alert fails, use **Check** on the original payment. A manual sync cancels the watch. Do not pay twice.
 
