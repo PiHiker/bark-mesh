@@ -131,6 +131,7 @@ TLS application protocol negotiation (ALPN) offers `barkmesh/3` variants and a `
 | `s` | Slim post-handshake header, excluding `p` |
 | `r`, then optional `d` | Session-long proof references, then cross-session proof inventory |
 | `a` | Explicit acknowledgement on eligible slim data |
+| `i` | Invoice packing on the preferred v3 profile when both sides opt in |
 
 The helper's readiness bytes are local only. Reconnects start fresh sequence numbers, outstanding calls and session dictionaries. The optional proof store can restore matching entries through a new authenticated inventory exchange. Use matching software and frame sizes on both ends. ALPN does not negotiate every application feature or configured limit.
 
@@ -193,6 +194,14 @@ The encoder compares candidates in radio fragments where possible. A smaller byt
 - **Persistent cache** is off by default. When negotiated, a new session can compare up to four saved registration hashes and select matching entries. Proof files are sensitive. A digest match checks reconstruction against the supplied commitment. It cannot establish that B returned truthful upstream data.
 
 See [compression details](docs/compression.md#how-compression-works), [proof storage](app/proofstore.py) and [codec tests](test/test_packing.py). For method-specific variants the current encoder and decoder are authoritative. This reference does not promise compatibility with an independent implementation.
+
+### Invoice packing
+
+Both peers must negotiate the `i` suffix. Under method 15 the packed InitiateLightningPayment submethod is `0x81` instead of `0x01`. StartLightningReceive, CheckLightningReceive and PrepareLightningReceiveClaim use FRESH_RESULT instead of RESULT for packed replies. The preparation reply nests the invoice in its first submessage. Other Lightning messages keep their original format.
+
+Only the first length-delimited protobuf field 1 is rewritten, updating its length and the enclosing length if nested. The first invoice byte is `0x40 | network << 4 | amount_length`. Network 0 restores `lnbc` and 1 restores `lntbs`. The next bytes encode the amount two symbols per byte, high nibble first, using `0123456789munp` with a trailing `0xf` for odd lengths. A minimal unsigned protobuf varint gives the number of words after the separator `1`. The words use the Bech32 alphabet, five bits each in big-endian order, with zero padding on the left. The original checksum stays in the stream.
+
+The encoder keeps the original bytes for unsupported forms or when the estimated fragment count does not decrease. The decoder enforces canonical lengths, amount syntax, padding, the 1,200-byte invoice bound and the original RPC limit. Bark validates the restored invoice. No dictionary, reply cache or additional request is involved.
 
 ## Radio transport
 

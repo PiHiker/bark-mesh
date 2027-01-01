@@ -46,6 +46,12 @@ For a new invoice, B waits over Tor for Ark to report a change. A matching encry
 
 If a renewal check is due, run `./bm a refresh-status` before reviewing a new payment. After a timeout or uncertain result, check status and sync the existing payment. **Do not pay again.** A missing reply can follow settlement. An uncertain send also blocks new renewals. For a refused send with no movement, see [operator review after invoice expiry](debit-recovery.md). Monitor expiry and preserve the original journal. Start on Signet.
 
+### Invoice packing
+
+Set `BM_LIGHTNING_PACK=1` on both Gateway stations with `BM_LIGHTNING=1` and `BM_EGRESS=tor`. Update both TLS helpers together. The option defaults to off and works on both networks. Check `lightning_pack` in the paired transport report to see whether the peers negotiated it. If either peer lacks support, the existing invoice format remains in use.
+
+The relay packs fixed-amount invoice text only when it saves a radio fragment. The gateway still sees the restored invoice. Payment approval, claim handling and automatic checks stay the same. See the [radio comparison](results/lightning-packing.md).
+
 ## Lightning on Mainnet
 
 **Experimental.** Station A verified [two Mainnet Lightning receipts](results/README.md#mainnet-lightning-receive). The first used manual sync. The second was already settled when A read the receipt locally. Mainnet Lightning sends remain unverified. Bark can also claim a Lightning payment while processing an Ark mailbox notification.

@@ -1,0 +1,17 @@
+invoice,message,packing,request_bytes,reply_bytes,request_data_fragments,reply_data_fragments,station_a_retries,roundtrip_ms
+short,send_initiate,0,328,0,2,1,0,502
+short,send_initiate,1,328,0,2,1,0,472
+short,receive_invoice,1,37,157,1,1,0,352
+short,receive_invoice,0,37,250,1,2,0,499
+short,receive_check,0,37,254,1,2,0,499
+short,receive_check,1,37,161,1,1,0,343
+short,receive_prepare,1,37,3089,1,15,0,2944
+short,receive_prepare,0,37,3089,1,15,0,2397
+route2,send_initiate,0,545,0,3,1,0,628
+route2,send_initiate,1,370,0,2,1,0,493
+route2,receive_invoice,1,37,292,1,2,0,507
+route2,receive_invoice,0,37,467,1,3,0,618
+route2,receive_check,0,37,471,1,3,0,635
+route2,receive_check,1,37,296,1,2,0,512
+route2,receive_prepare,1,37,2416,1,12,1,2618
+route2,receive_prepare,0,37,2591,1,13,0,2452
