@@ -36,7 +36,9 @@ Each row shows two separate payments. Sends end when A records the debit. Receiv
 | Request the invoice | 1.31 s |
 | Run the manual sync and check settlement | 66.33 s |
 
-We measured each operation from the start of its local service to completion. The balance changed before the dashboard marked the invoice **settled**. We did not capture when the payer initiated payment or when the balance first changed. **End-to-end payment time is unknown.** Mainnet Lightning sends and automatic wakeups remain unverified.
+We measured each operation from the start of its local service to completion. The balance changed before the dashboard marked the invoice **settled**. We did not capture when the payer initiated payment or when the balance first changed. **End-to-end payment time is unknown.** Mainnet Lightning sends and the dedicated Lightning alert remain unverified.
+
+**Second receive, same amount.** The balance changed while BarkMesh still showed the new invoice as **waiting**. A local status check confirmed two distinct settled receipts without a wallet-wide sync. B recorded a failed Lightning wait and sent no Lightning alert. One regular mailbox wakeup was recorded, but the counters cannot establish what triggered the claim or its duration. The subsequent retry and receipt refresh changes have passed simulation.
 
 ## Signet payments
 

@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## January 1, 2027
 
+- Recorded a second confirmed Mainnet Lightning receipt. After a temporary gateway failure, B can retry the read-only wait once over Tor. A checks the local receipt before acting on a late alert.
 - Station A checks the watched Lightning receipt locally after an Ark mailbox sync. An exact match closes the watch and prevents a late alert from starting another sync.
 - Verified [one Mainnet Lightning receive](docs/results/README.md#mainnet-lightning-receive) through the Tor gateway. Recorded invoice creation and manual sync separately.
 - Documented [manual Mainnet Lightning settlement](docs/experimental-rails.md#lightning-on-mainnet) and tested receive recovery after a simulated restart.
