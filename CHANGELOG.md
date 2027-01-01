@@ -9,7 +9,8 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 ## January 1, 2027
 
 - Verified [one Mainnet Lightning receive](docs/results/README.md#mainnet-lightning-receive) through the Tor gateway. Recorded invoice creation and manual sync separately.
-- Documented [manual Mainnet Lightning settlement](docs/experimental-rails.md#lightning-on-mainnet) and tested receive recovery after a simulated restart. Automatic Lightning checks remain Signet-only.
+- Documented [manual Mainnet Lightning settlement](docs/experimental-rails.md#lightning-on-mainnet) and tested receive recovery after a simulated restart.
+- Added an optional Mainnet Lightning receive watch. Station A can approve one wallet-wide sync for a new invoice. B waits over Tor and sends an encrypted hint. Tested with simulated payments and a paired TLS link.
 - Lightning receive now shows the network, requested sats, estimated fee and net amount. The dashboard hides expired invoice text and QR codes while keeping settlement checks available.
 
 ## December 31, 2026
