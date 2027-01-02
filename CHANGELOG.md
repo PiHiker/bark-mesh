@@ -9,6 +9,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 ## January 1, 2027
 
 - Verified the [first Mainnet Lightning send](docs/results/README.md#mainnet-lightning-send) over radio. Bark reported the 21-sat payment as paid 24.91 seconds after submission, with a 20-sat fee. Added a third Mainnet receipt, the first to use the optional automatic check.
+- Station A now checks a [mailbox alert that arrived during a Lightning check](docs/experimental-rails.md#optional-automatic-receive-check) before starting a wallet-wide sync. In 25 simulated cases where the second read delivered the receipt, all 25 avoided the full sync with the same number of mailbox reads. Live timing remains unmeasured.
 - Added [gateway setup commands](docs/operate.md#start-the-tor-gateway) to preview Station B’s role, start the selected services and initialize one wallet at a time. A two-wallet demo can use B to pay A while B continues to relay traffic. Existing defaults are unchanged.
 - Station A publishes verified Lightning receipts before unrelated radio recovery. The [watched invoice dialog](docs/experimental-rails.md#receive-on-station-a) clears its QR code when that invoice settles. During an active Lightning check, the visible, unlocked dashboard reads the local report more often without sending radio requests.
 - Station A shares one mailbox read when Ark and Lightning alerts are queued together. In 25 paired offline trials with a ready receipt, this cut mailbox reads from 50 to 25. Alerts arriving mid-read still get a separate check.
