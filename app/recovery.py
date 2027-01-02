@@ -50,40 +50,59 @@ class Recovery:
             self.next_check = e.now() + 30
             self.publish()
 
+    def mailbox_watch(self):
+        watch = getattr(getattr(self.e.radio, "current", None), "mailwatch", None)
+        inbox = getattr(self.e, "inbox", None)
+        if inbox and inbox.mode == "scheduled":
+            return None
+        if watch is not None and inbox:
+            watch.persistent = inbox.mode == "persistent"
+        return watch
+
+    def sync_for_lightning(self):
+        # Only share alerts already queued before this read. A notice arriving
+        # during the RPC may refer to a newer checkpoint and needs its own read.
+        watch = self.mailbox_watch()
+        if (watch is not None and watch.status() == "ready"
+                and (watch.persistent is True or self.e.external_waiting() is not None)
+                and watch.take() == "sync"):
+            return self.read_watch(watch, "sync")
+        self.e.sync_mailbox()
+
+    def read_watch(self, watch, action):
+        e = self.e
+        persistent = watch.persistent is True
+        # Bound automatic reads across failures and radio reconnects.
+        # A wakeup needs a fresh checkpoint before subscribing again.
+        delay = 30
+        try:
+            if action == "sync":
+                e.record("Mailbox activity detected, checking for credit")
+            before = e.wallet.credit_snapshot() if action == "sync" else None
+            e.sync_mailbox()
+            if before is not None:
+                after = e.wallet.credit_snapshot()
+                if after and after-before:
+                    watch.confirmed()
+            if persistent and (action == "sync" or watch.status() == "idle"):
+                delay = 5
+            return True
+        finally:
+            self.next_watch = e.now()+delay
+            watch.finish_open()
+
     def run(self):
         e = self.e
         if not e.radio.ready():
             return False
-        watch = getattr(getattr(e.radio, "current", None), "mailwatch", None)
-        inbox = getattr(e, "inbox", None)
-        if inbox and inbox.mode == "scheduled":
-            watch = None
+        watch = self.mailbox_watch()
         if watch is not None:
-            if inbox:
-                watch.persistent = inbox.mode == "persistent"
             persistent = watch.persistent is True
             if persistent and e.now() >= self.next_watch and watch.status() == "idle":
                 watch.request()
             action = watch.take()
             if action in ("open","sync") and (persistent or e.external_waiting() is not None):
-                # Bound automatic reads across failures and radio reconnects.
-                # A wakeup needs a fresh checkpoint before subscribing again.
-                delay = 30
-                try:
-                    if action == "sync":
-                        e.record("Mailbox activity detected, checking for credit")
-                    before = e.wallet.credit_snapshot() if action == "sync" else None
-                    e.sync_mailbox()
-                    if before is not None:
-                        after = e.wallet.credit_snapshot()
-                        if after and after-before:
-                            watch.confirmed()
-                    if persistent and (action == "sync" or watch.status() == "idle"):
-                        delay = 5
-                    return True
-                finally:
-                    self.next_watch = e.now()+delay
-                    watch.finish_open()
+                return self.read_watch(watch, action)
         if e.now() < self.next_check:
             return False
         self.next_check = e.now() + 30

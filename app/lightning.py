@@ -264,12 +264,6 @@ class Lightning:
             self.receive_once = None
         return self.receive_once is not None
 
-    def mailbox_receipt(self, key, sats):
-        # Bark 0.9.3 drives the claim from an incoming Lightning mailbox message.
-        # Neither a checkpoint change nor the gateway alert proves settlement.
-        self.e.sync_mailbox()
-        return self.status(key, "receive", sats)
-
     def after_mailbox(self):
         # Bark may claim an incoming Lightning payment during the regular
         # mailbox sync. Read only this invoice locally, even if B's wait failed.
@@ -294,7 +288,7 @@ class Lightning:
             self.update(key, state)
             return True
 
-    def receive_hint(self):
+    def receive_hint(self, sync_mailbox):
         e = self.e
         armed = self.watching()
         if armed and self.mailbox_checks and time.monotonic() >= self.mailbox_checks[0]:
@@ -330,7 +324,9 @@ class Lightning:
                 e.publish_sending()
                 if not self.watch_valid(watch) or not self.idle():
                     return False
-                state = self.mailbox_receipt(key, row["sats"])
+                # Only the exact local receipt proves that Bark claimed the payment.
+                sync_mailbox()
+                state = self.status(key, "receive", row["sats"])
                 path = "mailbox"
                 if (state=="waiting" and self.watch_valid(watch) and self.idle()
                         and lnwatch.mainnet_receive()):
@@ -349,13 +345,15 @@ class Lightning:
             return True
         return False
 
-    def tick(self):
+    def tick(self, sync_mailbox=None):
         """Offline station only. A hint can schedule sync, never a payment."""
         e = self.e
         if not lnwatch.enabled() or getattr(e,"relay_only",False) or not e.radio.ready():
             return False
+        if sync_mailbox is None:
+            sync_mailbox = e.sync_mailbox
         if lnwatch.mainnet_receive():
-            return self.receive_hint()
+            return self.receive_hint(sync_mailbox)
         now = e.now()
         notices = e.radio.current.ln_ready
         if now < self.auto_scan and notices.empty():
@@ -394,7 +392,7 @@ class Lightning:
                 self.require()
                 state = self.status(key, "pay", sats)
                 if state=="pending":
-                    e.sync_mailbox()
+                    sync_mailbox()
                     state = self.status(key, "pay", sats)
                 if state=="paid":
                     self.update(key, state)
@@ -403,7 +401,8 @@ class Lightning:
                     and rows[0]["state"]=="waiting" and not self.pending()):
                 key = rows[0]["hash"]
                 self.require()
-                state = self.mailbox_receipt(key, rows[0]["sats"])
+                sync_mailbox()
+                state = self.status(key, "receive", rows[0]["sats"])
                 if state!="waiting":
                     self.update(key, state)
                     return True

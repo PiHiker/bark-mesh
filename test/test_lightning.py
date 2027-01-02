@@ -2,6 +2,8 @@
 import json
 import queue
 import lnwatch
+import mailwatch
+from recovery import Recovery
 import os
 from pathlib import Path
 import tempfile
@@ -439,6 +441,75 @@ class LightningTests(unittest.TestCase):
             return self.rest(path,body)
         self.wallet.call.side_effect = receive
         self.wallet.call.reset_mock()
+
+    def paired_alerts(self, ready=True):
+        demo_command(self.e,self.mainnet_watch())
+        recovery = Recovery(self.e)
+        watch = self.radio.current.mailwatch = mailwatch.Receiver()
+        watch.persistent = True
+        watch.request()
+        self.assertEqual(watch.take(),"open")
+        watch.wrap(b"read",100)
+        watch.notice(watch.token,mailwatch.ACTIVE)
+        if ready:
+            self.assertTrue(watch.notice(watch.token,mailwatch.READY))
+        self.radio.current.ln_ready.put(self.hint)
+        self.mailbox_event(lambda: setattr(self,"state","settled"))
+        return recovery,watch
+
+    def test_queued_ark_and_lightning_alerts_share_one_mailbox_read(self):
+        recovery,watch = self.paired_alerts()
+        self.assertTrue(self.e.lightning.tick(recovery.sync_for_lightning))
+        self.assertFalse(recovery.run())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        self.assertEqual(watch.credits,0)  # A Lightning receipt is not an Ark credit.
+        self.assertEqual(watch.status(),"idle")
+        self.assertEqual(recovery.next_watch,self.now+5)
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertNotIn("wallet/sync",paths)
+
+    def test_ark_credit_does_not_confirm_a_lightning_invoice(self):
+        recovery,watch = self.paired_alerts()
+        self.wallet.credit_snapshot = Mock(side_effect=[set(),{1}])
+        def waiting(path,body=None):
+            if path=="wallet/sync":
+                return
+            return self.rest(path,body)
+        self.wallet.call.side_effect=waiting
+        self.assertTrue(self.e.lightning.tick(recovery.sync_for_lightning))
+        self.assertFalse(recovery.run())
+        self.assertEqual(watch.credits,1)
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+        self.assertIsNone(self.e.lightning.last_receive_path)
+
+    def test_mailbox_alert_arriving_during_lightning_read_gets_its_own_read(self):
+        recovery,watch = self.paired_alerts(ready=False)
+        def late():
+            self.state="settled"
+            watch.notice(watch.token,mailwatch.READY)
+        self.mailbox_event(late)
+        self.assertTrue(self.e.lightning.tick(recovery.sync_for_lightning))
+        self.assertEqual(watch.status(),"ready")
+        self.assertTrue(recovery.run())
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),2)
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+
+    def test_shared_mailbox_timeout_does_not_trigger_second_read(self):
+        recovery,watch = self.paired_alerts()
+        def timeout():
+            raise TimeoutError()
+        self.mailbox_event(timeout)
+        with self.assertRaises(TimeoutError):
+            self.e.lightning.tick(recovery.sync_for_lightning)
+        self.assertFalse(self.e.lightning.watching())
+        self.assertFalse(recovery.run())
+        self.assertEqual(recovery.next_watch,self.now+30)
+        self.assertEqual(watch.credits,0)
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertNotIn("wallet/sync",paths)
 
     def test_watch_mailbox_settles_without_full_sync(self):
         demo_command(self.e,self.mainnet_watch())

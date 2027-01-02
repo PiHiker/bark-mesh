@@ -427,7 +427,7 @@ def run():
                 export_at = 0
             if offline and not relay_only:
                 try:
-                    if e.lightning.tick():
+                    if e.lightning.tick(recovery.sync_for_lightning):
                         export_at = e.wallet.report_due = 0
                 except Exception as exc:
                     failure(e, "Lightning settlement", exc)
