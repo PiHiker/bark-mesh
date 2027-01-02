@@ -54,7 +54,7 @@ The relay packs fixed-amount invoice text only when it saves a radio fragment. T
 
 ## Lightning on Mainnet
 
-**Experimental.** Station A verified [two Mainnet Lightning receipts](results/README.md#mainnet-lightning-receive). The first used manual sync. The second was already settled when A read the receipt locally. Mainnet Lightning sends remain unverified. Bark can also claim a Lightning payment while processing an Ark mailbox notification.
+**Experimental.** Station A verified [three Mainnet Lightning receipts](results/README.md#mainnet-lightning-receive) and [one 21-sat send](results/README.md#mainnet-lightning-send). The first receipt used manual sync, the second was already settled when A read it locally and the third used the optional automatic check. Bark can also claim a Lightning payment while processing an Ark mailbox notification.
 
 Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separate network state. Both stations need `BM_LIGHTNING=1` and `BM_EGRESS=tor`. The default `BM_LIGHTNING_AUTO=0` keeps checks manual. Keep the dashboard private. The gateway can see invoice details and claim preimages. Never share a dashboard code, payment ticket or screenshot of an invoice.
 

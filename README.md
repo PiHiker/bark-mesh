@@ -60,7 +60,7 @@ Receive times exclude the wait for a check or alert. Sender timestamps were unav
 | --- | --- | --- |
 | Ark send and receive | Tested over radio | Small amounts tested over radio |
 | [Renewal](#renew-funds-over-radio) | Tested over radio | Available, unverified |
-| [Lightning invoices](docs/experimental-rails.md#lightning-on-signet) | Experimental, tested over radio | [Two receipts verified](docs/results/README.md#mainnet-lightning-receive), send unverified |
+| [Lightning invoices](docs/experimental-rails.md#lightning-on-signet) | Experimental, tested over radio | Three [receipts](docs/results/README.md#mainnet-lightning-receive) and one [send](docs/results/README.md#mainnet-lightning-send) tested over radio |
 | [On-chain bitcoin](docs/experimental-rails.md#bitcoin-on-signet) | Experimental, tested over radio | Disabled |
 
 ## How the wallet reaches Ark

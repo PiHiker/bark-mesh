@@ -2,7 +2,7 @@
 
 Station A had no Internet connection. It signed payments locally and used a radio to reach Station B, which connected to Ark over Tor. The two radios were close together on a bench.
 
-[Mainnet Ark](#mainnet-ark-payments) · [Mainnet Lightning](#mainnet-lightning-receive) · [Signet](#signet-payments) · [Radio tests](#short-turbo-radio-tests) · [Full timeline](history.md#measurement-log)
+[Mainnet Ark](#mainnet-ark-payments) · Mainnet Lightning [receive](#mainnet-lightning-receive) and [send](#mainnet-lightning-send) · [Signet](#signet-payments) · [Radio tests](#short-turbo-radio-tests) · [Full timeline](history.md#measurement-log)
 
 ## Mainnet Ark payments
 
@@ -36,9 +36,26 @@ Each row shows two separate payments. Sends end when A records the debit. Receiv
 | Request the invoice | 1.31 s |
 | Run the manual sync and check settlement | 66.33 s |
 
-We measured each operation from the start of its local service to completion. The balance changed before the dashboard marked the invoice **settled**. We did not capture when the payer initiated payment or when the balance first changed. **End-to-end payment time is unknown.** Mainnet Lightning sends and the dedicated Lightning alert remain unverified.
+We measured each operation from the start of its local service to completion. The balance changed before the dashboard marked the invoice **settled**. We did not capture when the payer initiated payment or when the balance first changed. **End-to-end payment time is unknown.**
 
 **Second receive, same amount.** The balance changed while BarkMesh still showed the new invoice as **waiting**. A local status check confirmed two distinct settled receipts without a wallet-wide sync. B recorded a failed Lightning wait and sent no Lightning alert. One regular mailbox wakeup was recorded, but the counters cannot establish what triggered the claim or its duration. The subsequent retry and receipt refresh changes have passed simulation.
+
+**Third receive, with an automatic check.** The operator approved one automatic check before paying a third 100-sat invoice. B sent one Lightning alert and A verified the exact receipt **54.87 seconds** after it began handling that alert. This includes one wallet-wide sync. We did not record when the payer sent the payment.
+
+## Mainnet Lightning send
+
+**January 1, 2027.** Station A paid a 21-sat BOLT11 invoice over the radio link to a wallet-free gateway using Tor. We submitted the payment once.
+
+| What we recorded | Result |
+| --- | ---: |
+| Payment submission to Bark reporting `paid` | 24.91 s |
+| Amount | 21 sats |
+| Lightning fee | 20 sats |
+| Total debit | 41 sats |
+
+Bark recorded one matching outgoing payment and nothing was left pending. The operator later confirmed that the receiving wallet was credited. We did not time its arrival.
+
+**This is one payment between two nearby radios.** It cannot show typical speed or reliability. The fee nearly doubled the cost of this small payment, so check the quote before approving. Compare this time with other sends only. The receive timers start at different events.
 
 ## Signet payments
 

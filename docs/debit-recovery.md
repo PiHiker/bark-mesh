@@ -20,7 +20,7 @@ Use this operator-only procedure **only after independently verifying nonpayment
 
 1. Wait ten minutes after the last state change. For Lightning also wait until the original invoice expires. Check the wallet network and radio connection.
 2. Use **one** of the commands below. Check the station, network, source, amount and timestamp. The station issues a single-use review ticket valid for five minutes. It is lost on restart.
-3. If you have verified nonpayment and authorize wallet-wide sync, use the last command with that ticket. For Mainnet Lightning, append `--confirm-mainnet`. Mainnet Lightning remains unverified. Prefer Signet.
+3. If you have verified nonpayment and authorize wallet-wide sync, use the last command with that ticket. For Mainnet Lightning, append `--confirm-mainnet`. This recovery path has not been tested on Mainnet.
 
 ```sh
 ./bm a debit-review bitcoin
