@@ -161,6 +161,40 @@ class DemoTest(unittest.TestCase):
                     self.assertNotIn(invoice,report)
                     self.assertEqual(json.loads(report)["balance"],expected)
 
+    @patch.dict("os.environ",BM_NETWORK="mainnet",BM_LIGHTNING="1",BM_EGRESS="tor",
+                PREVIEW_GATEWAY="1",PREVIEW_PROGRESS="")
+    def test_mainnet_preview_lost_send_reply_can_be_checked_without_sync(self):
+        from preview import fixture, Wallet
+        root = self.root / "mainnet"
+        _, action = fixture(root,self.addCleanup)
+        calls = []
+        original = Wallet.call
+        def lost_reply(wallet,path,body=None):
+            calls.append(path)
+            result = original(wallet,path,body)
+            if path=="lightning/pay":
+                raise TimeoutError()
+            return result
+        def submit(side,op,value,n,**extra):
+            return action(side,dict(network="mainnet",action=op,value=value,
+                                    nonce=f"{n:032x}",**extra))["result"]
+        with patch.object(Wallet,"call",lost_reply):
+            invoice = submit("b","ln-invoice",21,1)["invoice"]
+            ticket = submit("a","ln-review",invoice,2)["ticket"]
+            with self.assertRaisesRegex(ValueError,"Confirm real bitcoin"):
+                submit("a","ln-pay",ticket,3)
+            self.assertEqual(submit("a","ln-pay",ticket,4,confirm="MAINNET")["state"],"uncertain")
+            self.assertEqual(submit("a","ln-status",None,5)[0]["state"],"paid")
+            self.assertEqual(submit("b","ln-status",None,6)[0]["state"],"settled")
+            with self.assertRaisesRegex(ValueError,"Confirm real bitcoin"):
+                submit("a","ln-sync",None,7)
+        self.assertEqual(calls.count("lightning/pay"),1)
+        self.assertFalse(any(p.startswith("wallet/sync") for p in calls))
+        for side,expected in (("a",978),("b",1020)):
+            report = (root / side / "status.json").read_text()
+            self.assertNotIn(invoice,report)
+            self.assertEqual(json.loads(report)["balance"],expected)
+
     def test_utf8_chat_limits_and_canonical_form(self):
         for body in ["Hello 👋", "é"*54, "x"*108]:
             text = chat_frame("a"*32, 1800000000, body)
