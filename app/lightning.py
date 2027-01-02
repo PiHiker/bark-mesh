@@ -296,7 +296,7 @@ class Lightning:
             self.update(key, state)
             return True
 
-    def receive_hint(self, sync_mailbox):
+    def receive_hint(self, sync_mailbox, read_ready):
         e = self.e
         armed = self.watching()
         if armed and self.mailbox_checks and time.monotonic() >= self.mailbox_checks[0]:
@@ -336,6 +336,11 @@ class Lightning:
                 sync_mailbox()
                 state = self.status(key, "receive", row["sats"])
                 path = "mailbox"
+                # A notice queued during the first read was going to be
+                # handled by recovery next. Check it before a full sync.
+                if (state=="waiting" and read_ready is not None and self.watch_valid(watch)
+                        and self.idle() and lnwatch.mainnet_receive() and read_ready()):
+                    state = self.status(key, "receive", row["sats"])
                 if (state=="waiting" and self.watch_valid(watch) and self.idle()
                         and lnwatch.mainnet_receive()):
                     # A notice may beat mailbox delivery. Use the original
@@ -353,7 +358,7 @@ class Lightning:
             return True
         return False
 
-    def tick(self, sync_mailbox=None):
+    def tick(self, sync_mailbox=None, *, read_ready=None):
         """Offline station only. A hint can schedule sync, never a payment."""
         e = self.e
         if not lnwatch.enabled() or getattr(e,"relay_only",False) or not e.radio.ready():
@@ -361,7 +366,7 @@ class Lightning:
         if sync_mailbox is None:
             sync_mailbox = e.sync_mailbox
         if lnwatch.mainnet_receive():
-            return self.receive_hint(sync_mailbox)
+            return self.receive_hint(sync_mailbox, read_ready)
         now = e.now()
         notices = e.radio.current.ln_ready
         if now < self.auto_scan and notices.empty():

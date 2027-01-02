@@ -522,6 +522,76 @@ class LightningTests(unittest.TestCase):
         self.assertEqual(paths.count("wallet/sync/mailbox"),2)
         self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
 
+    def test_second_notice_can_settle_before_wallet_sync(self):
+        recovery,watch = self.paired_alerts(ready=False)
+        reads = []
+        def event():
+            reads.append(1)
+            if len(reads)==1:
+                self.assertTrue(watch.notice(watch.token, mailwatch.READY))
+            else:
+                self.state = "settled"
+        self.mailbox_event(event)
+        self.e.publish = Mock()
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertTrue(lightning_step(self.e, recovery))
+        self.assertFalse(lightning_step(self.e, recovery))
+        self.assertFalse(recovery.run())
+        self.assertEqual(len(reads), 2)
+        self.assertEqual(self.e.lightning.last_receive_path, "mailbox")
+        self.assertEqual(self.e.lightning.activity()[0]["state"], "settled")
+        self.assertNotIn("wallet/sync", [c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_unrelated_second_notice_still_needs_invoice_receipt(self):
+        recovery,watch = self.paired_alerts(ready=False)
+        self.e.publish = Mock()
+        def waiting(path,body=None):
+            if path=="wallet/sync/mailbox":
+                watch.notice(watch.token, mailwatch.READY)
+            if path!="wallet/sync":
+                return self.rest(path,body)
+        self.wallet.call.side_effect = waiting
+        self.assertTrue(lightning_step(self.e, recovery))
+        self.assertFalse(recovery.run())
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"), 2)
+        self.assertEqual(paths.count("wallet/sync"), 1)
+        self.assertGreater(paths.index("wallet/sync"),
+                           max(i for i,path in enumerate(paths) if path=="wallet/sync/mailbox"))
+        self.assertEqual(self.e.lightning.activity()[0]["state"], "waiting")
+        self.assertIsNone(self.e.lightning.last_receive_ms)
+
+    def test_second_notice_timeout_or_session_change_stops_fallback(self):
+        for failure in ("timeout","reconnect","expired","pending"):
+            with self.subTest(failure=failure):
+                c = LightningTests()
+                c.setUp()
+                self.addCleanup(c.doCleanups)
+                recovery,watch = c.paired_alerts(ready=False)
+                c.e.publish = Mock()
+                def event():
+                    if watch.notice(watch.token, mailwatch.READY):
+                        return
+                    if failure=="timeout":
+                        raise TimeoutError()
+                    if failure=="reconnect":
+                        c.radio.current = Mock(ln_ready=queue.Queue())
+                    elif failure=="expired":
+                        c.now += lnwatch.TTL+1
+                    else:
+                        c.wallet.pending_round = 1
+                c.mailbox_event(event)
+                if failure=="timeout":
+                    with self.assertRaises(TimeoutError):
+                        lightning_step(c.e, recovery)
+                else:
+                    self.assertTrue(lightning_step(c.e, recovery))
+                self.assertFalse(c.e.lightning.watching())
+                paths = [call.args[0] for call in c.wallet.call.call_args_list]
+                self.assertEqual(paths.count("wallet/sync/mailbox"), 2)
+                self.assertNotIn("wallet/sync", paths)
+                self.assertEqual(c.e.lightning.activity()[0]["state"], "waiting")
+
     def test_shared_mailbox_timeout_does_not_trigger_second_read(self):
         recovery,watch = self.paired_alerts()
         def timeout():

@@ -60,6 +60,10 @@ class Recovery:
         return watch
 
     def sync_for_lightning(self):
+        if not self.read_ready_mailbox():
+            self.e.sync_mailbox()
+
+    def read_ready_mailbox(self):
         # Only share alerts already queued before this read. A notice arriving
         # during the RPC may refer to a newer checkpoint and needs its own read.
         watch = self.mailbox_watch()
@@ -67,7 +71,7 @@ class Recovery:
                 and (watch.persistent is True or self.e.external_waiting() is not None)
                 and watch.take() == "sync"):
             return self.read_watch(watch, "sync")
-        self.e.sync_mailbox()
+        return False
 
     def read_watch(self, watch, action):
         e = self.e
