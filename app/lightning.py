@@ -9,7 +9,7 @@ import secrets
 
 from onchain import history as movements, history_digest
 
-from renewal import chain_tip, outputs
+from renewal import outputs
 from routes import lightning_enabled, network
 
 
@@ -94,16 +94,14 @@ class Lightning:
         return fee
 
     def check_inputs(self, ids, gross):
-        # Bark 0.9.3 can quote a fallback fee without inputs or select expired
-        # outputs even though the wallet balance excludes them.
+        # Reject Bark's fallback fee without inputs. An expired Ark output
+        # can still fund Lightning. The invoice and HTLC have their own deadlines.
         if (not isinstance(ids, list) or not ids or
                 not all(isinstance(k, str) and k for k in ids) or len(set(ids)) != len(ids)):
             raise ValueError("Bark did not identify usable Lightning inputs")
         coins = outputs(self.e.wallet)
         if not set(ids).issubset(coins) or sum(coins[k][1] for k in ids) < gross:
             raise ValueError("Check the selected Lightning inputs and available balance")
-        if min(coins[k][0] for k in ids) <= chain_tip(self.e.wallet):
-            raise ValueError("Bark selected expired outputs. Check renewal status before paying")
 
     def invoice(self, amount, limit=500, *, watch=False):
         if type(amount) is not int or not 1<=amount<=limit:

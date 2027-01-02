@@ -34,7 +34,6 @@ class LightningTests(unittest.TestCase):
         self.sent = 0
         self.history = []
         self.locked = 0
-        self.tip = 100
         self.selected = ["current"]
         self.coins = [dict(id="current",state=dict(type="spendable"),expiry_height=200,amount_sat=100)]
         self.state = "unknown"
@@ -55,7 +54,7 @@ class LightningTests(unittest.TestCase):
         if path=="history":
             return self.history
         if path=="bitcoin/tip":
-            return dict(tip_height=self.tip)
+            return dict(tip_height=100)
         if path=="wallet/vtxos":
             return self.coins
         if path=="wallet/parse-destination":
@@ -310,30 +309,43 @@ class LightningTests(unittest.TestCase):
         self.assertFalse(any(c.args[0].startswith("fees/") for c in self.wallet.call.call_args_list))
         self.assertEqual(self.sent, 0)
 
-    def test_quote_checks_selected_outputs_only(self):
-        self.coins.append(dict(self.coins[0], id="old", expiry_height=self.tip-1))
-        for selected in (["old"], ["current", "old"]):
-            self.selected = selected
-            with self.assertRaisesRegex(ValueError, "expired"):
-                self.e.lightning.prepare(INV)
-            self.assertIsNone(self.e.lightning.review)
-        self.selected = ["current"]
+    def test_lightning_accepts_bark_selection_despite_ark_expiry(self):
+        # Reproduce a mixed wallet. Bark quotes the old outputs first.
+        self.fee = 20
+        self.coins[0]["amount_sat"] = 300
+        self.selected = [f"old-{i}" for i in range(24)]
+        self.coins.extend(dict(self.coins[0], id=k, amount_sat=2, expiry_height=99)
+                          for k in self.selected)
+        self.e.renewal = Renewal(self.e)
+        self.e.renewal.store("renewed", {}, {"tip":100})
         review = self.e.lightning.prepare(INV)
-        self.assertNotIn("current", json.dumps(review))
+        self.assertEqual(review["fee"], 20)
+        self.assertNotIn("old-", json.dumps(review))
         self.assertEqual(self.e.lightning.pay(review["ticket"])["state"], "pending")
         self.assertEqual(self.sent, 1)
+        paths = [call.args[0] for call in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/vtxos"), 2)
+        self.assertNotIn("bitcoin/tip", paths)
 
     def test_quote_rechecked_at_confirmation_before_debit(self):
         self.invoice = MAIN
         os.environ["BM_NETWORK"] = "mainnet"
         review = self.e.lightning.prepare(MAIN)
-        self.tip = self.coins[0]["expiry_height"]
-        with self.assertRaisesRegex(ValueError, "expired"):
+        self.coins[0]["state"] = {"type":"locked"}
+        with self.assertRaisesRegex(ValueError, "selected Lightning inputs"):
             self.e.lightning.pay(review["ticket"], confirmed=True)
         self.assertEqual(self.sent, 0)
         self.assertEqual(self.e.pending_debits(), 0)
         self.assertIsNone(self.e.lightning.review)
         self.assertIsNone(self.e.db.execute("SELECT 1 FROM lightning_attempt").fetchone())
+
+    def test_quoted_inputs_do_not_increase_available_balance(self):
+        self.coins[0]["expiry_height"] = 99
+        with patch.object(self.wallet, "balance", return_value=22):
+            with self.assertRaisesRegex(ValueError, "available balance"):
+                self.e.lightning.prepare(INV)
+        self.assertEqual(self.sent, 0)
+        self.assertIsNone(self.e.lightning.review)
 
     def test_no_approval_for_unusable_lightning_inputs(self):
         for selected in (None, [], "current", [None], [[]], ["missing"], ["current"]*2):
@@ -346,10 +358,6 @@ class LightningTests(unittest.TestCase):
             self.coins = [dict(coin, **change)]
             with self.assertRaises(ValueError):
                 self.e.lightning.prepare(INV)
-        self.coins = [coin]
-        self.tip = True
-        with self.assertRaisesRegex(ValueError, "chain tip"):
-            self.e.lightning.prepare(INV)
         self.assertIsNone(self.e.lightning.review)
         self.assertEqual(self.sent, 0)
 
