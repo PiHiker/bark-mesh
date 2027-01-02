@@ -366,6 +366,11 @@ References are scoped to one authenticated session. A missing reference cannot a
 
 ## Measurement log
 
+| Date in 2027 | Test | Measurements and timing notes |
+| --- | --- | --- |
+| Jan 1 | [Mainnet Lightning send](README.md#mainnet-lightning-send) | A submitted 21 sats. Bark returned `paid` after 24.906 s. The 20-sat fee brought the debit to 41 sats. |
+| Jan 1 | [Mainnet Lightning receives](README.md#mainnet-lightning-receive) | A verified three separate receipts. One took 66.33 s from manual sync, one was already settled when checked and one took 54.872 s from alert handling. |
+
 | Date in 2026 | Test | Measurements and timing notes |
 | --- | --- | --- |
 | Dec 20 | [First Signet payments on Long Fast](#early-gateway-timings) | The first send needed recovery. The return took roughly 270 s. After compression, the next two payments took about 200 s out and 240 s back. These are estimates. |

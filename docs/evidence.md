@@ -32,8 +32,8 @@ These are individual observations. The send timer measures only the local debit.
 | Can Station A start with only a radio route? | [One fresh Mainnet wallet](results/history.md#mainnet-wallet-initialization-over-two-radios) initialized in 98.4 seconds after pairing. A received and returned 21 sats. The return recovered from a USB interruption. | An empty-wallet scan does not measure recovery of a used wallet. The owner recorded this outcome. It has no independent replication here. |
 | How long did peer payments take? | [18 paired Signet transfers](results/payments.csv) from offer to verification by both stations. Median 37 s on Medium Fast (14) and 112.5 s on Long Fast (4). | Close-range tests with different acknowledgement settings. [Four later trials](results/renewal-payments.csv) included 61 s and 67 s returns. |
 | Can a wallet receive promptly after a wakeup? | In [four Short Turbo Signet observations](results/signet-2026-12-22.csv), Ark took 5.353 s from wake to credit and 7.901 s from send submission to local debit. Lightning took about 28 s and 51 s on its own settlement clocks. | One observation per direction and rail. Receive timing omits the wait before wakeup. Sender timing does not measure remote collection. |
-| Can A receive Lightning on Mainnet? | [Three 100-sat invoices settled](results/README.md#mainnet-lightning-receive) over radio. The third used an automatic check, which took 54.87 s from alert handling to a verified receipt. | The first manual check took 66.33 s. We did not measure end-to-end payment times. |
-| Can A send Lightning on Mainnet? | [One 21-sat payment](results/README.md#mainnet-lightning-send) was reported paid 24.91 s after submission, with a 20-sat fee. | One observation on nearby radios. The operator confirmed the recipient’s credit without timing it. |
+| Can A pay a Lightning invoice on Mainnet? | [One 21-sat send](results/README.md#mainnet-lightning-send) reached `paid` 24.906 s after submission. Bark recorded one 41-sat debit including a 20-sat fee. | The operator confirmed recipient credit separately. Only the sender was timed. |
+| Can A receive Lightning on Mainnet? | [Three invoices settled](results/README.md#mainnet-lightning-receive). The automatic check took 54.872 s from alert handling. | The manual sync took 66.33 s on a different payment. One receipt had no timing. We did not record when the payer sent funds. |
 | Can B relay without its own wallet? | In a [Signet test with Tor stream isolation](results/README.md#signet-with-separate-tor-streams), A verified a credit 26.38 s after requesting funds and recorded a separate debit 6.17 s after confirmation. | The receive included a manual check. We observed distinct local connections. Tor circuit IDs and the recipient’s return credit were unverified. |
 | What happens with larger proofs? | [Two Medium Fast Mainnet observations](results/mainnet-timing.csv) took 458 s from inbox check to credit and 362 s from submission to local debit. | Different payloads and settings. A fast Signet sample cannot predict Mainnet latency. |
 | Does the gateway try a backup Tor proxy? | [23 of 24 Signet connection checks](results/README.md#when-the-first-tor-proxy-is-unavailable) completed TLS through the backup. One chain connection failed. | We injected the first connection error and used a live backup. No payment was in flight. |
@@ -60,6 +60,11 @@ for p in rows("short-turbo-mainnet"):
     prefix = "≈" if p["receive_precision"] == "approximate" else ""
     print(p["stage"], "send to local debit", p["send_to_debit_s"], "s,",
           p["receive_start"], "to credit", prefix + p["receive_to_credit_s"], "s")
+for p in rows("lightning-mainnet"):
+    if p["direction"] == "send":
+        assert int(p["amount_sats"]) + int(p["fee_sats"]) == int(p["debit_sats"])
+    duration = p["elapsed_s"] + " s" if p["elapsed_s"] else "unmeasured"
+    print("Lightning", p["direction"], p["start"], "to", p["end"], duration)
 payments = rows("payments")
 for preset in ("Medium Fast", "Long Fast"):
     times = [int(p["offer_s"]) for p in payments if p["preset"] == preset]
