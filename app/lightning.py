@@ -52,6 +52,7 @@ class Lightning:
         self.auto_checks = self.auto_wakes = 0
         self.checking = False
         self.receive_once = None
+        self.display_watch = self.settled_tag = None
         self.last_receive_ms = self.last_receive_path = None
         self.mailbox_checks = ()
         self.review = None
@@ -120,6 +121,10 @@ class Lightning:
         self.auto_due = min(self.auto_due or self.e.now()+120,self.e.now()+120)
         info = dict(invoice=reply["invoice"],sats=sats,fee=fee,expires=expiry,network=network())
         if watch:
+            # Bind only the current QR dialog, without publishing a payment hash.
+            info["receipt_tag"] = secrets.token_hex(16)
+            self.display_watch = (key, info["receipt_tag"])
+            self.settled_tag = None
             info["watch_until"] = deadline
         return info
 
@@ -238,6 +243,9 @@ class Lightning:
         return "waiting"
 
     def update(self,key,state):
+        if state=="settled" and self.display_watch and self.display_watch[0]==key:
+            self.settled_tag = self.display_watch[1]
+            self.display_watch = None
         if state=="settled" and self.receive_once and self.receive_once[0]==key:
             self.receive_once = None
         self.e.db.execute("UPDATE lightning SET state=?,updated=? WHERE hash=? AND state!=?",

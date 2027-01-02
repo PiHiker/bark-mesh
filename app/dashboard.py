@@ -154,6 +154,8 @@ class Viewer(BaseHTTPRequestHandler):
                         private = json.loads(Path(f"/reports/{side}/demo.json").read_bytes())
                         if side == "a":
                             info["inbox"] = private.get("inbox")
+                            if "lightning_receipt" in private:
+                                info["lightning_receipt"] = private["lightning_receipt"]
                         info.update(payments=private["payments"], messages=private["messages"])
                     except (OSError, ValueError, KeyError, TypeError):
                         info["paired"] = False

@@ -537,6 +537,34 @@ class LightningTests(unittest.TestCase):
         self.assertEqual(paths.count("wallet/sync/mailbox"),1)
         self.assertNotIn("wallet/sync",paths)
 
+    def test_qr_receipt_is_private_and_tied_to_exact_watched_invoice(self):
+        import station
+        info = demo_command(self.e,self.mainnet_watch())
+        tag = info["receipt_tag"]
+        self.assertRegex(tag, "^[a-f0-9]{32}$")
+        self.assertNotIn(tag,(KEY,MAIN,"b"*32))
+        report = self.path.parent/"report.json"
+        with patch.object(station,"REPORT",report):
+            self.e.lightning.update("ab"*32,"settled")
+            station.export(self.e,79)
+            self.assertNotIn("lightning_receipt",json.loads(report.with_name("demo.json").read_text()))
+            self.mailbox_event(lambda: setattr(self,"state","settled"))
+            self.radio.current.ln_ready.put(self.hint)
+            self.assertTrue(self.e.lightning.tick())
+            station.export(self.e,100)
+            private = report.with_name("demo.json").read_text()
+            receipt = json.loads(private)["lightning_receipt"]
+            self.assertEqual(receipt["tag"],tag)
+            self.assertEqual(receipt["path"],"mailbox")
+            self.assertIsInstance(receipt["ms"],int)
+            self.assertNotIn(tag,report.read_text())
+            for secret in (KEY,MAIN,"sensitive"):
+                self.assertNotIn(secret,private)
+            self.e.db.close()
+            self.open()
+            station.export(self.e,100)
+            self.assertNotIn(tag,report.with_name("demo.json").read_text())
+
     def test_watch_mailbox_settles_without_full_sync(self):
         demo_command(self.e,self.mainnet_watch())
         self.mailbox_event(lambda: setattr(self,"state","settled"))

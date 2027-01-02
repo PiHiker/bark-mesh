@@ -145,6 +145,23 @@ class DashboardTest(unittest.TestCase):
         for path in ("/api/v1/wallet", "/station.py", "/reports/a/status.json", "/api/ctl"):
             self.assertEqual(self.request(path)[0], 404)
 
+    def test_watched_receipt_only_reaches_unlocked_station_a(self):
+        receipt = dict(tag="a"*32,path="mailbox",ms=1200)
+        private = json.dumps(dict(lightning_receipt=receipt,payments=[],messages=[])).encode()
+        with patch("dashboard.read_side",return_value={"paired":True}), \
+                patch("dashboard.Path.read_bytes",return_value=private):
+            for unlocked in (False,True):
+                with patch("dashboard.pairing.allowed",return_value=unlocked):
+                    for path in ("/api/status","/api/demo"):
+                        status, body, _ = self.request(path)
+                        self.assertEqual(status,200)
+                        view = json.loads(body)
+                        if unlocked and path=="/api/demo":
+                            self.assertEqual(view["a"]["lightning_receipt"],receipt)
+                        else:
+                            self.assertNotIn(receipt["tag"].encode(),body)
+                        self.assertNotIn("lightning_receipt",view["b"])
+
     def test_locked_browser_gets_no_chat_or_actions(self):
         code, body, _ = self.request("/api/demo")
         self.assertEqual(code, 200)

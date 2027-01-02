@@ -101,6 +101,9 @@ def export(e, balance):
     private = {"payments": snapshot(e, balance, full=True)["payments"],
                "messages": [dict(r) for r in e.db.execute(
                    "SELECT * FROM messages ORDER BY rowid DESC LIMIT 50")]}
+    if e.lightning.settled_tag:
+        private["lightning_receipt"] = dict(tag=e.lightning.settled_tag,
+            ms=e.lightning.last_receive_ms, path=e.lightning.last_receive_path)
     if hasattr(e, "inbox"):
         private["inbox"] = e.inbox.report()
     tmp.write_text(json.dumps(private))
