@@ -313,6 +313,45 @@ def receive_label(row):
     return ("≈" if row["receive_precision"] == "approximate" else "") + row["receive_to_credit_s"] + " s"
 
 
+def lightning_mainnet():
+    manual, local, alert, send = read("lightning-mainnet")
+    receipts = (manual, local, alert)
+    assert all(r["date"] == "2027-01-01" for r in (*receipts, send))
+    assert all(r["direction"] == "receive" and r["bark_status"] == "settled"
+               and r["amount_sats"] == manual["amount_sats"] for r in receipts)
+    assert [r["start"] for r in receipts] == [
+        "manual sync started", "local status check started", "Station A began handling the Lightning alert"]
+    assert not local["elapsed_s"] and send["direction"] == "send" and send["bark_status"] == "paid"
+    amount, fee, total = (int(send[k]) for k in ("amount_sats", "fee_sats", "debit_sats"))
+    assert amount + fee == total
+    sent = f'{float(send["elapsed_s"]):.2f} s'
+    received = manual["amount_sats"]
+    chart = Chart(380, "BITCOIN MAINNET   /   JANUARY 1, 2027", "Lightning over Meshtastic",
+                  f"Station A paid {amount} sats in {sent} from submission to local confirmation. "
+                  f"Bark verified three separate invoices for {received} sats each.")
+    chart.rect(32, 100, 856, 1, GRID)
+    chart.rect(430, 124, 1, 218, GRID)
+    chart.text(32, 138, "SENT   /   ONE PAYMENT", MINT, 17, bold=True)
+    chart.text(32, 193, sent, INK, 42, bold=True)
+    chart.text(32, 224, "From submission to confirmation on A")
+    chart.text(32, 270, f"Total debit   ·   {total} sats", INK, 21, bold=True)
+    width = 354
+    split = width * amount / total
+    chart.rect(32, 289, split, 15, MINT)
+    chart.rect(36+split, 289, width-split, 15, GOLD)
+    chart.text(32, 334, f"{amount} sats sent", MINT, 18, bold=True)
+    chart.text(36+width, 334, f"{fee}-sat fee", GOLD, 18, "end", True)
+    chart.text(464, 138, "RECEIVED   /   THREE PAYMENTS", SKY, 17, bold=True)
+    chart.text(464, 189, f"{received} sats each", INK, 32, bold=True)
+    chart.text(464, 224, "Time to verify each receipt on Station A")
+    for y, label, row in zip((263, 299, 335),
+                             ("From manual sync", "Local status check", "From gateway alert"), receipts):
+        time = f'{float(row["elapsed_s"]):.2f} s' if row["elapsed_s"] else "Untimed"
+        chart.text(464, y, label, INK, 20)
+        chart.text(888, y, time, SKY if row["elapsed_s"] else SOFT, 20, "end", True)
+    chart.save("lightning-mainnet")
+
+
 def turbo_mainnet():
     incoming, outgoing = read("mainnet-timing")
     assert all(r["network"] == "Mainnet" and r["radio_preset"] == "Medium Fast"
@@ -987,6 +1026,7 @@ if __name__ == "__main__":
     every_payment()
     shared_history()
     peer_history()
+    lightning_mainnet()
     turbo_mainnet()
     turbo_windows()
     payments()

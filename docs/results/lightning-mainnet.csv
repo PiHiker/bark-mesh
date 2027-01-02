@@ -1,0 +1,5 @@
+date,direction,amount_sats,fee_sats,debit_sats,setup,setup_s,start,end,elapsed_s,bark_status
+2027-01-01,receive,100,,,invoice creation,1.31,manual sync started,local settlement verified,66.33,settled
+2027-01-01,receive,100,,,invoice creation,,local status check started,local settlement verified,,settled
+2027-01-01,receive,100,,,invoice creation,0.687,Station A began handling the Lightning alert,local settlement verified,54.872,settled
+2027-01-01,send,21,20,41,invoice review,0.038,Station A submitted the payment,Bark returned paid,24.906,paid

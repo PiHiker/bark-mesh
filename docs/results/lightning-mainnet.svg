@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="380" viewBox="0 0 920 380" role="img" aria-labelledby="title desc">
+<title id="title">Lightning over Meshtastic</title>
+<desc id="desc">Station A paid 21 sats in 24.91 s from submission to local confirmation. Bark verified three separate invoices for 100 sats each.</desc>
+<rect width="920" height="380" fill="#102637" rx="18"/>
+<g font-family="Arial, DejaVu Sans, sans-serif">
+<path d="M32 35l11-16 7 10 6-7 10 13" fill="none" stroke="#73e5c1" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="80" y="34" fill="#73e5c1" font-size="16" font-weight="700" text-anchor="start">BITCOIN MAINNET   /   JANUARY 1, 2027</text>
+<text x="32" y="78" fill="#f2fafc" font-size="30" font-weight="700" text-anchor="start">Lightning over Meshtastic</text>
+<rect x="32" y="100" width="856.00" height="1.00" rx="3" fill="#325166"/>
+<rect x="430" y="124" width="1.00" height="218.00" rx="3" fill="#325166"/>
+<text x="32" y="138" fill="#73e5c1" font-size="17" font-weight="700" text-anchor="start">SENT   /   ONE PAYMENT</text>
+<text x="32" y="193" fill="#f2fafc" font-size="42" font-weight="700" text-anchor="start">24.91 s</text>
+<text x="32" y="224" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">From submission to confirmation on A</text>
+<text x="32" y="270" fill="#f2fafc" font-size="21" font-weight="700" text-anchor="start">Total debit   ·   41 sats</text>
+<rect x="32" y="289" width="181.32" height="15.00" rx="3" fill="#73e5c1"/>
+<rect x="217.317" y="289" width="172.68" height="15.00" rx="3" fill="#ffc775"/>
+<text x="32" y="334" fill="#73e5c1" font-size="18" font-weight="700" text-anchor="start">21 sats sent</text>
+<text x="390" y="334" fill="#ffc775" font-size="18" font-weight="700" text-anchor="end">20-sat fee</text>
+<text x="464" y="138" fill="#85caff" font-size="17" font-weight="700" text-anchor="start">RECEIVED   /   THREE PAYMENTS</text>
+<text x="464" y="189" fill="#f2fafc" font-size="32" font-weight="700" text-anchor="start">100 sats each</text>
+<text x="464" y="224" fill="#b7ceda" font-size="18" font-weight="400" text-anchor="start">Time to verify each receipt on Station A</text>
+<text x="464" y="263" fill="#f2fafc" font-size="20" font-weight="400" text-anchor="start">From manual sync</text>
+<text x="888" y="263" fill="#85caff" font-size="20" font-weight="700" text-anchor="end">66.33 s</text>
+<text x="464" y="299" fill="#f2fafc" font-size="20" font-weight="400" text-anchor="start">Local status check</text>
+<text x="888" y="299" fill="#b7ceda" font-size="20" font-weight="700" text-anchor="end">Untimed</text>
+<text x="464" y="335" fill="#f2fafc" font-size="20" font-weight="400" text-anchor="start">From gateway alert</text>
+<text x="888" y="335" fill="#85caff" font-size="20" font-weight="700" text-anchor="end">54.87 s</text>
+</g>
+</svg>
