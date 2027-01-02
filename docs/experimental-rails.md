@@ -74,7 +74,13 @@ A also checks the watched invoice locally after a regular mailbox sync. If Bark 
 
 For a successful alert-triggered sync, Station A records `lightning_auto.last_receive_path` as `mailbox` or `wallet`. The companion `last_receive_ms` measures alert handling through local confirmation. It excludes the payer's wait before the alert.
 
-Run `./bm a status` and look under `lightning_auto.last_receive_stages` to see where that time went. `mailbox_ms` measures the first read, `queued_mailbox_ms` the read for an alert that arrived during the first, and `wallet_sync_ms` the full wallet sync. A skipped step is `null`. The total also includes local receipt checks. Starting a new watch or restarting A clears the timings.
+Read A's last saved report from the running dashboard without requesting a wallet check or sending radio traffic.
+
+```sh
+./bm compose exec -T dashboard python3 -B -c 'from dashboard import read_side; print((read_side("a") or {}).get("lightning_auto"))'
+```
+
+Under `last_receive_stages`, `mailbox_ms` measures the first read, `queued_mailbox_ms` the read for an alert that arrived during the first, and `wallet_sync_ms` the full wallet sync. A skipped step is `null`. The total also includes local receipt checks. Starting a new watch or restarting A clears the timings.
 
 If the link reconnects, A restarts, the window closes or the alert fails, use **Check** on the original payment. A manual sync cancels the watch. Do not pay twice.
 

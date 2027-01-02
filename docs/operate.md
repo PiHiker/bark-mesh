@@ -134,6 +134,8 @@ Expect **signet** and the role you chose. If you see **gateway with its own wall
 ./bm compose ps
 ```
 
+`./bm gateway up` leaves the dashboard stopped on a fresh install. Start it in [step 3](#3-verify-the-radio-only-route) after wallet setup.
+
 Wait for Station A to become healthy and the selected Bark services to start. Pairing can take time. Startup never creates a wallet. Run the matching initialization step below **once per fresh wallet**. Each command verifies the gateway before asking Bark to create the wallet. Station B allows up to 120 seconds of inactivity while creating its wallet over Tor. If initialization times out, check whether the wallet already exists before trying again.
 
 #### One wallet and a relay-only gateway
