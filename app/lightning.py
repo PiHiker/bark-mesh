@@ -312,7 +312,7 @@ class Lightning:
             self.update(key, state)
             return True
 
-    def receive_hint(self, sync_mailbox, read_ready):
+    def receive_hint(self, sync_mailbox, read_ready, wait_ready):
         e = self.e
         armed = self.watching()
         if armed and self.mailbox_checks and time.monotonic() >= self.mailbox_checks[0]:
@@ -327,7 +327,7 @@ class Lightning:
             if not armed or ident!=lnwatch.token(bytes.fromhex(self.receive_once[0])):
                 continue
             watch = self.receive_once
-            key = watch[0]
+            key, _, until, _ = watch
             self.receive_once = None  # Consume before any RPC, even on failure.
             row = e.db.execute("""SELECT sats FROM lightning WHERE hash=?
                 AND role='receive' AND state='waiting'""", (key,)).fetchone()
@@ -355,8 +355,15 @@ class Lightning:
                               queued_mailbox_ms=None, wallet_sync_ms=None)
                 state = self.status(key, "receive", row["sats"])
                 path = "mailbox"
-                # A notice queued during the first read was going to be
-                # handled by recovery next. Check it before a full sync.
+                # A mailbox notice may still be in flight. Wait locally only
+                # for an existing subscription, then recheck all permissions.
+                if (state=="waiting" and wait_ready is not None and os.getenv("BM_LIGHTNING_GRACE")=="1"
+                        and self.watch_valid(watch) and self.idle() and lnwatch.mainnet_receive()):
+                    stage_start = time.monotonic_ns()
+                    if wait_ready(min(.25, until-time.monotonic())):
+                        stages["grace_ms"] = (time.monotonic_ns()-stage_start)//1_000_000
+                        state = self.status(key, "receive", row["sats"])
+                # Recovery would otherwise handle this queued read after the full sync.
                 if (state=="waiting" and read_ready is not None and self.watch_valid(watch)
                         and self.idle() and lnwatch.mainnet_receive()):
                     stage_start = time.monotonic_ns()
@@ -383,7 +390,7 @@ class Lightning:
             return True
         return False
 
-    def tick(self, sync_mailbox=None, *, read_ready=None):
+    def tick(self, sync_mailbox=None, *, read_ready=None, wait_ready=None):
         """Offline station only. A hint can schedule sync, never a payment."""
         e = self.e
         if not lnwatch.enabled() or getattr(e,"relay_only",False) or not e.radio.ready():
@@ -391,7 +398,7 @@ class Lightning:
         if sync_mailbox is None:
             sync_mailbox = e.sync_mailbox
         if lnwatch.mainnet_receive():
-            return self.receive_hint(sync_mailbox, read_ready)
+            return self.receive_hint(sync_mailbox, read_ready, wait_ready)
         now = e.now()
         notices = e.radio.current.ln_ready
         if now < self.auto_scan and notices.empty():

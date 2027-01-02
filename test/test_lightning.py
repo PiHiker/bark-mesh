@@ -589,6 +589,76 @@ class LightningTests(unittest.TestCase):
         self.assertEqual(paths.count("wallet/sync/mailbox"),2)
         self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
 
+    @patch.dict(os.environ, BM_LIGHTNING_GRACE="1")
+    def test_in_flight_notice_avoids_full_sync(self):
+        self.e.publish = Mock()
+        recovery,watch = self.paired_alerts(ready=False)
+        reads = []
+        def mailbox():
+            reads.append(1)
+            if len(reads)==2:
+                self.state = "settled"
+        def arrive(timeout):
+            self.assertGreater(timeout, 0)
+            self.assertLessEqual(timeout, .25)
+            return watch.notice(watch.token, mailwatch.READY)
+        self.mailbox_event(mailbox)
+        with patch.object(watch,"wait_active",side_effect=arrive) as wait:
+            self.assertTrue(lightning_step(self.e,recovery))
+            wait.assert_called_once()
+        self.assertEqual(len(reads),2)
+        self.assertEqual(self.e.lightning.last_receive_path,"mailbox")
+        self.assertIsNone(self.e.lightning.last_receive_stages["wallet_sync_ms"])
+        self.assertFalse(recovery.run())
+        self.assertEqual(self.sent,0)
+
+    @patch.dict(os.environ, BM_LIGHTNING_GRACE="1")
+    def test_grace_preserves_single_use_and_session_checks(self):
+        for case in ("settled", "unrelated", "expired", "reconnected", "round", "no_alert"):
+            with self.subTest(case=case):
+                c = LightningTests()
+                c.setUp()
+                self.addCleanup(c.doCleanups)
+                c.e.publish = Mock()
+                recovery,watch = c.paired_alerts(ready=False)
+                c.mailbox_event(lambda: None)
+                def wait(timeout):
+                    if case!="no_alert":
+                        watch.notice(watch.token, mailwatch.READY)
+                    if case=="settled":
+                        c.state = "settled"
+                    elif case=="expired":
+                        c.now += lnwatch.TTL
+                    elif case=="reconnected":
+                        c.radio.current = Mock(ln_ready=queue.Queue())
+                    elif case=="round":
+                        c.wallet.pending_round = 1
+                    return True
+                with patch.object(watch,"wait_active",side_effect=wait):
+                    self.assertTrue(lightning_step(c.e,recovery))
+                paths = [a.args[0] for a in c.wallet.call.call_args_list]
+                self.assertEqual(paths.count("wallet/sync/mailbox"),2 if case=="unrelated" else 1)
+                self.assertEqual(paths.count("wallet/sync"),int(case in ("unrelated","no_alert")))
+                self.assertFalse(c.e.lightning.watching())
+                self.assertEqual(c.sent,0)
+                stages = c.e.lightning.last_receive_stages
+                if case in ("expired","reconnected","round"):
+                    self.assertIsNone(stages)
+                else:
+                    self.assertGreaterEqual(stages["grace_ms"],0)
+
+    def test_grace_is_opt_in_and_requires_an_eligible_watch(self):
+        self.e.publish = Mock()
+        recovery,watch = self.paired_alerts(ready=False)
+        self.mailbox_event(lambda: None)
+        with patch.dict(os.environ, BM_LIGHTNING_GRACE="0"), patch.object(watch,"wait_active") as wait:
+            self.assertTrue(lightning_step(self.e,recovery))
+            wait.assert_not_called()
+        watch.persistent = False
+        with patch.object(watch,"wait_active") as wait:
+            self.assertFalse(recovery.wait_for_mailbox(.25))
+            wait.assert_not_called()
+
     def test_second_notice_can_settle_before_wallet_sync(self):
         recovery,watch = self.paired_alerts(ready=False)
         reads = []

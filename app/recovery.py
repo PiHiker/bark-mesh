@@ -63,6 +63,12 @@ class Recovery:
         if not self.read_ready_mailbox():
             self.e.sync_mailbox()
 
+    def wait_for_mailbox(self, timeout):
+        watch = self.mailbox_watch()
+        if watch is not None and (watch.persistent is True or self.e.external_waiting() is not None):
+            return watch.wait_active(timeout)
+        return False
+
     def read_ready_mailbox(self):
         # Only share alerts already queued before this read. A notice arriving
         # during the RPC may refer to a newer checkpoint and needs its own read.

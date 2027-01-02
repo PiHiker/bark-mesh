@@ -217,7 +217,8 @@ def update_balance(e):
 
 
 def lightning_step(e, recovery):
-    if not e.lightning.tick(recovery.sync_for_lightning, read_ready=recovery.read_ready_mailbox):
+    if not e.lightning.tick(recovery.sync_for_lightning, read_ready=recovery.read_ready_mailbox,
+                            wait_ready=recovery.wait_for_mailbox):
         return False
     # A second radio operation can block for minutes. Publish the verified
     # state and fresh local balance before starting unrelated recovery.
