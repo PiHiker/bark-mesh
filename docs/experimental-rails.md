@@ -79,7 +79,8 @@ If the link reconnects, A restarts, the window closes or the alert fails, use **
 1. Check that the unlocked dashboard shows **Mainnet**, both radios are paired and A has no pending debit. Select **A → Lightning → Receive** and enter 1–100 whole sats.
 2. If you want one automatic check, tick the box before creating the invoice. Choose **Create invoice**, check the estimated fee, net amount and expiry, then select **Show QR code**. Use the invoice only once. The CLI equivalent for a 100-sat invoice is `./bm a ln-invoice 100`.
 3. With the watch armed, leave both stations connected and wait for A to check. For a manual receive, **as soon as the payer starts**, select **Check**, confirm the wallet-wide sync and choose **Sync and check**. The payer may still be waiting for A to claim the payment. The CLI equivalent is `./bm a ln-sync --confirm-mainnet`. Sync can advance other pending wallet operations.
-4. Look for **settled** on A and verify the credit. `./bm a ln-status` checks existing activity without initiating a wallet-wide sync. If the result is uncertain, check the original invoice and [reconcile the payment](debit-recovery.md) before taking further action.
+4. For a watched invoice, keep the QR dialog open. Once Bark confirms that invoice, the dashboard removes the QR code and shows **Done**. The time shown, when available, starts when A handles the alert. If you close the dialog or restart A, check the payment in activity.
+5. Look for **settled** on A and verify the credit. `./bm a ln-status` checks existing activity without initiating a wallet-wide sync. If the result is uncertain, check the original invoice and [reconcile the payment](debit-recovery.md) before taking further action.
 
 ### Pay a Mainnet invoice
 

@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## January 1, 2027
 
+- Station A publishes verified Lightning receipts before unrelated radio recovery. The [watched invoice dialog](docs/experimental-rails.md#receive-on-station-a) clears its QR code when that invoice settles. During an active Lightning check, the visible, unlocked dashboard reads the local report more often without sending radio requests.
 - Station A shares one mailbox read when Ark and Lightning alerts are queued together. In 25 paired offline trials with a ready receipt, this cut mailbox reads from 50 to 25. Alerts arriving mid-read still get a separate check.
 - On a [Lightning receive alert](docs/experimental-rails.md#optional-automatic-receive-check), A now tries Bark's mailbox before a wallet-wide sync. A single pending Signet send can also finish this way. In offline tests, 50 of 50 ready receipts in each direction avoided the full sync. Early alerts needed both checks. Live speed remains unmeasured.
 - Added [optional HTTPS connection reuse](docs/radio-tuning.md#consecutive-transaction-reads) for short bursts of transaction reads on the Tor gateway. An offline test reduced 32 connections to one while fetching all 32 responses afresh. Esplora can link requests on the same connection, so this defaults to off.
