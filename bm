@@ -78,6 +78,13 @@ case "${1:-}" in
         esac
         printf '%s · %s (%s)\n' "$chain" "$profile" "$mode"
         exit 0 ;;
+    gateway)
+        if [ "$profile" != gateway ]; then
+            echo "Select Gateway mode first. Check ./bm network." >&2
+            exit 2
+        fi
+        shift
+        exec python3 -B app/gateway_setup.py "$chain" "$@" ;;
     doctor) exec python3 -B app/doctor.py ;;
     status)
         test "$#" -eq 1 || { echo "Usage: $0 status" >&2; exit 2; }
@@ -86,7 +93,7 @@ case "${1:-}" in
     demo) exec docker compose exec -T dashboard python3 pairing.py ;;
     verify) exec sh gateway/check.sh ;;
     a|b) station="station-$1" ;;
-    *) echo "Usage: $0 network | doctor | status | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|confirm-gateway-fee|check-external|ln-invoice|ln-review|ln-pay|ln-status|ln-sync|btc-address|btc-status|btc-scan|btc-sync|btc-review|btc-pay|external [args...]" >&2
+    *) echo "Usage: $0 network | gateway plan|up | doctor | status | compose | demo | verify | test | a|b status|sync|chat|refresh-info|refresh|refresh-status|probe|send|gift|request|pickup|approve|resend|check-receipt|receive-address|review-send|confirm-send|confirm-gateway-fee|check-external|ln-invoice|ln-review|ln-pay|ln-status|ln-sync|btc-address|btc-status|btc-scan|btc-sync|btc-review|btc-pay|external [args...]" >&2
        exit 2 ;;
 esac
 shift
