@@ -64,13 +64,13 @@ for p in rows("lightning-mainnet"):
     if p["direction"] == "send":
         assert int(p["amount_sats"]) + int(p["fee_sats"]) == int(p["debit_sats"])
     duration = p["elapsed_s"] + " s" if p["elapsed_s"] else "unmeasured"
-    print("Lightning", p["direction"], p["start"], "to", p["end"], duration)
+    print("Mainnet Lightning", p["direction"], p["start"], "→", p["end"], duration)
 payments = rows("payments")
 for preset in ("Medium Fast", "Long Fast"):
     times = [int(p["offer_s"]) for p in payments if p["preset"] == preset]
     print(preset, len(times), "transfers, median seconds", median(times))
 for p in rows("signet-2026-12-22"):
-    print(p["rail"], p["direction"], p["start"], "to", p["end"], p["seconds"], "s")
+    print("Signet", p["rail"], p["direction"], p["start"], "→", p["end"], p["seconds"], "s")
 trials = rows("mailbox-gaps-2026-12-23")
 for case in ("1", "2"):
     pair = {r["encoder"]: int(r["reply_fragments"]) for r in trials

@@ -19,7 +19,7 @@
 
 With two nearby radios, we [initialized a fresh Bark wallet over LoRa](docs/results/history.md#mainnet-wallet-initialization-over-two-radios), **received 21 sats and sent them back**. The gateway had no wallet.
 
-We timed **eight separate payments** on Short Turbo with stock Meshtastic **2.8.3 Alpha** as we tuned compression, proof caching and retries. Sends took **6.1–24.5 seconds**. The fastest send and receive reused cached proofs.
+We timed **eight separate Ark payments** on Short Turbo with stock Meshtastic **2.8.3 Alpha** as we tuned compression, proof caching and retries. Sends took **6.1–24.5 seconds**. The fastest send and receive reused cached proofs.
 
 | What we timed | Results in trial order |
 | --- | --- |
@@ -28,6 +28,8 @@ We timed **eight separate payments** on Short Turbo with stock Meshtastic **2.8.
 | Receive · gateway alert to verified credit | ≈20 s, **≈6 s** |
 
 Receive times exclude the wait for a check or alert. Sender timestamps were unavailable.
+
+**[Mainnet Lightning](docs/results/README.md#mainnet-lightning-payments)** · In a separate test, Bark reported a 21-sat invoice as paid **24.91 seconds** after Station A submitted it. The 20-sat fee brought the total debit to 41 sats. A also verified three incoming Lightning payments.
 
 **Compression before radio framing** reduced the [first funded inbox reply](docs/results/mainnet-proofs.csv) by **69%** (96,470 → 29,951 bytes). Reusing proof data cut a separate reply by **97%** (55,934 → 1,610 bytes).
 
