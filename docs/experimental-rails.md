@@ -66,6 +66,8 @@ B waits over Tor for up to 15 minutes and sends an encrypted radio alert if Ark 
 
 On a matching alert, A consumes the one-time approval and checks the invoice locally. If it is still waiting, A syncs the mailbox and checks the same payment hash and amount again. When Bark confirms settlement, A skips the full sync. If the alert beats the mailbox message, A can still run the approved full sync while the session, deadline and idle checks hold. This case costs an extra mailbox read. A timeout or mismatched receipt stops the automatic check.
 
+When both Ark and Lightning alerts are already queued, A shares one mailbox read. An Ark alert that arrives during that read gets a separate check because it may refer to a newer message. A verifies each payment independently.
+
 A also checks the watched invoice locally after a regular mailbox sync. If Bark already settled it, A closes the watch without another radio call. A balance increase alone cannot confirm a specific invoice.
 
 For a successful alert-triggered sync, Station A records `lightning_auto.last_receive_path` as `mailbox` or `wallet`. The companion `last_receive_ms` measures alert handling through local confirmation. It excludes the payer's wait before the alert.
