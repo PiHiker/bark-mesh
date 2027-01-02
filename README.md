@@ -67,19 +67,9 @@ Receive times exclude the wait for a check or alert. Sender timestamps were unav
 
 ## How the wallet reaches Ark
 
-Station B relays requests to Ark and Esplora. It can read them but cannot sign for Station A. [Protocol reference](PROTOCOL.md)
+![Station A’s Bark wallet exchanges requests and replies with Station B over LoRa using hybrid TLS. The gateway connects to Ark for payments and Esplora for chain data over Tor and TLS.](docs/wallet-route.svg)
 
-```mermaid
----
-config:
-  flowchart:
-    diagramPadding: 10
----
-flowchart LR
-    W["Bark wallet<br/>Signs locally"] <-->|Loopback| A["Station A<br/>No internet"]
-    A <-->|"LoRa · hybrid TLS"| B["Station B<br/>Gateway"]
-    B <-->|"Tor + TLS"| U["Ark + Esplora"]
-```
+Bark signs locally on Station A and connects to BarkMesh over loopback. Only Station B needs internet access. It relays requests over Tor by default and can read them, but it cannot sign for A. [Protocol reference](PROTOCOL.md)
 
 ## Try it offline
 

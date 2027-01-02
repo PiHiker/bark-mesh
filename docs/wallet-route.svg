@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="180" viewBox="0 0 760 180"
+     role="img" aria-labelledby="title desc" font-family="Arial, Helvetica, sans-serif">
+  <title id="title">How the Bark wallet reaches Ark through a radio gateway</title>
+  <desc id="desc">Station A signs locally without internet access. Station B exchanges requests and replies with A over LoRa using hybrid TLS. By default B uses Tor and TLS to reach Ark for payments and Esplora for chain data.</desc>
+  <rect width="760" height="180" rx="16" fill="#0c2130"/>
+
+  <g stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none">
+    <!-- Station A and the two-way radio link -->
+    <g stroke="#7defcf">
+      <circle cx="87" cy="63" r="45" fill="#10363e" stroke="none"/>
+      <path d="M60 54l36-16 5 13M60 54a5 5 0 0 1 5-5h41a6 6 0 0 1 6 6v26a6 6 0 0 1-6 6H66a6 6 0 0 1-6-6z"/>
+      <path d="M114 61h-13a7 7 0 0 0 0 14h13z" fill="#10363e"/>
+      <circle cx="101" cy="68" r="2.3" stroke="none" fill="#7defcf"/>
+      <path d="M151 63h145" stroke-dasharray="7 8"/>
+      <path d="M160 55l-11 8 11 8m128-16 11 8-11 8"/>
+    </g>
+    <!-- Station B and the separate upstream connections -->
+    <g stroke="#98dbff">
+      <circle cx="361" cy="63" r="45" fill="#143649" stroke="none"/>
+      <circle cx="361" cy="49" r="5" fill="#98dbff" stroke="none"/>
+      <path d="M351 39a14 14 0 0 0 0 20m20-20a14 14 0 0 1 0 20M344 32a24 24 0 0 0 0 34m34-34a24 24 0 0 1 0 34M347 92l14-42 14 42m-21-20 18 13h-22l18-13z"/>
+      <path d="M422 63h98m-87-8-11 8 11 8M520 63V53q0-9 9-9h31m-11-8 11 8-11 8M520 63v64q0 9 9 9h31m-11-8 11 8-11 8"/>
+    </g>
+    <!-- Ark payments and Esplora chain data -->
+    <g stroke="#ffcc77">
+      <circle cx="597" cy="44" r="21" fill="#382f25"/>
+      <path d="M589 34h10a5 5 0 0 1 0 10h-7 8a5 5 0 0 1 0 10h-11m3 0V34m3-4v4m5-4v4m-5 20v4m5-4v4"/>
+      <path d="M597 113l22 11-22 11-22-11zM575 135l22 11 22-11m-44 11 22 11 22-11"/>
+    </g>
+  </g>
+
+  <g text-anchor="middle" fill="#eff9ff">
+    <g font-size="29" font-weight="bold">
+      <text x="87" y="134" fill="#7defcf">Station A</text>
+      <text x="224" y="44">LoRa</text>
+      <text x="361" y="134" fill="#98dbff">Station B</text>
+      <text x="471" y="44">Tor</text>
+    </g>
+    <g font-size="24" fill="#c1d8e5">
+      <text x="87" y="161">Bark wallet</text>
+      <text x="224" y="96">Hybrid TLS</text>
+      <text x="361" y="161">Gateway</text>
+      <text x="471" y="96">TLS</text>
+    </g>
+  </g>
+  <g font-size="28" font-weight="bold" fill="#ffcc77">
+    <text x="630" y="40">Ark</text>
+    <text x="630" y="132">Esplora</text>
+  </g>
+  <g font-size="23" fill="#c1d8e5">
+    <text x="630" y="66">Payments</text>
+    <text x="630" y="158">Chain data</text>
+  </g>
+</svg>
