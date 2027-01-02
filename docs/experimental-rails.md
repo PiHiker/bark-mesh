@@ -96,8 +96,10 @@ If the link reconnects, A restarts, the window closes or the alert fails, use **
 
 ### Pay a Mainnet invoice
 
+**Check the minimum fee on small payments.** [Second’s pricing](https://second.tech/pricing) lists a 20-sat minimum for Lightning sends. Our [21-sat test](results/README.md#mainnet-lightning-send) cost 41 sats in total. If both wallets use the same Ark server, ask for an [Ark address](https://second.tech/docs/bark-wallet/send-receive) to use Second’s zero-fee Ark transfer instead. Always check the current quote.
+
 If Station A reports a renewal under review, use **Check renewal** first. Spending stays paused until the renewal is resolved.
 
-Select **Lightning → Pay** and review a fixed-amount Mainnet BOLT11 invoice (`lnbc`). Check the destination, amount, fee, total debit and expiry before confirming once. The CLI uses `./bm a ln-review "$INVOICE"` and then `./bm a ln-pay "$TICKET" --confirm-mainnet`. Keep the ticket private. Wait for **paid**. BarkMesh checks the fee again at confirmation. Its final fee can still change.
+Select **Lightning → Pay** and review a fixed-amount Mainnet BOLT11 invoice (`lnbc`). Check the destination, amount, fee, total debit and expiry before confirming once. The CLI uses `./bm a ln-review "$INVOICE"` and then `./bm a ln-pay "$TICKET" --confirm-mainnet`. Keep the ticket private. BarkMesh checks the quote again at confirmation, but Bark can still charge a different final fee. Wait for **paid**.
 
 If the response is lost, select **Lightning → Check → Check locally**. This reads existing payment records without initiating a wallet-wide sync or submitting another payment. The CLI equivalent is `./bm a ln-status`. If the send remains pending, **Sync and check** requires separate approval and can advance other wallet operations. **Never resend to resolve a timeout.**
