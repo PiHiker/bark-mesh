@@ -4,6 +4,7 @@ import queue
 import lnwatch
 import mailwatch
 from recovery import Recovery
+from renewal import Renewal
 import os
 from pathlib import Path
 import tempfile
@@ -293,6 +294,16 @@ class LightningTests(unittest.TestCase):
             JOIN lightning_attempt USING(hash) JOIN lightning_watch USING(hash)""").fetchone()
         self.assertEqual(tuple(row), ("uncertain", "signet", 0))
         self.assertTrue(self.e.external_pending())
+
+    def test_renewal_review_stops_before_lightning_quote(self):
+        self.e.renewal = Renewal(self.e)
+        self.e.renewal.store("review", {}, {"tip": 100})
+        with self.assertRaisesRegex(ValueError, "active renewal"):
+            self.e.lightning.prepare(INV)
+        self.assertEqual(self.e.renewal.report()["state"], "review")
+        self.assertIsNone(self.e.lightning.review)
+        self.assertFalse(any(c.args[0].startswith("fees/") for c in self.wallet.call.call_args_list))
+        self.assertEqual(self.sent, 0)
 
     def test_pay_once_and_reconcile(self):
         review = command(self.e,["ln-review",INV])

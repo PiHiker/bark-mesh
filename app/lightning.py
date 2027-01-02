@@ -138,8 +138,12 @@ class Lightning:
         status = self.e.wallet.call("lightning/sends/"+key)
         if status.get("payment_hash")!=key or status.get("state")!="unknown":
             raise ValueError("Check the prior Lightning payment")
+        # An active renewal can block spending locally. Avoid a chain lookup for a useless quote.
+        if self.e.pending_debits():
+            raise ValueError("Check outstanding debits before paying")
+        available = self.e.available()
         fee = self.estimate("pay",sats)
-        if self.e.pending_debits() or self.e.available()<sats+fee:
+        if available<sats+fee:
             raise ValueError("Check outstanding debits and available balance including fees")
         return sats,key,expiry,fee
 
