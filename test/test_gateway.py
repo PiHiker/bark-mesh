@@ -1486,6 +1486,9 @@ class RelayTest(unittest.TestCase):
             upstream.getresponse.return_value = response()
             r.attach(self.b)
             for n in range(4):
+                if n == 1:
+                    # Cross a one-second idle poll in the actual gateway loop.
+                    time.sleep(1.2)
                 query = b"\x00\x02" + bytes([n])*32
                 self.assertEqual(self.a.call(query,timeout=3), (RESULT,b"\x01\x94Transaction not found"))
             self.assertEqual(self.b.report()["chain_reads"],dict(enabled=True,eligible=4,reuse_attempts=3))

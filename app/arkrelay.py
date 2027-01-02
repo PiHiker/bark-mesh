@@ -1473,6 +1473,8 @@ class TipReads:
 
 class ChainBurst:
     """One serial gateway loop, one transaction selector, at most one idle socket."""
+    IDLE_SECONDS = 6
+
     def __init__(self, link):
         self.link = link
         self.enabled = chain_burst_enabled(os.environ)
@@ -1486,9 +1488,14 @@ class ChainBurst:
             conn, self.conn = self.conn, None
             conn.close()
 
+    def expire_idle(self):
+        if self.conn is not None and time.monotonic() >= self.deadline:
+            self.close()
+
     def take(self, tag):
         self.reads += 1
-        if self.conn is None or tag != self.tag or time.monotonic() >= self.deadline:
+        self.expire_idle()
+        if self.conn is None or tag != self.tag:
             self.close()
         conn, self.conn = self.conn, None
         self.reuse_attempts += int(conn is not None)
@@ -1500,7 +1507,7 @@ class ChainBurst:
 
     def retain(self, batch):
         if self.enabled and batch and self.count < 32:
-            self.deadline = time.monotonic() + 1
+            self.deadline = time.monotonic() + self.IDLE_SECONDS
             self.conn = batch.pop()
 
 
@@ -1987,7 +1994,7 @@ def serve_gateway(link, watch):
             try:
                 ident, data = link.calls.get(timeout=1)
             except queue.Empty:
-                chain.close()
+                chain.expire_idle()
                 continue
             if not data.startswith(b"\x00"):
                 chain.close()

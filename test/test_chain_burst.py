@@ -58,10 +58,31 @@ class BurstTest(unittest.TestCase):
         self.assertEqual(conn.request.call_count, 4)
         self.assertEqual(self.connect.call_count, 1)
 
+    def test_idle_polls_preserve_socket_until_six_seconds_after_last_read(self):
+        with patch.object(r.time, "monotonic", return_value=0) as clock:
+            self.read()
+            first, = self.sockets
+            for second in range(1, 6):
+                clock.return_value = second
+                self.burst.expire_idle()
+                first.close.assert_not_called()
+            self.read(1)
+            self.assertEqual(first.request.call_count, 2)
+            clock.return_value = 6
+            self.burst.expire_idle()
+            first.close.assert_not_called()
+            clock.return_value = 11
+            self.burst.expire_idle()
+            self.burst.expire_idle()
+            first.close.assert_called_once()
+            self.assertIsNone(self.burst.conn)
+            self.read(2)
+            self.assertEqual(len(self.sockets), 2)
+
     def test_selector_session_and_time_boundaries(self):
         with patch.object(r.time,"monotonic",return_value=3) as clock:
             self.read()
-            clock.return_value = 4
+            clock.return_value = 3 + self.burst.IDLE_SECONDS
             self.read()
             self.read(tag=b"\x08")
             r.relay_chain(SimpleNamespace(), b"\x08"+bytes(32), burst=self.burst)
