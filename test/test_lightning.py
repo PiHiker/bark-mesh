@@ -34,7 +34,9 @@ class LightningTests(unittest.TestCase):
         self.sent = 0
         self.history = []
         self.locked = 0
-        self.coins = []
+        self.tip = 100
+        self.selected = ["current"]
+        self.coins = [dict(id="current",state=dict(type="spendable"),expiry_height=200,amount_sat=100)]
         self.state = "unknown"
         self.reply = "payment-initiated"
         self.invoice = INV
@@ -52,12 +54,15 @@ class LightningTests(unittest.TestCase):
             return dict(spendable_sat=100,pending_lightning_send_sat=self.locked)
         if path=="history":
             return self.history
+        if path=="bitcoin/tip":
+            return dict(tip_height=self.tip)
         if path=="wallet/vtxos":
             return self.coins
         if path=="wallet/parse-destination":
             return dict(amount_sat=None,options=self.options)
         if path=="fees/lightning/pay?amount_sat=21":
-            return dict(fee_sat=self.fee,gross_amount_sat=21+self.fee,net_amount_sat=21)
+            return dict(fee_sat=self.fee,gross_amount_sat=21+self.fee,net_amount_sat=21,
+                        vtxos_spent=self.selected)
         if path=="fees/lightning/receive?amount_sat=21":
             return dict(fee_sat=2,gross_amount_sat=21,net_amount_sat=19)
         if path=="lightning/receives/invoice":
@@ -303,6 +308,49 @@ class LightningTests(unittest.TestCase):
         self.assertEqual(self.e.renewal.report()["state"], "review")
         self.assertIsNone(self.e.lightning.review)
         self.assertFalse(any(c.args[0].startswith("fees/") for c in self.wallet.call.call_args_list))
+        self.assertEqual(self.sent, 0)
+
+    def test_quote_checks_selected_outputs_only(self):
+        self.coins.append(dict(self.coins[0], id="old", expiry_height=self.tip-1))
+        for selected in (["old"], ["current", "old"]):
+            self.selected = selected
+            with self.assertRaisesRegex(ValueError, "expired"):
+                self.e.lightning.prepare(INV)
+            self.assertIsNone(self.e.lightning.review)
+        self.selected = ["current"]
+        review = self.e.lightning.prepare(INV)
+        self.assertNotIn("current", json.dumps(review))
+        self.assertEqual(self.e.lightning.pay(review["ticket"])["state"], "pending")
+        self.assertEqual(self.sent, 1)
+
+    def test_quote_rechecked_at_confirmation_before_debit(self):
+        self.invoice = MAIN
+        os.environ["BM_NETWORK"] = "mainnet"
+        review = self.e.lightning.prepare(MAIN)
+        self.tip = self.coins[0]["expiry_height"]
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.e.lightning.pay(review["ticket"], confirmed=True)
+        self.assertEqual(self.sent, 0)
+        self.assertEqual(self.e.pending_debits(), 0)
+        self.assertIsNone(self.e.lightning.review)
+        self.assertIsNone(self.e.db.execute("SELECT 1 FROM lightning_attempt").fetchone())
+
+    def test_no_approval_for_unusable_lightning_inputs(self):
+        for selected in (None, [], "current", [None], [[]], ["missing"], ["current"]*2):
+            self.selected = selected
+            with self.subTest(selected=selected), self.assertRaises(ValueError):
+                self.e.lightning.prepare(INV)
+        self.selected = ["current"]
+        coin = self.coins[0]
+        for change in (dict(amount_sat=22), dict(state={"type":"locked"})):
+            self.coins = [dict(coin, **change)]
+            with self.assertRaises(ValueError):
+                self.e.lightning.prepare(INV)
+        self.coins = [coin]
+        self.tip = True
+        with self.assertRaisesRegex(ValueError, "chain tip"):
+            self.e.lightning.prepare(INV)
+        self.assertIsNone(self.e.lightning.review)
         self.assertEqual(self.sent, 0)
 
     def test_pay_once_and_reconcile(self):

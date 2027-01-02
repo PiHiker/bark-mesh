@@ -99,7 +99,8 @@ class Wallet:
             n = int(path.split("=")[1])
             fee = int(n>1)
             total = n+fee if "/pay?" in path else n
-            return dict(gross_amount_sat=total,net_amount_sat=total-fee,fee_sat=fee)
+            return dict(gross_amount_sat=total,net_amount_sat=total-fee,fee_sat=fee,
+                        vtxos_spent=[str(self.generation)] if "/pay?" in path else [])
         if path=="lightning/receives/invoice":
             n = body["amount_sat"]
             prefix = "lnbc" if network()=="mainnet" else "lntbs"

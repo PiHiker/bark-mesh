@@ -38,6 +38,13 @@ def schedule_delay(tip, height):
     return min(3600, max(300, (height-tip-12)*300))
 
 
+def chain_tip(wallet):
+    tip = wallet.call("bitcoin/tip")["tip_height"]
+    if type(tip) is not int or not 0 < tip < 2**32:
+        raise ValueError("Missing chain tip")
+    return tip
+
+
 def outputs(wallet):
     result = {}
     for v in wallet.call("wallet/vtxos"):
@@ -143,18 +150,12 @@ class Renewal:
         self.db.execute("INSERT OR REPLACE INTO renewal VALUES (1,?,?,?,?,?)",
                         (network(), state, json.dumps(before), json.dumps(summary), self.e.now()+delay))
 
-    def chain_tip(self):
-        tip = self.wallet.call("bitcoin/tip")["tip_height"]
-        if type(tip) is not int or not 0 < tip < 2**32:
-            raise ValueError("Missing chain tip")
-        return tip
-
     def inspect(self, *, skip_empty=False):
         self.wallet.check_network()
         coins = outputs(self.wallet)
         if skip_empty and not coins:
             return {}, {}
-        tip = self.chain_tip()
+        tip = chain_tip(self.wallet)
         last = self.report()
         if (last["state"] == "expired" or self.automatic) and tip < last.get("tip", 0):
             raise ValueError("Chain height moved backwards. Check the chain source")
@@ -317,7 +318,7 @@ class Renewal:
 
     def reconcile_schedule(self, before, summary, after, history, rounds):
         """A future schedule can be displaced by an ordinary wallet payment."""
-        tip = self.chain_tip()
+        tip = chain_tip(self.wallet)
         if tip < summary["tip"]:
             summary["reason"] = "tip-regressed"
             return "review"
@@ -412,7 +413,7 @@ class Renewal:
         if expiry:
             # The station may have been away for many blocks. A later
             # replacement deadline can itself have passed while offline.
-            tip = self.chain_tip()
+            tip = chain_tip(self.wallet)
             if tip < summary["tip"]:
                 summary["reason"] = "tip-regressed"
                 self.store("review", before, summary)
