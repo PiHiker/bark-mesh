@@ -6,7 +6,7 @@ import re
 import time
 from typing import NamedTuple
 from urllib.parse import urlencode
-from routes import network, address_prefix, checked_host, require_loopback
+from routes import egress, network, address_prefix, checked_host, require_loopback
 
 
 def valid_address(address):
@@ -40,6 +40,10 @@ class Bark:
             self.report_due = 0
         offline = self.mesh_only()
         timeout = 590 if offline else 18
+        # A fresh gateway wallet may need several Tor round trips during setup.
+        if (path == "wallet/create" and os.getenv("LINK_MODE") == "hybrid"
+                and os.getenv("SIDE") == "b" and egress() == "tor"):
+            timeout = 120
         if offline and os.getenv("BM_LARGE_RPC") == "1" and path.split("?")[0] in (
                 "wallet/send-onchain","onchain/sync","onchain/send","lightning/pay","lightning/receives/invoice","wallet/sync/mailbox","wallet/send","wallet/sync","wallet/rounds",
                 "wallet/refresh/delegated/vtxos"):

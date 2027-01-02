@@ -9,6 +9,21 @@ from station import bind_pair, demo_command, command
 
 
 class Networks(unittest.TestCase):
+    def test_only_tor_gateway_wallet_creation_gets_extra_time(self):
+        for side, mode, route, path, seconds in (
+                ("b", "hybrid", "tor", "wallet/create", 120),
+                ("b", "hybrid", "tor", "wallet/balance", 18),
+                ("b", "hybrid", "tor", "lightning/pay", 18),
+                ("b", "hybrid", "direct", "wallet/create", 18),
+                ("b", "direct", "tor", "wallet/create", 18),
+                ("a", "hybrid", "tor", "wallet/create", 590)):
+            with self.subTest(side=side, mode=mode, route=route, path=path), patch.dict(
+                    os.environ, SIDE=side, LINK_MODE=mode, BM_EGRESS=route), patch(
+                    "bark.http.client.HTTPConnection", side_effect=TimeoutError) as connect:
+                with self.assertRaises(TimeoutError):
+                    Bark().call(path, {})
+                connect.assert_called_once_with("127.0.0.1", 3535, timeout=seconds)
+
     @patch.dict(os.environ, LINK_MODE="hybrid", SIDE="a", BM_NETWORK="mainnet")
     def test_new_gateway_wallet_uses_only_local_adapters(self):
         wallet = Bark()
