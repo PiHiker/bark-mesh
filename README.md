@@ -54,7 +54,7 @@ Receive times exclude the wait for a check or alert. Sender timestamps were unav
 - **[Local dashboard](docs/payments.md)** for chat, payment requests, gifts, QR codes and a read-only monitor.
 - **[Proof compression](docs/compression.md)** with delta encoding, cached proofs and selective fragment retries.
 - **[Double-payment protection](docs/debit-recovery.md)** through a local journal. A lost reply never triggers an automatic resend.
-- **[Wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway)** lets A send and receive via **Ark**. Optionally request [separate Tor streams](docs/results/README.md#signet-with-separate-tor-streams) for inbox reads.
+- **[Wallet-free gateway](docs/operate.md#one-wallet-and-a-relay-only-gateway)** or **[two-wallet demo](docs/operate.md#two-wallets)**. B can relay A’s traffic and use its own wallet to pay A over the same radio link. A keeps its keys. [Separate Tor streams](docs/results/README.md#signet-with-separate-tor-streams) are optional.
 
 | What works where | Signet (test bitcoin) | Mainnet (real bitcoin) |
 | --- | --- | --- |

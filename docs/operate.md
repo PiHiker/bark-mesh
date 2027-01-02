@@ -119,42 +119,43 @@ Save the file and run the setup check as an operator with access to the setup fi
 
 Expect `Network signet` and `PASS` for identities, devices, profiles and certificates. Resolve any `FAIL` before starting the stations. A proxy warning means only some proxies responded. The check tests the SOCKS5 handshake. It cannot verify a Tor exit or the physical radio identities. It never opens a wallet, reads a private key or transmits on the radios.
 
-**Choose only the matching section below.** Wallet creation is a one-time operator action for fresh Signet wallets. If creation times out or a wallet already exists, stop and check its state before proceeding.
+### Start the Tor gateway
+
+Check the plan before connecting to the wallets. It shows the selected network, B’s role and the station and wallet services. It does not start containers or display proxy or radio settings.
+
+```sh
+./bm gateway plan
+```
+
+Expect **signet** and the role you chose. If you see **gateway with its own wallet**, the plan includes `bark-b`. For **relay only**, it leaves that service out. Once the plan matches, start the pair.
+
+```sh
+./bm gateway up
+./bm compose ps
+```
+
+Wait for Station A to become healthy and the selected Bark services to start. Pairing can take time. Startup never creates a wallet. Run the matching initialization step below **once per fresh wallet**. Each command verifies the gateway before asking Bark to create the wallet. If the command times out, check the existing wallet before doing anything else.
 
 #### One wallet and a relay-only gateway
 
-With `BM_RELAY_ONLY=1`, only A has a wallet. A can pay and receive from external Ark addresses.
+With `BM_RELAY_ONLY=1`, B forwards A’s requests through Tor without a wallet of its own.
 
 ```sh
-./bm compose up -d --no-build station-b station-a bark-a
-./bm compose ps
+./bm gateway init a
 ```
 
-Wait for Station A to become healthy and the selected Bark services to be running. The first radio pairing can take time. Once ready, create the wallet on A.
-
-```sh
-./bm compose exec -T station-a python3 -B -c 'from bark import Bark; Bark().create()'
-```
-
-Leave `bark-b` stopped. The flag controls Station B and does not stop a running daemon. Use the named services above. An unrestricted Compose start can launch both daemons.
-
-**Skip the two-wallet section and [verify the route](#3-verify-the-radio-only-route).** Look for **Relay only** on B. Use **Ark** on A to [pay or receive from another wallet](payments.md#pay-or-receive-from-another-ark-wallet). Chat and probes work both ways. B ignores peer payments, including gifts and requests.
+[Verify the route](#3-verify-the-radio-only-route) and look for **Relay only** on B. Use **Ark** on A to [pay or receive from another wallet](payments.md#pay-or-receive-from-another-ark-wallet). B can chat but cannot pay requests or pick up gifts. Avoid an unrestricted Compose start, which can start `bark-b` even on a relay-only setup.
 
 #### Two wallets
 
-Use this branch for `BM_RELAY_ONLY=0` to test payments, gifts and requests between stations.
+With `BM_RELAY_ONLY=0`, Station B runs its own Bark wallet alongside the gateway. B signs its own payments and reaches Ark through Tor. Station A still signs locally and reaches B only over radio. You can [request 10 Signet sats from B](#optional-first-signet-payment) without a third wallet.
 
 ```sh
-./bm compose up -d --no-build station-b station-a bark-b bark-a
-./bm compose ps
+./bm gateway init b
+./bm gateway init a
 ```
 
-Wait for Station A to become healthy and the selected Bark services to be running. The first radio pairing can take time. Once ready, create B’s wallet first, then A’s.
-
-```sh
-./bm compose exec -T station-b python3 -B -c 'from bark import Bark; Bark().create()'
-./bm compose exec -T station-a python3 -B -c 'from bark import Bark; Bark().create()'
-```
+**Adding B to an existing pair?** Finish pending operations, back up the installation and stop the pair before changing B’s role. Keep the same network, identities and station data. Set `BM_RELAY_ONLY=0`, check `./bm gateway plan` and run `./bm gateway up`. Initialize **only B** if its wallet is new. If B already has a wallet on this network, skip initialization. To return to relay-only mode, stop the pair including `bark-b`, set `BM_RELAY_ONLY=1` and repeat the plan and startup steps. Keep B’s data for recovery.
 
 ### 3. Verify the radio-only route
 
@@ -229,7 +230,7 @@ Run `./bm network` to see the selected configuration. With the stack stopped, `.
 
 **Do not rely on this experimental build for long-term custody.** Verify the wallet version, server policies, fees, backups and recovery independently. The demo limits browser payments to 100 sats and CLI payments to 500 sats. Mainnet sends, gifts, approvals and renewals require an additional confirmation.
 
-**Fresh Mainnet setup.** Follow the same Gateway procedure with `./bm network mainnet gateway` and use `data/mainnet/` in place of `data/` in every directory and provisioning command. Keep the Signet files intact. A’s Bark daemon starts in A’s isolated network namespace and uses only the loopback Ark and Esplora adapters. B forwards the requests. Allow time for the initial scan. If setup times out, check the existing wallet’s status before taking any further action. The browser confirmation is part of a shared demo and cannot enforce independent approval by two people.
+**Fresh Mainnet setup.** Append `--confirm-mainnet` to `./bm gateway up` and each fresh wallet initialization, for example `./bm gateway init b --confirm-mainnet`. This does not authorize a payment. Follow the same Gateway procedure with `./bm network mainnet gateway` and use `data/mainnet/` in place of `data/` in every directory and provisioning command. Keep the Signet files intact. A’s Bark daemon starts in A’s isolated network namespace and uses only the loopback Ark and Esplora adapters. B forwards the requests. Allow time for the initial scan. If setup times out, check the existing wallet’s status before taking any further action. The browser confirmation is part of a shared demo and cannot enforce independent approval by two people.
 
 ### Transport certificate maintenance
 
