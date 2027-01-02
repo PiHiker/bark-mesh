@@ -8,6 +8,7 @@ Unreleased development milestones, newest first. Dates mark when changes landed 
 
 ## January 1, 2027
 
+- Added [optional HTTPS connection reuse](docs/radio-tuning.md#consecutive-transaction-reads) for short bursts of transaction reads on the Tor gateway. An offline test reduced 32 connections to one while fetching all 32 responses afresh. Esplora can link requests on the same connection, so this defaults to off.
 - Added optional BOLT11 invoice packing for paired Tor gateways. The [two-radio test](docs/results/lightning-packing.md) used 45 data fragments instead of 51 across eight synthetic exchanges. Total radio time stayed about the same.
 - Recorded a second confirmed Mainnet Lightning receipt. After a temporary gateway failure, B can retry the read-only wait once over Tor. A checks the local receipt before acting on a late alert.
 - Station A checks the watched Lightning receipt locally after an Ark mailbox sync. An exact match closes the watch and prevents a late alert from starting another sync.
