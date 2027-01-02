@@ -83,7 +83,8 @@ def snapshot(e, balance, full=False):
                 lightning_auto=dict(checks=e.lightning.auto_checks,wakes=e.lightning.auto_wakes,
                                     checking=e.lightning.checking,
                                     receive_only=lnwatch.mainnet_receive(),
-                                    armed=e.lightning.watching(), last_receive_ms=e.lightning.last_receive_ms)
+                                    armed=e.lightning.watching(), last_receive_ms=e.lightning.last_receive_ms,
+                                    last_receive_path=e.lightning.last_receive_path)
                     if lnwatch.enabled() and os.getenv("LINK_MODE")=="hybrid" and os.getenv("SIDE")=="a" else None,
                 pending_debits=e.pending_debits(),
                 pending_round=pending if type(pending) is int and pending >= 0 else None,

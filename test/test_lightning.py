@@ -71,6 +71,9 @@ class LightningTests(unittest.TestCase):
                 raise TimeoutError()
             self.state = self.reply
             return dict(payment_hash=KEY)
+        if path=="wallet/sync/mailbox":
+            self.assertEqual(body,{})
+            return {"checkpoint":1}
         if path=="wallet/sync":
             self.assertEqual(body,{})
             self.state = "settled"
@@ -364,10 +367,90 @@ class LightningTests(unittest.TestCase):
         status = snapshot(self.e,0)
         self.assertFalse(status["lightning_auto"]["armed"])
         self.assertIsNotNone(status["lightning_auto"]["last_receive_ms"])
+        self.assertEqual(status["lightning_auto"]["last_receive_path"],"wallet")
+        self.assertEqual(sum(c.args[0]=="wallet/sync/mailbox" for c in self.wallet.call.call_args_list),1)
         self.assertEqual(sum(c.args[0]=="wallet/sync" for c in self.wallet.call.call_args_list),1)
         self.assertEqual(self.sent,0)
         for secret in (MAIN, KEY, "sensitive"):
             self.assertNotIn(secret,json.dumps(status))
+
+    def mailbox_event(self, effect):
+        def receive(path, body=None):
+            if path=="wallet/sync/mailbox":
+                effect()
+                return {"checkpoint":2}
+            return self.rest(path,body)
+        self.wallet.call.side_effect = receive
+        self.wallet.call.reset_mock()
+
+    def test_watch_mailbox_settles_without_full_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.mailbox_event(lambda: setattr(self,"state","settled"))
+        q = self.radio.current.ln_ready
+        q.put(self.hint)
+        q.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.tick())
+        auto = snapshot(self.e,0)["lightning_auto"]
+        self.assertEqual(auto["last_receive_path"],"mailbox")
+        self.assertIsNotNone(auto["last_receive_ms"])
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertNotIn("wallet/sync",paths)
+        self.assertEqual(self.sent,0)
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_signet_receive_shortcut_requires_a_matching_hint(self):
+        self.radio.current.ln_ready = queue.Queue()
+        self.e.lightning.invoice(21)
+        self.mailbox_event(lambda: setattr(self,"state","settled"))
+        self.radio.current.ln_ready.put(33)
+        self.assertFalse(self.e.lightning.tick())
+        self.wallet.call.assert_not_called()
+        self.radio.current.ln_ready.put(lnwatch.token(bytes.fromhex(KEY)))
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_mailbox_timeout_consumes_approval(self):
+        demo_command(self.e,self.mainnet_watch())
+        def timeout():
+            raise TimeoutError()
+        self.mailbox_event(timeout)
+        for _ in range(2):
+            self.radio.current.ln_ready.put(self.hint)
+        with self.assertRaises(TimeoutError):
+            self.e.lightning.tick()
+        self.assertFalse(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertIsNone(self.e.lightning.last_receive_path)
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_session_change_during_mailbox_blocks_full_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.mailbox_event(lambda: setattr(self.radio,"current",Mock(ln_ready=queue.Queue())))
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+        self.assertIsNone(self.e.lightning.last_receive_path)
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_expiry_during_mailbox_blocks_full_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.mailbox_event(lambda: setattr(self,"now",self.now+lnwatch.TTL))
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+
+    def test_round_during_mailbox_blocks_full_sync(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.mailbox_event(lambda: setattr(self.wallet,"pending_round",1))
+        self.radio.current.ln_ready.put(self.hint)
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.watching())
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
 
     def test_mailbox_claim_reconciles_without_second_sync(self):
         demo_command(self.e,self.mainnet_watch())
@@ -505,8 +588,25 @@ class LightningTests(unittest.TestCase):
             return self.rest(path,body)
         self.wallet.call.side_effect = mismatch
         self.assertTrue(self.e.lightning.tick())
-        self.assertEqual(self.e.lightning.activity()[0]["state"],"waiting")
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"uncertain")
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertFalse(any(c.args[0].startswith("wallet/sync") for c in self.wallet.call.call_args_list))
+
+    def test_mismatched_mailbox_receipt_never_escalates(self):
+        demo_command(self.e,self.mainnet_watch())
+        self.radio.current.ln_ready.put(self.hint)
+        def mismatch(path,body=None):
+            if path=="wallet/sync/mailbox":
+                self.state="settled"
+                return {"checkpoint":7}
+            if path=="lightning/receives/"+KEY and self.state=="settled":
+                return dict(payment_hash="ab"*32,state="settled",amount_sat=21)
+            return self.rest(path,body)
+        self.wallet.call.side_effect=mismatch
+        self.assertTrue(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"uncertain")
+        self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
 
     def test_mainnet_watch_expires_without_timer_sync(self):
         demo_command(self.e,self.mainnet_watch())

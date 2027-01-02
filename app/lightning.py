@@ -52,7 +52,7 @@ class Lightning:
         self.auto_checks = self.auto_wakes = 0
         self.checking = False
         self.receive_once = None
-        self.last_receive_ms = None
+        self.last_receive_ms = self.last_receive_path = None
         self.mailbox_checks = ()
         self.review = None
         engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning (
@@ -113,7 +113,7 @@ class Lightning:
             # Bind permission to this process, paired session and invoice only.
             deadline = min(expiry, self.e.now()+lnwatch.TTL)
             self.receive_once = (key, deadline, time.monotonic()+lnwatch.TTL, self.e.radio.current)
-            self.last_receive_ms = None
+            self.last_receive_ms = self.last_receive_path = None
             self.mailbox_checks = ()
         self.arm(key,expiry)
         self.auto_scan = 0
@@ -233,8 +233,8 @@ class Lightning:
             if info.get("state") in ("start","inputs-locked","htlc-received","payment-initiated"):
                 return "pending"
             return "uncertain"
-        if info.get("state")=="settled" and type(info.get("amount_sat")) is int and info["amount_sat"]==sats:
-            return "settled"
+        if info.get("state")=="settled":
+            return "settled" if type(info.get("amount_sat")) is int and info["amount_sat"]==sats else "uncertain"
         return "waiting"
 
     def update(self,key,state):
@@ -254,13 +254,21 @@ class Lightning:
     def idle(self):
         return self.e.pending_debits()==0 and self.e.wallet.pending_round==0
 
+    def watch_valid(self, watch):
+        _, deadline, until, link = watch
+        return (self.e.now()<deadline and time.monotonic()<until
+                and self.e.radio.ready() and link is self.e.radio.current)
+
     def watching(self):
-        if self.receive_once:
-            key, deadline, until, link = self.receive_once
-            if (self.e.now()>=deadline or time.monotonic()>=until
-                    or not self.e.radio.ready() or link is not self.e.radio.current):
-                self.receive_once = None
+        if self.receive_once and not self.watch_valid(self.receive_once):
+            self.receive_once = None
         return self.receive_once is not None
+
+    def mailbox_receipt(self, key, sats):
+        # Bark 0.9.3 drives the claim from an incoming Lightning mailbox message.
+        # Neither a checkpoint change nor the gateway alert proves settlement.
+        self.e.sync_mailbox()
+        return self.status(key, "receive", sats)
 
     def after_mailbox(self):
         # Bark may claim an incoming Lightning payment during the regular
@@ -300,7 +308,8 @@ class Lightning:
                 break
             if not armed or ident!=lnwatch.token(bytes.fromhex(self.receive_once[0])):
                 continue
-            key = self.receive_once[0]
+            watch = self.receive_once
+            key = watch[0]
             self.receive_once = None  # Consume before any RPC, even on failure.
             row = e.db.execute("""SELECT sats FROM lightning WHERE hash=?
                 AND role='receive' AND state='waiting'""", (key,)).fetchone()
@@ -309,8 +318,9 @@ class Lightning:
             start = time.monotonic()
             self.require()
             # A delayed alert can follow a successful mailbox claim.
-            if self.status(key, "receive", row["sats"])=="settled":
-                self.update(key, "settled")
+            current = self.status(key, "receive", row["sats"])
+            if current!="waiting":
+                self.update(key, current)
                 return True
             self.auto_checks += 1
             self.auto_wakes += 1
@@ -318,10 +328,20 @@ class Lightning:
             try:
                 e.record("Lightning receive wakeup")
                 e.publish_sending()
-                e.wallet.call("wallet/sync", {})
-                state = self.status(key, "receive", row["sats"])
+                if not self.watch_valid(watch) or not self.idle():
+                    return False
+                state = self.mailbox_receipt(key, row["sats"])
+                path = "mailbox"
+                if (state=="waiting" and self.watch_valid(watch) and self.idle()
+                        and lnwatch.mainnet_receive()):
+                    # A notice may beat mailbox delivery. Use the original
+                    # single sync approval only while its scope is still valid.
+                    path = "wallet"
+                    e.wallet.call("wallet/sync", {})
+                    state = self.status(key, "receive", row["sats"])
                 self.update(key, state)
                 if state=="settled":
+                    self.last_receive_path = path
                     self.last_receive_ms = round((time.monotonic()-start)*1000)
             finally:
                 self.checking = False
@@ -341,10 +361,11 @@ class Lightning:
         if now < self.auto_scan and notices.empty():
             return False
         self.auto_scan = now+1
-        active = {lnwatch.token(bytes.fromhex(r["hash"])) for r in e.db.execute(
-            """SELECT l.hash FROM lightning_watch w JOIN lightning l USING(hash) WHERE state IN ('waiting','pending','uncertain',
-               'revocable-htlcs','sending') AND deadline>? ORDER BY role='pay' DESC,
-               l.rowid DESC LIMIT 12""",(now,))}
+        rows = e.db.execute(
+            """SELECT l.hash,l.role,l.sats,l.state FROM lightning_watch w JOIN lightning l USING(hash)
+               WHERE state IN ('waiting','pending','uncertain','revocable-htlcs','sending')
+               AND deadline>? ORDER BY role='pay' DESC,l.rowid DESC LIMIT 12""",(now,)).fetchall()
+        active = {lnwatch.token(bytes.fromhex(r["hash"])) for r in rows}
         self.auto_seen = {k:t for k,t in self.auto_seen.items() if k in active and now<t}
         wake = False
         for _ in range(12):
@@ -364,7 +385,17 @@ class Lightning:
         e.record("Lightning wakeup" if wake else "Lightning settlement check")
         self.checking = True
         try:
-            e.publish_sending()  # Show progress before wallet-wide sync blocks.
+            e.publish_sending()
+            # A lone Signet receive can use the same shortcut. Keep the full
+            # check for sends, mixed activity and scheduled recovery.
+            if (wake and len(rows)==1 and rows[0]["role"]=="receive"
+                    and rows[0]["state"]=="waiting" and not self.pending()):
+                key = rows[0]["hash"]
+                self.require()
+                state = self.mailbox_receipt(key, rows[0]["sats"])
+                if state!="waiting":
+                    self.update(key, state)
+                    return True
             self.check(sync=True)
         finally:
             self.checking = False
@@ -398,7 +429,7 @@ class Lightning:
             (self.receive_cursor,)).fetchall()
         if sync and rows:
             self.receive_once = None
-            # Manual-mode Barkd drives HTLCs only during wallet-wide sync.
+            # Explicit checks also drive sends and receives without a mailbox notice.
             self.e.wallet.call("wallet/sync",{})
         for row in rows:
             if row["role"]=="receive":
