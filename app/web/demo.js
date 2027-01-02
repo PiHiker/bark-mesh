@@ -31,6 +31,7 @@ function updateWait() {
   if ($("bolt").open) {
     for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).disabled=busy;
     const delayed=wait>0 && lnMode!=="copy" && lnMode!=="settled";
+    $("lnStatus").disabled=busy || delayed || lnMode!=="sync";
     $("lnSubmit").disabled=busy || delayed || (!$("lnConsent").hidden && !$("lnConfirm").checked);
     const expired=reviewExpired(lnReview);
     if(expired) $("lnSubmit").disabled=true;
@@ -477,6 +478,7 @@ function lnPanel(step,info=null) {
   const syncing=step==="sync", paying=step==="pay", copying=step==="copy";
   const tab=syncing?"lnCheck":step==="invoice"||copying?"lnReceive":"lnSend";
   for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).setAttribute("aria-pressed",id===tab);
+  $("lnStatus").hidden=!syncing;
   $("lnText").hidden=syncing || step==="invoice";
   $("lnText").readOnly=step!=="review";
   $("lnText").value=info?.invoice||"";
@@ -488,12 +490,14 @@ function lnPanel(step,info=null) {
   $("lnAmount").hidden=step!=="invoice";
   $("lnAmount").value="";
   $("lnHelp").textContent=paying?
-    "Pay "+sats(info.sats)+" plus an estimated "+sats(info.fee)+" fee. Estimated debit "+sats(info.sats+info.fee)+". Check the full invoice."+deadline(info):
+    "Pay "+sats(info.sats)+" plus an estimated "+sats(info.fee)+" fee. Estimated debit "+sats(info.sats+info.fee)+". The fee may change. Check the full invoice."+deadline(info):
     copying?currency()+" · "+sats(info.sats)+" requested. Estimated fee "+sats(info.fee)+", net "+sats(info.sats-info.fee)+"."+
       (info.watch_until?" Keep both stations connected. A will check once on a gateway alert within 15 minutes. If the alert is missed, choose Check.":lnNetwork==="signet" && auto?" Keep Station A online for automatic checks.":" As soon as the payer starts, choose Check and approve Sync and check. The payer may still be waiting.")+deadline(info,"Invoice"):
 
-    syncing?(auto?.armed?"A manual sync cancels the one-time watch. ":auto && !auto.receive_only?"Automatic checks are on. ":"")+"Run a wallet-wide sync to advance pending Lightning payments and claims. This can also advance other pending Bark operations and use radio airtime.":
+    syncing?"Check locally reads Bark’s latest payment records. If the payment is pending, Sync and check can advance it and other wallet operations over the radio."+
+      (auto?.armed?" A full sync cancels the one-time watch.":auto && !auto.receive_only?" Automatic checks are on.":""):
     step==="invoice"?"Enter the invoice amount in whole sats. Fees reduce the amount you receive.":
+    data[lnSide]?.renewal?.state==="review"?"Sending is paused for renewal review. Close this window and select Check renewal before requesting an invoice.":
     "Paste a fixed-amount BOLT11 invoice for 1–100 whole sats.";
   $("lnConsent").hidden=lnNetwork!=="mainnet" || !(paying || syncing);
   $("lnConsent").lastChild.textContent=data.preview?" Confirm simulated Mainnet action.":
@@ -522,10 +526,16 @@ $("lnConfirm").onchange=updateWait;
 $("bolt").querySelector(".close").onclick=()=>{if(!busy)$("bolt").close();};
 $("bolt").oncancel=e=>{if(busy)e.preventDefault();};
 $("bolt").onclose=()=>{receiveQR($("lnText"),false);lnReview=null;$("lnText").value=$("lnAmount").value="";};
-$("lnForm").onsubmit=async e=>{
+$("lnStatus").onclick=()=>submitLightning(true);
+$("lnForm").onsubmit=e=>{
   e.preventDefault();
-  if(busy || $("lnSubmit").disabled || !data?.unlocked || side!==lnSide || data.network!==lnNetwork) return;
-  const step=lnMode, text=$("lnText").value.trim(), amount=$("lnAmount").value;
+  submitLightning(false);
+};
+async function submitLightning(local) {
+  if(busy || !online || !data?.unlocked || side!==lnSide || data.network!==lnNetwork) return;
+  if(local ? lnMode!=="sync" || $("lnStatus").disabled : $("lnSubmit").disabled) return;
+  const step=local?"status":lnMode, text=$("lnText").value.trim(), amount=$("lnAmount").value;
+  if(local) $("lnConfirm").checked=false;
   if(step==="settled") return $("bolt").close();
   if(step==="copy") {
     if(reviewExpired(lnReview)) return updateWait();
@@ -557,16 +567,16 @@ $("lnForm").onsubmit=async e=>{
     if(step==="invoice") lnPanel("copy",result);
     if(step==="pay") {
       lnPanel("sync");
-      $("lnResult").textContent=result.state==="paid"?"Bark confirmed payment.":"Settlement unresolved. Do not resend.";
+      $("lnResult").textContent=result.state==="paid"?"Bark confirmed payment.":"Settlement unresolved. Check locally first. Do not resend.";
     }
-    if(step==="sync") $("lnResult").textContent=result.length?
+    if(step==="status" || step==="sync") $("lnResult").textContent=result.length?
       result.map(x=>(x.role==="pay"?"Send":"Receive")+" · "+sats(x.sats)+" · "+x.state).join("\n"):"No Lightning activity.";
     await refresh();
   } catch(error) {
     if(step==="pay") lnPanel("sync");
     $("lnResult").textContent=error.message;
   } finally {busy=false;render();}
-};
+}
 
 let btcSide, btcReview=null;
 function clearBitcoin() {

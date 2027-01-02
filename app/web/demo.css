@@ -98,7 +98,7 @@ dialog h2{font-size:23px;font-weight:610;margin:0 18px 0 0}
 #bolt p,#lnConsent{font-size:14px;color:#bdd0dc;line-height:1.45}
 #bolt #lnResult{white-space:pre-line;color:var(--gold)}
 #bolt button[aria-pressed=true]{background:#204540;border-color:var(--mint)}
-#lnText,#lnAmount,#lnSubmit{width:100%;margin-bottom:10px}
+#lnText,#lnAmount,#lnStatus,#lnSubmit{width:100%;margin-bottom:10px}
 #lnText{background:#0c1922;color:var(--ink);border:1px solid #405662;border-radius:10px;resize:vertical;padding:10px;font:13px/1.45 monospace;word-break:break-all}
 #lnText:read-only{color:var(--mint)}
 #lnConsent:not([hidden]){display:block;margin-bottom:12px;color:var(--gold)}
