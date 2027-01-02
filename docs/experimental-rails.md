@@ -42,7 +42,7 @@ Start with `BM_LIGHTNING=1 make preview` for a simulation. For a radio test, upd
 
 **Automatic checks in Signet Gateway mode.** Set `BM_LIGHTNING_AUTO=1` on both upgraded peers to allow wallet-wide sync on A. This can advance other pending Bark operations. Keep the default `0` if you prefer manual control. Leave this off for Mainnet. The setup check rejects incompatible profiles.
 
-For a new invoice, B waits over Tor for Ark to report a change. A matching encrypted radio hint wakes A to check and claim the payment. A starts checking pending sends immediately. Only Bark's local result changes a payment to paid or settled. A checks again after 30 seconds for an outstanding send or 120 seconds for an unpaid invoice if needed. Checks are bounded to 15 minutes from creation or submission, with an earlier cutoff for expiring invoices. If a wait ends or the link reconnects, use `ln-sync` for any unresolved payment after that window.
+For a new invoice, B waits over Tor for Ark to report a change. A matching encrypted radio hint wakes A to check and claim the payment. A starts checking pending sends immediately. For a matching alert on a single pending send or waiting receive, A can use the [Bark mailbox](https://gitlab.com/ark-bitcoin/bark/-/blob/bark-0.9.3/bark/src/mailbox.rs#L534) to finish the check. A first checks a pending send locally. If it is already paid, the alert costs no further radio traffic. Mixed activity and scheduled recovery still use a full sync. Only Bark's local result changes a payment to paid or settled. A checks again after 30 seconds for an outstanding send or 120 seconds for an unpaid invoice if needed. Checks are bounded to 15 minutes from creation or submission, with an earlier cutoff for expiring invoices. If a wait ends or the link reconnects, use `ln-sync` for any unresolved payment after that window.
 
 If a renewal check is due, run `./bm a refresh-status` before reviewing a new payment. After a timeout or uncertain result, check status and sync the existing payment. **Do not pay again.** A missing reply can follow settlement. An uncertain send also blocks new renewals. For a refused send with no movement, see [operator review after invoice expiry](debit-recovery.md). Monitor expiry and preserve the original journal. Start on Signet.
 
@@ -60,11 +60,15 @@ Use an [existing Mainnet gateway pair](operate.md#4-choose-a-network) with separ
 
 ### Optional automatic receive check
 
-Set `BM_LIGHTNING_AUTO=receive` on both upgraded Gateway peers. The dashboard then offers an unchecked box on Station A for each new invoice. Checking it authorizes **one wallet-wide Mainnet sync**. Sync can advance other pending Bark operations. The CLI and unchecked invoices stay manual. The Signet setting `1` cannot enable this on Mainnet.
+Set `BM_LIGHTNING_AUTO=receive` on both upgraded Gateway peers. The dashboard then offers an unchecked box on Station A for each new invoice. Checking it authorizes a mailbox check and **at most one wallet-wide Mainnet sync** if needed. Sync can advance other pending Bark operations. The CLI and unchecked invoices stay manual. The Signet setting `1` cannot enable this on Mainnet.
 
 B waits over Tor for up to 15 minutes and sends an encrypted radio alert if Ark reports a change. A requires a matching, unexpired watch on the same radio session and no outstanding debit or pending round. Only a matching local Bark receipt with the expected amount counts as settled. The gateway can trigger the approved check early or withhold its alert. If the read-only wait returns `UNAVAILABLE`, B retries that wait once over Tor within the original deadline. A never retries a send or a wallet-wide sync automatically.
 
-After an existing mailbox sync, A checks the watched invoice locally. If Bark already settled it, A closes the watch without another radio call or wallet-wide sync. A balance increase alone cannot confirm a specific invoice.
+On a matching alert, A consumes the one-time approval and checks the invoice locally. If it is still waiting, A syncs the mailbox and checks the same payment hash and amount again. When Bark confirms settlement, A skips the full sync. If the alert beats the mailbox message, A can still run the approved full sync while the session, deadline and idle checks hold. This case costs an extra mailbox read. A timeout or mismatched receipt stops the automatic check.
+
+A also checks the watched invoice locally after a regular mailbox sync. If Bark already settled it, A closes the watch without another radio call. A balance increase alone cannot confirm a specific invoice.
+
+For a successful alert-triggered sync, Station A records `lightning_auto.last_receive_path` as `mailbox` or `wallet`. The companion `last_receive_ms` measures alert handling through local confirmation. It excludes the payer's wait before the alert.
 
 If the link reconnects, A restarts, the window closes or the alert fails, use **Check** on the original payment. A manual sync cancels the watch. Do not pay twice.
 
