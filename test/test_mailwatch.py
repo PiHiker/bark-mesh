@@ -1,5 +1,6 @@
 """Disposable streams only. No network or wallet access."""
 import os
+import threading
 import unittest
 from unittest.mock import Mock, patch
 
@@ -58,6 +59,40 @@ class WatchTests(unittest.TestCase):
             a.notice(a.token,w.READY)
             self.assertEqual(a.status(),"idle")
             self.assertIsNone(a.take())
+
+    def test_matching_notice_interrupts_the_wait_without_consuming_it(self):
+        watch = w.Receiver()
+        watch.request()
+        watch.take()
+        watch.wrap(b"read",100)
+        watch.notice(watch.token,w.ACTIVE)
+        # Launch the sender while holding the condition so it cannot signal
+        # before wait_for has released the lock.
+        with watch.lock:
+            sender = threading.Thread(target=watch.notice,args=(watch.token,w.READY))
+            sender.start()
+            self.assertTrue(watch.wait_active(1))
+            self.assertEqual(watch.status(),"ready")
+        sender.join(1)
+        self.assertFalse(sender.is_alive())
+        self.assertEqual(watch.take(),"sync")
+
+    def test_wait_only_for_an_active_subscription_and_bound_it_by_expiry(self):
+        watch = w.Receiver()
+        with patch.object(w.time,"monotonic",return_value=10) as now:
+            watch.request()
+            watch.take()
+            watch.wrap(b"read",100)
+            self.assertFalse(watch.wait_active(.25))
+            watch.notice(watch.token,w.ACTIVE)
+            now.return_value = watch.until-.125
+            with patch.object(watch.lock,"wait_for") as wait:
+                self.assertTrue(watch.wait_active(.25))
+                self.assertEqual(wait.call_args.kwargs["timeout"],.125)
+            watch.notice(watch.token,w.READY)
+            self.assertFalse(watch.wait_active(.25))
+            self.assertEqual(watch.take(),"sync")
+            self.assertIsNone(watch.take())
 
     def test_only_one_matching_ready_wakes_the_station(self):
         watch = w.Receiver()

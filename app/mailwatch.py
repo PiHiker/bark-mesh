@@ -75,7 +75,7 @@ class Inbox:
 class Receiver:
     """One pending receive window, bound to a single authenticated session."""
     def __init__(self):
-        self.lock = threading.Lock()
+        self.lock = threading.Condition()
         self.persistent = enabled() and os.getenv("BM_MAILBOX_WATCH") == "persistent"
         self.wake_ns = None
         self.wakeups = self.credits = 0
@@ -89,12 +89,23 @@ class Receiver:
             self.token = self.until = 0
             self.phase = "idle"
             self.wake_ns = None
+            self.lock.notify_all()
 
     def request(self):
         with self.lock:
             self.token = secrets.randbelow(0xffffffff)+1
             self.until = time.monotonic()+TTL
             self.phase = "queued"
+            self.lock.notify_all()
+
+    def wait_active(self, timeout):
+        """Give a live subscription time to signal without consuming its notice."""
+        with self.lock:
+            limit = min(timeout, self.until-time.monotonic())
+            if self.phase != "active" or limit <= 0:
+                return False
+            self.lock.wait_for(lambda: self.phase != "active", timeout=limit)
+            return True
 
     def status(self):
         with self.lock:
@@ -132,6 +143,7 @@ class Receiver:
                 self.wake_ns = time.monotonic_ns()
                 self.wakeups += 1
             self.phase = {ACTIVE:"active", READY:"ready", END:"idle"}[body]
+            self.lock.notify_all()
             return body == READY
 
     def confirmed(self):
