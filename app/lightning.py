@@ -386,8 +386,19 @@ class Lightning:
         self.checking = True
         try:
             e.publish_sending()
-            # A lone Signet receive can use the same shortcut. Keep the full
-            # check for sends, mixed activity and scheduled recovery.
+            # Bark can finish either direction via a mailbox notification.
+            # Mixed activity and scheduled recovery still use the full check.
+            if (wake and len(rows)==1 and rows[0]["role"]=="pay"
+                    and rows[0]["state"]=="pending" and self.pending()==1):
+                key, sats = rows[0]["hash"], rows[0]["sats"]
+                self.require()
+                state = self.status(key, "pay", sats)
+                if state=="pending":
+                    e.sync_mailbox()
+                    state = self.status(key, "pay", sats)
+                if state=="paid":
+                    self.update(key, state)
+                    return True
             if (wake and len(rows)==1 and rows[0]["role"]=="receive"
                     and rows[0]["state"]=="waiting" and not self.pending()):
                 key = rows[0]["hash"]

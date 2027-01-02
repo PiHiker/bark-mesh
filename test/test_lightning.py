@@ -113,6 +113,63 @@ class LightningTests(unittest.TestCase):
         self.now += lnwatch.TTL
         self.assertFalse(ln.tick())
 
+    def pending_send_hint(self):
+        q = self.radio.current.ln_ready = queue.Queue()
+        ln = self.e.lightning
+        self.assertEqual(ln.pay(ln.prepare(INV)["ticket"])["state"],"pending")
+        q.put(lnwatch.token(bytes.fromhex(KEY)))
+        q.put(lnwatch.token(bytes.fromhex(KEY)))
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_signet_send_hint_uses_local_payment_first(self):
+        self.pending_send_hint()
+        self.state="paid"
+        self.wallet.call.reset_mock()
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"paid")
+        self.assertFalse(any(c.args[0].startswith("wallet/sync") for c in self.wallet.call.call_args_list))
+        self.assertEqual(self.sent,1)
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_signet_send_mailbox_skips_full_sync(self):
+        self.pending_send_hint()
+        self.mailbox_event(lambda: setattr(self,"state","paid"))
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.tick())
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"paid")
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertNotIn("wallet/sync",paths)
+        self.assertEqual((self.sent,self.e.pending_debits()),(1,0))
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_signet_send_hint_alone_never_clears_debit(self):
+        self.pending_send_hint()
+        def pending(path,body=None):
+            if path=="wallet/sync":
+                return
+            return self.rest(path,body)
+        self.wallet.call.side_effect=pending
+        self.assertTrue(self.e.lightning.tick())
+        self.assertFalse(self.e.lightning.tick())
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertEqual(paths.count("wallet/sync"),1)
+        self.assertEqual((self.sent,self.e.pending_debits()),(1,1))
+
+    @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
+    def test_signet_send_mailbox_timeout_preserves_debit(self):
+        self.pending_send_hint()
+        def timeout():
+            raise TimeoutError()
+        self.mailbox_event(timeout)
+        with self.assertRaises(TimeoutError):
+            self.e.lightning.tick()
+        self.assertFalse(self.e.lightning.tick())
+        self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
+        self.assertEqual((self.sent,self.e.pending_debits()),(1,1))
+
     @patch.dict(os.environ,BM_LIGHTNING_AUTO="1")
     def test_auto_fallback_after_restart_and_mainnet_gate(self):
         self.radio.current.ln_ready = queue.Queue()
