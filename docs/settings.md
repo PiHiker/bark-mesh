@@ -18,6 +18,7 @@ A value of `0` disables a switch and `1` enables it. The word *empty* denotes an
 | `BM_EGRESS` | `tor` | Fail closed when proxies fail. Only `direct` opts out of Tor. Both routes require hybrid TLS on radio. |
 | `TOR_SOCKS` | `empty` | Required for Tor. Comma-separated trusted private IPv4 and port pairs. |
 | `BM_TOR_ISOLATE` | `0` | Experimental stream separation. Requires Tor listeners with IsolateSOCKSAuth. |
+| `BM_CHAIN_BURST` | `0` | Experimental. Let Gateway B reuse one HTTPS connection over Tor for consecutive transaction reads. [Limits and privacy](radio-tuning.md#consecutive-transaction-reads). |
 | `BM_RELAY_ONLY` | `0` | Gateway B without a wallet. Follow the [provisioning exceptions](operate.md) before starting. |
 
 ## Radio and compression

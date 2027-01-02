@@ -117,6 +117,7 @@ services:
     environment:
       <<: *settings
       SIDE: b
+      BM_CHAIN_BURST: "${BM_CHAIN_BURST:-0}"
       OWN: "${NODE_B:-}"
       PEER: "${NODE_A:-}"
       PIN: "${PIN_A:-}"

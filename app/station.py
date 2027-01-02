@@ -16,7 +16,7 @@ from recovery import Recovery
 import lnwatch
 import debit
 from renewal import Renewal
-from routes import relay_only_enabled, checked_host, require_loopback, network, egress, lightning_enabled, onchain_enabled
+from routes import chain_burst_enabled, relay_only_enabled, checked_host, require_loopback, network, egress, lightning_enabled, onchain_enabled
 
 CONTROL = "/tmp/control.sock"
 REPORT = Path("/report/status.json")
@@ -350,6 +350,7 @@ def run():
         raise ValueError("Unknown link mode")
     offline = mode == "hybrid" and os.environ["SIDE"] == "a"
     relay_only = relay_only_enabled(os.environ)
+    chain_burst_enabled(os.environ)
     require_loopback()
     if not offline:
         checked_host("ark")

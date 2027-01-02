@@ -40,6 +40,7 @@ def radio_profile_ok(stations):
     for station in stations:
         env = station["environment"]
         routes.relay_only_enabled(env)
+        routes.chain_burst_enabled(env)
         if env.get("BM_AUTO_RENEW_SIGNET", "0") not in ("0", "1"):
             raise ValueError("BM_AUTO_RENEW_SIGNET must be 0 or 1")
         proofcpu.validate(env.get("BM_CPU", "auto"))

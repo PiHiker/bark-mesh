@@ -141,6 +141,7 @@ class MeshLink:
         self.session_proofs = False
         self.ln_ready = queue.Queue(maxsize=12)
         self.ln_notices = 0
+        self.chain_reads = None
         self.ln_waits = None
         self.mailwatch = mailwatch.Receiver() if relay and side == "a" and mailwatch.enabled() else None
         self.subscription = mailwatch.Subscription(self) if relay and side == "b" and mailwatch.enabled() else None
@@ -261,6 +262,7 @@ class MeshLink:
                     ack_window=self.window if self.wide else min(self.window, 4),
                     wide_window=self.wide, slim_header=self.slim, session_proofs=self.session_proofs,
                     proof_cache=self.cache_pair is not None,
+                    chain_reads=self.chain_reads,
                     mailbox_compression=self.mailbox_compression,
                     lightning_waits=self.ln_waits.metrics() if self.ln_waits else None,
                     lightning_notices=self.ln_notices, lightning_pack=self.ln_pack,

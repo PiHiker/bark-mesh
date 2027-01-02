@@ -42,6 +42,12 @@ When the receiver has 32 queued events, v3 pauses new chats and offers at the se
 
 The gateway can also send an Esplora block header in one 80-byte payload. Station A reconstructs the hexadecimal response and checks the header against the requested block ID, even when the gateway sends the full text. This check cannot establish that the gateway reported the correct chain tip. Matching Ark handshake and server information requests can reuse replies for up to one hour within a session. Changes to server settings may take that long to appear. This cache does not apply to round status or chain reads.
 
+### Consecutive transaction reads
+
+With `BM_CHAIN_BURST=1`, Station B can keep one Esplora HTTPS connection open over Tor for up to 32 consecutive compact transaction queries of the same kind. Each query still fetches a fresh response, including after a 404. BarkMesh never infers a transaction is missing from an earlier answer. A one-second gap, another kind of call, a response that cannot be reused or the end of the radio session ends reuse. Existing stale-connection recovery allows one new connection for a failed read. Broadcasts and payment commands never use this path.
+
+This experiment defaults to off. **Esplora can directly link the reads on one connection.** Use it only if that tradeoff is acceptable. No radio protocol change is required. In B's transport report, `chain_reads.eligible` counts matching requests and `chain_reads.reuse_attempts` counts attempts to use the open socket. A server can close a socket before the next read, so attempts alone do not establish a speedup.
+
 ### Measure a Signet radio window
 
 On the dashboard host, start with both stations idle. Run `python3 test/radio_window.py --seconds 60` for a quiet baseline. Repeat the command and start your test when the measuring message appears. Allow time for the transfer and the final idle reports. Use a longer window for a slow link.

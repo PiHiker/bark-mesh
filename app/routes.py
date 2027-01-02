@@ -29,6 +29,16 @@ def relay_only_enabled(env):
     return flag == "1"
 
 
+def chain_burst_enabled(env):
+    flag = env.get("BM_CHAIN_BURST", "0")
+    if flag not in ("0", "1"):
+        raise ValueError("BM_CHAIN_BURST must be 0 or 1")
+    if flag == "1" and (env.get("BM_EGRESS", "tor") != "tor" or
+                        env.get("SIDE") != "b" or env.get("LINK_MODE") != "hybrid"):
+        raise ValueError("BM_CHAIN_BURST requires Station B in Tor Gateway mode")
+    return flag == "1"
+
+
 def isolate():
     flag = os.getenv("BM_TOR_ISOLATE", "0")
     if flag not in ("0", "1") or (flag == "1" and egress() != "tor"):

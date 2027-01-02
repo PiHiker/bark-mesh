@@ -23,7 +23,7 @@ import proofcpu
 
 from meshlink import RESULT, FAILURE, PACKED_RESULT, UNCHANGED, FRESH_RESULT, LIMIT, RPC_LIMIT, CHUNK, MESSAGE, ReconnectingLink
 from vtxocache import IncomingOutputs, Mailbox, output_list, proof_lifetime, session_proofs
-from routes import MAILBOX_PORT, isolate, checked_host, network, lightning_enabled, onchain_enabled
+from routes import chain_burst_enabled, MAILBOX_PORT, isolate, checked_host, network, lightning_enabled, onchain_enabled
 from proofstore import ProofStore, SLOTS
 
 ARK = "/bark_server.ArkService/"
@@ -1244,8 +1244,8 @@ def decode_call(data, recent, *, protocol=2):
     return method, payload, metadata, digest
 
 
-# A connection can serve the public GETs within one radio request. Never
-# share a socket across station sessions, concurrent handlers or idle polls.
+# One list per radio exchange. Only the serial gateway loop can hand off an
+# idle connection to the next exchange. No response body is handed off.
 _chain_batch = ContextVar("chain_batch", default=None)
 
 
@@ -1471,11 +1471,53 @@ class TipReads:
         return result
 
 
-def relay_chain(link, query):
-    batch = []
+class ChainBurst:
+    """One serial gateway loop, one transaction selector, at most one idle socket."""
+    def __init__(self, link):
+        self.link = link
+        self.enabled = chain_burst_enabled(os.environ)
+        self.conn = None
+        self.count = 0
+        self.reads = self.reuse_attempts = 0
+
+    def close(self):
+        self.count = 0
+        if self.conn is not None:
+            conn, self.conn = self.conn, None
+            conn.close()
+
+    def take(self, tag):
+        self.reads += 1
+        if self.conn is None or tag != self.tag or time.monotonic() >= self.deadline:
+            self.close()
+        conn, self.conn = self.conn, None
+        self.reuse_attempts += int(conn is not None)
+        self.link.chain_reads = dict(enabled=self.enabled, eligible=self.reads,
+                                     reuse_attempts=self.reuse_attempts)
+        self.tag = tag
+        self.count += 1
+        return [conn] if conn is not None else []
+
+    def retain(self, batch):
+        if self.enabled and batch and self.count < 32:
+            self.deadline = time.monotonic() + 1
+            self.conn = batch.pop()
+
+
+def relay_chain(link, query, *, burst=None):
+    # Only single-ID compact transaction info, raw and status queries.
+    # No script scans, conditional reads with a digest, or broadcasts.
+    if burst and (burst.link is not link or len(query) != 33 or
+                  query[:1] not in (b"\x01", b"\x02", b"\x08", b"\x09")):
+        burst.close()
+        burst = None
+    batch = burst.take(query[:1]) if burst else []
     token = _chain_batch.set(batch)
     try:
-        return _relay_chain(link,query)
+        op, body = _relay_chain(link, query)
+        if burst and op == RESULT and len(body) <= CHUNK and body[:2] in (HTTP_OK, b"\x01\x94"):
+            burst.retain(batch)
+        return op, body
     finally:
         _chain_batch.reset(token)
         if batch:
@@ -1932,6 +1974,8 @@ def serve_gateway(link, watch):
     with grpc.secure_channel(host+":443", grpc.ssl_channel_credentials(),
                              options=OPTIONS) as channel, ExitStack() as cleanup:
         cleanup.callback(waits.cancel)
+        chain = ChainBurst(link)
+        cleanup.callback(chain.close)
         inbox = channel
         if isolate():
             # A different loopback listener, same upstream Ark TLS identity.
@@ -1943,7 +1987,10 @@ def serve_gateway(link, watch):
             try:
                 ident, data = link.calls.get(timeout=1)
             except queue.Empty:
+                chain.close()
                 continue
+            if not data.startswith(b"\x00"):
+                chain.close()
             with radio_encoding(link):
                 name = "ChainRead"
                 op = RESULT
@@ -1960,7 +2007,7 @@ def serve_gateway(link, watch):
                     elif data.startswith(b"\x00"):
                         if data[1:] == BLOCKS or data[1:2] == BLOCKS_DELTA:
                             name = "RecentBlocks"
-                        op, response = relay_chain(link, data[1:])
+                        op, response = relay_chain(link, data[1:], burst=chain)
                     elif data.startswith(PROOF_OFFER):
                         name = "ProofInventory"
                         response = recent.accept(link, data[1:])

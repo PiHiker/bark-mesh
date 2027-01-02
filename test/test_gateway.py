@@ -1470,6 +1470,31 @@ class RelayTest(unittest.TestCase):
                 self.assertEqual(link.next_tx-start,2)
             self.assertEqual(rpc.call_count,4)
 
+    @unittest.skipUnless(find_spec("grpc"), "install gateway requirements first")
+    def test_transaction_burst_across_hybrid_relay(self):
+        from unittest.mock import patch
+        from test_chain_burst import ENV, response
+        import grpc
+        import arkrelay as r
+        with patch.dict(os.environ, ENV), patch.object(grpc,"secure_channel"), \
+                patch.object(r,"checked_host", return_value="fixture.invalid"), \
+                patch.object(r.http.client,"HTTPSConnection") as connect:
+            self.pair(window=4)
+            for link in (self.a, self.b):
+                self.assertTrue(link.connected.wait(5))
+            upstream = connect.return_value
+            upstream.getresponse.return_value = response()
+            r.attach(self.b)
+            for n in range(4):
+                query = b"\x00\x02" + bytes([n])*32
+                self.assertEqual(self.a.call(query,timeout=3), (RESULT,b"\x01\x94Transaction not found"))
+            self.assertEqual(self.b.report()["chain_reads"],dict(enabled=True,eligible=4,reuse_attempts=3))
+            self.assertEqual(upstream.request.call_count,4)
+            connect.assert_called_once()
+            self.assertEqual(self.a.call(b"\x00\x04",timeout=3), (RESULT,b"\x01\x94Transaction not found"))
+            self.assertEqual(connect.call_count,2)
+            self.assertEqual(upstream.close.call_count,2)
+
     def test_invoice_packing_negotiation_preserves_profile(self):
         from unittest.mock import patch
         with patch.dict(os.environ, BM_LIGHTNING="1", BM_EGRESS="tor", BM_LIGHTNING_PACK="1",
