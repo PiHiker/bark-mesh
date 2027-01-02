@@ -606,6 +606,9 @@ class LightningTests(unittest.TestCase):
         self.assertFalse(recovery.run())
         self.assertEqual(len(reads), 2)
         self.assertEqual(self.e.lightning.last_receive_path, "mailbox")
+        stages = self.e.lightning.last_receive_stages
+        self.assertGreaterEqual(stages["queued_mailbox_ms"], 0)
+        self.assertIsNone(stages["wallet_sync_ms"])
         self.assertEqual(self.e.lightning.activity()[0]["state"], "settled")
         self.assertNotIn("wallet/sync", [c.args[0] for c in self.wallet.call.call_args_list])
 
@@ -627,6 +630,7 @@ class LightningTests(unittest.TestCase):
                            max(i for i,path in enumerate(paths) if path=="wallet/sync/mailbox"))
         self.assertEqual(self.e.lightning.activity()[0]["state"], "waiting")
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertIsNone(self.e.lightning.last_receive_stages)
 
     def test_second_notice_timeout_or_session_change_stops_fallback(self):
         for failure in ("timeout","reconnect","expired","pending"):
@@ -702,6 +706,35 @@ class LightningTests(unittest.TestCase):
             station.export(self.e,100)
             self.assertNotIn(tag,report.with_name("demo.json").read_text())
 
+    def test_verified_receive_times_each_sync_separately(self):
+        recovery, watch = self.paired_alerts(ready=False)
+        elapsed = 0
+        def timed(path, body=None):
+            nonlocal elapsed
+            if path=="wallet/sync/mailbox":
+                if elapsed==0:
+                    self.assertTrue(watch.notice(watch.token, mailwatch.READY))
+                    elapsed += 32_400_000
+                else:
+                    elapsed += 158_000_000
+            if path=="wallet/sync":
+                elapsed += 2_125_000_000
+            return self.rest(path, body)
+        self.wallet.call.side_effect = timed
+        with patch("lightning.time.monotonic_ns", side_effect=lambda: elapsed):
+            self.assertTrue(self.e.lightning.tick(recovery.sync_for_lightning,
+                                                read_ready=recovery.read_ready_mailbox))
+        auto = snapshot(self.e,0)["lightning_auto"]
+        self.assertEqual(auto["last_receive_ms"], 2315)
+        self.assertEqual(auto["last_receive_stages"],
+                         dict(mailbox_ms=32, queued_mailbox_ms=158, wallet_sync_ms=2125))
+        self.assertFalse(recovery.run())
+
+    def test_new_watch_resets_previous_durations(self):
+        self.e.lightning.last_receive_stages = dict(mailbox_ms=23)
+        demo_command(self.e, self.mainnet_watch())
+        self.assertIsNone(snapshot(self.e,0)["lightning_auto"]["last_receive_stages"])
+
     def test_watch_mailbox_settles_without_full_sync(self):
         demo_command(self.e,self.mainnet_watch())
         self.mailbox_event(lambda: setattr(self,"state","settled"))
@@ -712,6 +745,10 @@ class LightningTests(unittest.TestCase):
         self.assertFalse(self.e.lightning.tick())
         auto = snapshot(self.e,0)["lightning_auto"]
         self.assertEqual(auto["last_receive_path"],"mailbox")
+        stages = auto["last_receive_stages"]
+        self.assertIsNone(stages["queued_mailbox_ms"])
+        self.assertIsNone(stages["wallet_sync_ms"])
+        self.assertGreaterEqual(stages["mailbox_ms"], 0)
         self.assertIsNotNone(auto["last_receive_ms"])
         self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
         paths = [c.args[0] for c in self.wallet.call.call_args_list]
@@ -789,6 +826,7 @@ class LightningTests(unittest.TestCase):
         self.assertFalse(self.e.lightning.tick())
         self.assertEqual(self.e.lightning.auto_checks,0)
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertIsNone(self.e.lightning.last_receive_stages)
         self.assertEqual(self.sent,0)
 
     def test_mailbox_needs_exact_local_receipt(self):
@@ -896,6 +934,7 @@ class LightningTests(unittest.TestCase):
         self.assertFalse(self.e.lightning.tick())
         self.assertFalse(self.e.lightning.checking)
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertIsNone(self.e.lightning.last_receive_stages)
         self.assertEqual(self.sent,0)
 
     def test_mainnet_hint_is_not_proof(self):
@@ -909,6 +948,7 @@ class LightningTests(unittest.TestCase):
         self.assertTrue(self.e.lightning.tick())
         self.assertEqual(self.e.lightning.activity()[0]["state"],"uncertain")
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertIsNone(self.e.lightning.last_receive_stages)
         self.assertFalse(any(c.args[0].startswith("wallet/sync") for c in self.wallet.call.call_args_list))
 
     def test_mismatched_mailbox_receipt_never_escalates(self):
@@ -925,6 +965,7 @@ class LightningTests(unittest.TestCase):
         self.assertTrue(self.e.lightning.tick())
         self.assertEqual(self.e.lightning.activity()[0]["state"],"uncertain")
         self.assertIsNone(self.e.lightning.last_receive_ms)
+        self.assertIsNone(self.e.lightning.last_receive_stages)
         self.assertNotIn("wallet/sync",[c.args[0] for c in self.wallet.call.call_args_list])
 
     def test_mainnet_watch_expires_without_timer_sync(self):

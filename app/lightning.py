@@ -54,7 +54,7 @@ class Lightning:
         self.checking = False
         self.receive_once = None
         self.display_watch = self.settled_tag = None
-        self.last_receive_ms = self.last_receive_path = None
+        self.last_receive_ms = self.last_receive_path = self.last_receive_stages = None
         self.mailbox_checks = ()
         self.review = None
         engine.db.execute("""CREATE TABLE IF NOT EXISTS lightning (
@@ -127,7 +127,7 @@ class Lightning:
             # Bind permission to this process, paired session and invoice only.
             deadline = min(expiry, self.e.now()+lnwatch.TTL)
             self.receive_once = (key, deadline, time.monotonic()+lnwatch.TTL, self.e.radio.current)
-            self.last_receive_ms = self.last_receive_path = None
+            self.last_receive_ms = self.last_receive_path = self.last_receive_stages = None
             self.mailbox_checks = ()
         self.arm(key,expiry)
         self.auto_scan = 0
@@ -333,7 +333,7 @@ class Lightning:
                 AND role='receive' AND state='waiting'""", (key,)).fetchone()
             if not row or not self.idle() or e.gateway or os.getenv("SIDE")!="a":
                 return False
-            start = time.monotonic()
+            start = time.monotonic_ns()
             self.require()
             # A delayed alert can follow a successful mailbox claim.
             current = self.status(key, "receive", row["sats"])
@@ -349,25 +349,34 @@ class Lightning:
                 if not self.watch_valid(watch) or not self.idle():
                     return False
                 # Only the exact local receipt proves that Bark claimed the payment.
+                stage_start = time.monotonic_ns()
                 sync_mailbox()
+                stages = dict(mailbox_ms=(time.monotonic_ns()-stage_start)//1_000_000,
+                              queued_mailbox_ms=None, wallet_sync_ms=None)
                 state = self.status(key, "receive", row["sats"])
                 path = "mailbox"
                 # A notice queued during the first read was going to be
                 # handled by recovery next. Check it before a full sync.
                 if (state=="waiting" and read_ready is not None and self.watch_valid(watch)
-                        and self.idle() and lnwatch.mainnet_receive() and read_ready()):
-                    state = self.status(key, "receive", row["sats"])
+                        and self.idle() and lnwatch.mainnet_receive()):
+                    stage_start = time.monotonic_ns()
+                    if read_ready():
+                        stages["queued_mailbox_ms"] = (time.monotonic_ns()-stage_start)//1_000_000
+                        state = self.status(key, "receive", row["sats"])
                 if (state=="waiting" and self.watch_valid(watch) and self.idle()
                         and lnwatch.mainnet_receive()):
                     # A notice may beat mailbox delivery. Use the original
                     # single sync approval only while its scope is still valid.
                     path = "wallet"
+                    stage_start = time.monotonic_ns()
                     e.wallet.call("wallet/sync", {})
+                    stages["wallet_sync_ms"] = (time.monotonic_ns()-stage_start)//1_000_000
                     state = self.status(key, "receive", row["sats"])
                 self.update(key, state)
                 if state=="settled":
                     self.last_receive_path = path
-                    self.last_receive_ms = round((time.monotonic()-start)*1000)
+                    self.last_receive_stages = stages
+                    self.last_receive_ms = round((time.monotonic_ns()-start)/1_000_000)
             finally:
                 self.checking = False
                 e.wallet.report_due = 0
