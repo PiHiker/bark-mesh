@@ -68,7 +68,9 @@ B waits over Tor for up to 15 minutes and sends an encrypted radio alert if Ark 
 
 On a matching alert, A consumes the one-time approval and checks the invoice locally. If it is still waiting, A syncs the mailbox and checks the same payment hash and amount again. When Bark confirms settlement, A skips the full sync. If the alert beats the mailbox message, A can still run the approved full sync while the session, deadline and idle checks hold. This case costs an extra mailbox read. A timeout or mismatched receipt stops the automatic check.
 
-When both Ark and Lightning alerts are already queued, A shares one mailbox read. An Ark alert that arrives during that read may refer to a newer message. If the invoice is still waiting, A handles that queued alert before falling back to a full sync. A never waits for a second alert or polls for one. Only a matching local receipt confirms the Lightning payment.
+When both Ark and Lightning alerts are already queued, A shares one mailbox read. An Ark alert that arrives during that read may refer to a newer message. If the invoice is still waiting, A handles that queued alert before falling back to a full sync. Only a matching local receipt confirms the Lightning payment.
+
+**Optional 250 ms wait.** By default A proceeds immediately. Set `BM_LIGHTNING_GRACE=1` on A with `BM_LIGHTNING_AUTO=receive` and `BM_MAILBOX_WATCH=1` or `persistent` to catch an alert still in flight. A waits only when the invoice is still pending and an eligible mailbox subscription is already active. It never opens a watch or sends a poll for this wait. If the alert arrives, A can use the mailbox read that recovery would otherwise perform later. If no alert arrives, the wait adds up to 250 ms before the usual fallback. A checks the local receipt again and requires the original session, valid approval and idle wallet before further syncs.
 
 A also checks the watched invoice locally after a regular mailbox sync. If Bark already settled it, A closes the watch without another radio call. A balance increase alone cannot confirm a specific invoice.
 
@@ -80,7 +82,7 @@ Read A's last saved report from the running dashboard without requesting a walle
 ./bm compose exec -T dashboard python3 -B -c 'from dashboard import read_side; print((read_side("a") or {}).get("lightning_auto"))'
 ```
 
-Under `last_receive_stages`, `mailbox_ms` measures the first read, `queued_mailbox_ms` the read for an alert that arrived during the first, and `wallet_sync_ms` the full wallet sync. A skipped step is `null`. The total also includes local receipt checks. Starting a new watch or restarting A clears the timings.
+Under `last_receive_stages`, `mailbox_ms` measures the first read, `queued_mailbox_ms` the read for an alert that arrived during the first, and `wallet_sync_ms` the full wallet sync. A skipped sync step is `null`. The optional `grace_ms` field appears only when A waited for an alert. The total also includes local receipt checks. Starting a new watch or restarting A clears the timings.
 
 If the link reconnects, A restarts, the window closes or the alert fails, use **Check** on the original payment. A manual sync cancels the watch. Do not pay twice.
 
