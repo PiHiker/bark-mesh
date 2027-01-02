@@ -40,6 +40,17 @@ class DoctorTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 doctor.radio_profile_ok([a,{"environment":dict(env,**{key:bad})}])
 
+    def test_lightning_grace_is_local_to_a_and_requires_both_watches(self):
+        env = dict(BM_NETWORK="mainnet", BM_LIGHTNING="1", BM_LIGHTNING_AUTO="receive",
+                   LINK_MODE="hybrid", BM_MAILBOX_WATCH="persistent")
+        a = dict(env,SIDE="a",BM_LIGHTNING_GRACE="1")
+        b = dict(env,SIDE="b")
+        self.assertTrue(doctor.radio_profile_ok([{"environment":a},{"environment":b}]))
+        for key,bad in (("BM_LIGHTNING_GRACE","yes"),("SIDE","b"),("BM_MAILBOX_WATCH","0"),
+                        ("BM_LIGHTNING_AUTO","0")):
+            with self.assertRaises(ValueError):
+                doctor.radio_profile_ok([{"environment":dict(a,**{key:bad})}])
+
     def test_mainnet_lightning_receive_profile(self):
         env = dict(BM_NETWORK="mainnet",BM_LIGHTNING="1",BM_LIGHTNING_AUTO="receive",LINK_MODE="hybrid")
         a = {"environment":env}

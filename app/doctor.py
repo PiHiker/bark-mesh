@@ -67,6 +67,10 @@ def radio_profile_ok(stations):
         if auto!="0" and (lightning!="1" or env.get("LINK_MODE")!="hybrid"
                 or auto!=modes.get(env.get("BM_NETWORK","signet"))):
             raise ValueError("BM_LIGHTNING_AUTO needs Lightning over Tor in Gateway mode (Signet 1, Mainnet receive)")
+        grace = env.get("BM_LIGHTNING_GRACE","0")
+        if grace not in ("0","1") or (grace=="1" and (
+                env.get("SIDE")!="a" or auto!="receive" or watch=="0")):
+            raise ValueError("BM_LIGHTNING_GRACE requires a mailbox watch and Mainnet receive on A")
         btc = env.get("BM_ONCHAIN","0")
         if btc not in ("0","1") or (btc=="1" and (env.get("BM_NETWORK","signet")!="signet"
                 or env.get("BM_EGRESS","tor")!="tor")):
