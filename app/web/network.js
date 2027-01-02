@@ -10,6 +10,17 @@ function verificationSeconds(payer, receiver, preview) {
   return Math.max(payer.updated,receiver.updated)-start;
 }
 
+// A matching amount or a balance change cannot identify the invoice on screen.
+function watchedInvoiceStatus(review, receipt, preview) {
+  if (typeof review?.tag!=="string" || !/^[a-f0-9]{32}$/.test(review.tag) ||
+      receipt?.tag!==review.tag || !Number.isSafeInteger(review.sats) ||
+      review.sats<1 || review.sats>100) return "";
+  const path=receipt.path==="mailbox"?"mailbox":receipt.path==="wallet"?"full sync":null;
+  const timing=!preview && path && Number.isSafeInteger(receipt.ms) && receipt.ms>=0 ?
+    " Alert to confirmation · "+(receipt.ms<100?"under 0.1":(receipt.ms/1000).toFixed(1))+" s via "+path+"." : "";
+  return (preview?"Simulated ":"")+review.sats+"-sat invoice settled."+timing;
+}
+
 function verificationTime(payer, receiver, preview) {
   const seconds=verificationSeconds(payer,receiver,preview);
   if (seconds===null) return "";

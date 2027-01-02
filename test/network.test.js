@@ -7,6 +7,19 @@ const scope = {};
 vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/network.js"), "utf8"), scope);
 const state = scope.networkState;
 
+test("only the watched invoice can clear its QR code and show its own timing",()=>{
+  const status=scope.watchedInvoiceStatus, tag="a".repeat(32), review={sats:21,tag};
+  const receipt={tag,path:"mailbox",ms:1234};
+  for(const other of [undefined,{}, {...receipt,tag:"b".repeat(32)}])
+    assert.equal(status(review,other,false),"");
+  assert.equal(status({}, {}, false),"");
+  assert.equal(status(review,receipt,false),"21-sat invoice settled. Alert to confirmation · 1.2 s via mailbox.");
+  assert.equal(status(review,receipt,true),"Simulated 21-sat invoice settled.");
+  assert.match(status(review,{tag,path:"wallet",ms:60}),/under 0.1 s via full sync/);
+  for(const bad of [{path:"<test>"},{ms:undefined},{ms:-1},{ms:"secret"}])
+    assert.equal(status(review,{...receipt,...bad},false),"21-sat invoice settled.");
+});
+
 test("elapsed time belongs only to the active Ark call",()=>{
   const view={};
   vm.runInNewContext(fs.readFileSync(require.resolve("../app/web/progress.js"), "utf8"), view);

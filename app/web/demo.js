@@ -30,7 +30,7 @@ function updateWait() {
   }
   if ($("bolt").open) {
     for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).disabled=busy;
-    const delayed=wait>0 && lnMode!=="copy";
+    const delayed=wait>0 && lnMode!=="copy" && lnMode!=="settled";
     $("lnSubmit").disabled=busy || delayed || (!$("lnConsent").hidden && !$("lnConfirm").checked);
     const expired=reviewExpired(lnReview);
     if(expired) $("lnSubmit").disabled=true;
@@ -168,6 +168,20 @@ function render() {
   $("btc").hidden=data.network!=="signet" || !data[side]?.onchain_enabled || relayOnly(data[side]);
   showTransfer($("btcProgress"),busy && $("btcDialog").open && online?data:null,busy);
   $("ln").hidden=!data[side]?.lightning_enabled || relayOnly(data[side]);
+  if (online && data.unlocked && $("bolt").open && lnMode==="copy" &&
+      side===lnSide && data.network===lnNetwork) {
+    const result=watchedInvoiceStatus(lnReview,data[side]?.lightning_receipt,data.preview);
+    if(result) {
+      lnMode="settled";
+      lnReview=null;
+      receiveQR($("lnText"),false);
+      $("lnText").value="";
+      $("lnText").hidden=true;
+      $("lnHelp").textContent="Bark confirmed this invoice.";
+      $("lnResult").textContent=result;
+      $("lnSubmit").dataset.label="Done";
+    }
+  }
   const autoCheck=!!data[side]?.lightning_auto?.checking;
   $("ln").textContent=autoCheck?"Checking Lightning…":"Lightning";
   showTransfer($("lnProgress"),(busy || autoCheck) && $("bolt").open && online?data:null,busy || autoCheck);
@@ -459,7 +473,7 @@ for (const [id,kind,result] of [["arkAddress","ark","arkResult"],["lnText","ligh
 
 function lnPanel(step,info=null) {
   lnMode=step;
-  lnReview=step==="pay"?info:step==="copy"?{expires:info.expires}:null;
+  lnReview=step==="pay"?info:step==="copy"?{expires:info.expires,tag:info.receipt_tag,sats:info.sats}:null;
   const syncing=step==="sync", paying=step==="pay", copying=step==="copy";
   const tab=syncing?"lnCheck":step==="invoice"||copying?"lnReceive":"lnSend";
   for(const id of ["lnSend","lnReceive","lnCheck"]) $(id).setAttribute("aria-pressed",id===tab);
@@ -512,11 +526,12 @@ $("lnForm").onsubmit=async e=>{
   e.preventDefault();
   if(busy || $("lnSubmit").disabled || !data?.unlocked || side!==lnSide || data.network!==lnNetwork) return;
   const step=lnMode, text=$("lnText").value.trim(), amount=$("lnAmount").value;
+  if(step==="settled") return $("bolt").close();
   if(step==="copy") {
     if(reviewExpired(lnReview)) return updateWait();
     $("lnText").select();
-    try {await navigator.clipboard.writeText(text);$("lnResult").textContent="Copied.";}
-    catch {$("lnResult").textContent="Select and copy the invoice above.";}
+    try {await navigator.clipboard.writeText(text);if(lnMode==="copy") $("lnResult").textContent="Copied.";}
+    catch {if(lnMode==="copy") $("lnResult").textContent="Select and copy the invoice above.";}
     return;
   }
   if(step==="invoice" && (!/^[1-9][0-9]{0,2}$/.test(amount) || +amount>100)) {
@@ -805,6 +820,14 @@ $("composer").onsubmit=e=>{
   if(new TextEncoder().encode(message).length>108) return tell("Shorten the message to 108 UTF-8 bytes.");
   if(online) submit("chat",message);
 };
-refresh();
+async function pollReports() {
+  try {
+    await refresh();
+  } finally {
+    // Only poll the local report faster during an active visible check.
+    const checking=online && data?.unlocked && !document.hidden && data[side]?.lightning_auto?.checking;
+    setTimeout(pollReports,checking?400:2000);
+  }
+}
+pollReports();
 setInterval(updateWait,250);
-setInterval(refresh,2000);
