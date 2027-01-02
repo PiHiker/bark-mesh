@@ -64,3 +64,68 @@ class GatewaySetup(unittest.TestCase):
             with self.assertRaises((SystemExit, ValueError)):
                 gateway_setup.main("signet", ["up"])
         self.run.assert_not_called()
+
+    def test_init_checks_role_network_and_running_daemon(self):
+        for chain, relay, args in (
+            ("signet", "1", ["init", "b"]),
+            ("signet", "0", ["init", "b"]),
+            ("mainnet", "0", ["init", "a"]),
+            ("mainnet", "0", ["init", "b"]),
+            ("signet", "0", ["init", "both"]),
+        ):
+            self.load(config(chain, relay))
+            with self.assertRaises(SystemExit):
+                gateway_setup.main(chain, args)
+        self.run.assert_not_called()
+
+    def test_init_only_one_wallet_after_verification(self):
+        for side, relay in [("a","1"), ("b","0")]:
+            self.load(config("mainnet", relay), b"running")
+            gateway_setup.main("mainnet", ["init",side,"--confirm-mainnet"])
+            verify, init = self.run.call_args_list
+            self.assertEqual(verify.args[0], ["sh","gateway/check.sh"])
+            self.assertTrue(verify.kwargs["check"])
+            self.assertEqual(init.args[0], ["docker","compose","exec","-T","station-"+side,
+                                          "python3","-B","-","mainnet",side])
+            self.run.reset_mock()
+
+
+class Initialize(unittest.TestCase):
+    def setUp(self):
+        import runpy
+        import os
+        self.init = runpy.run_path("gateway/init_wallet.py")["initialize"]
+        self.enterContext(patch.dict(os.environ, BM_NETWORK="signet", SIDE="b",
+            LINK_MODE="hybrid", BM_EGRESS="tor", BM_RELAY_ONLY="0"))
+        self.enterContext(patch("routes.require_loopback"))
+        self.enterContext(patch("bark.checked_host", return_value="example.invalid"))
+        self.enterContext(contextlib.redirect_stdout(io.StringIO()))
+        self.rpc = self.enterContext(patch("bark.Bark.call"))
+
+    def test_wrong_live_network_role_and_station_block_creation(self):
+        import os
+        for chain,side,env in (("mainnet","b",{}), ("signet","a",{}),
+                              ("signet","b",dict(BM_RELAY_ONLY="1")),
+                              ("signet","b",dict(BM_EGRESS="direct"))):
+            with patch.dict(os.environ,env), self.assertRaises(SystemExit):
+                self.init(chain, side)
+        self.rpc.assert_not_called()
+
+    def test_existing_wallet_is_never_replaced(self):
+        self.rpc.return_value = {"fingerprint":"existing"}
+        with self.assertRaises(SystemExit):
+            self.init("signet", "b")
+        self.rpc.assert_called_once_with("wallet")
+
+    def test_create_once_then_verify_network(self):
+        self.rpc.side_effect = [{}, {}, {"network":"signet"}]
+        self.init("signet", "b")
+        self.assertEqual([c.args[0] for c in self.rpc.call_args_list],
+                         ["wallet", "wallet/create", "wallet/ark-info"])
+
+    def test_uncertain_creation_is_not_retried(self):
+        self.rpc.side_effect = [{}, TimeoutError("private-setting")]
+        with self.assertRaises(SystemExit) as result:
+            self.init("signet", "b")
+        self.assertNotIn("private-setting", str(result.exception))
+        self.assertEqual(self.rpc.call_count,2)
