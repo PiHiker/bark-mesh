@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 from bark import Bark
 from engine import Engine
-from station import command, demo_command, snapshot
+from station import command, demo_command, lightning_step, snapshot
 
 KEY = "a1"*32
 INV = "lntbs210n1"+"q"*128
@@ -456,6 +456,32 @@ class LightningTests(unittest.TestCase):
         self.radio.current.ln_ready.put(self.hint)
         self.mailbox_event(lambda: setattr(self,"state","settled"))
         return recovery,watch
+
+    def test_publish_receipt_and_balance_before_unrelated_recovery(self):
+        recovery,watch = self.paired_alerts(ready=False)
+        self.wallet.last_balance = 79
+        states = []
+        self.e.publish = lambda: states.append((self.e.lightning.checking,
+            self.e.lightning.activity()[0]["state"],self.wallet.last_balance))
+        self.assertTrue(lightning_step(self.e,recovery))
+        self.assertEqual(states,[(True,"waiting",79),(False,"settled",100)])
+        self.assertFalse(self.wallet.update_report())
+        self.assertFalse(lightning_step(self.e,recovery))
+        paths = [c.args[0] for c in self.wallet.call.call_args_list]
+        self.assertEqual(paths.count("wallet/balance"),1)
+        self.assertEqual(paths.count("wallet/sync/mailbox"),1)
+        self.assertEqual(len(states),2)
+
+    def test_receipt_survives_unavailable_local_balance(self):
+        recovery,watch = self.paired_alerts(ready=False)
+        self.wallet.last_balance = 79
+        self.e.publish = Mock()
+        with patch.object(self.wallet,"balance",side_effect=TimeoutError()):
+            self.assertTrue(lightning_step(self.e,recovery))
+        self.assertIsNone(self.wallet.last_balance)
+        self.assertEqual(self.e.lightning.activity()[0]["state"],"settled")
+        self.assertEqual(self.e.publish.call_count,2)
+        self.assertFalse(self.e.lightning.watching())
 
     def test_queued_ark_and_lightning_alerts_share_one_mailbox_read(self):
         recovery,watch = self.paired_alerts()

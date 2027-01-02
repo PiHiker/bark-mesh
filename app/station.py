@@ -212,6 +212,20 @@ def update_balance(e):
     return updated
 
 
+def lightning_step(e, recovery):
+    if not e.lightning.tick(recovery.sync_for_lightning):
+        return False
+    # A second radio operation can block for minutes. Publish the verified
+    # state and fresh local balance before starting unrelated recovery.
+    e.wallet.report_due = 0
+    try:
+        update_balance(e)
+    except Exception as exc:
+        failure(e, "Balance", exc)
+    e.publish()
+    return True
+
+
 def demo_command(e, request):
     """Bind each browser command to the selected network and confirm real spends."""
     if not isinstance(request, dict):
@@ -427,8 +441,8 @@ def run():
                 export_at = 0
             if offline and not relay_only:
                 try:
-                    if e.lightning.tick(recovery.sync_for_lightning):
-                        export_at = e.wallet.report_due = 0
+                    if lightning_step(e, recovery):
+                        export_at = time.monotonic() + 3
                 except Exception as exc:
                     failure(e, "Lightning settlement", exc)
                     export_at = 0
